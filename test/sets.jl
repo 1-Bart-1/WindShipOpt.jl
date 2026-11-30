@@ -5773,19 +5773,25 @@ draft_leads = [lead_row("Container", "vlsfo", "leads", 4.1),
           "e-ammonia"
 end
 
-@testset "the advice gives one sentence per fuel, the most ship types last" begin
+@testset "the advice names the best rig first, one sentence per fuel" begin
     @test PaperData.advice_text(draft_leads) ==
-          "On e-ammonia, fit the kite on container ships and tankers and either the kite " *
-          "or the rotors on the other ship types. On fuel oil, fit the kite on container " *
-          "ships and general cargo ships and either the kite or the rotors on the other " *
-          "ship types."
+          "On e-ammonia, the kite is the best rig on container ships and tankers and " *
+          "either the kite or the rotors on the other ship types. On fuel oil, the kite " *
+          "is the best rig on container ships and general cargo ships and either the " *
+          "kite or the rotors on the other ship types."
     all_kite = [(; row..., verdict="leads") for row in draft_leads]
-    @test PaperData.advice_text(all_kite) == "On both fuels, fit the kite on every ship type."
+    @test PaperData.advice_text(all_kite) ==
+          "On both fuels, the kite is the best rig on every ship type."
+    all_rotors = [(; row..., verdict="leads", rig="rotors", rival="kite")
+                  for row in draft_leads]
+    @test PaperData.advice_text(all_rotors) ==
+          "On both fuels, the rotors are the best rig on every ship type."
     no_cars = [row.word == "CarCarrier" ? (; row..., verdict="none") : row
                for row in draft_leads if row.drive == "vlsfo"]
     @test PaperData.advice_text(no_cars) ==
-          "On fuel oil, fit no rig on car carriers, the kite on container ships and " *
-          "general cargo ships, and either the kite or the rotors on the other ship types."
+          "On fuel oil, no rig clearly saves on car carriers, the kite is the best rig on " *
+          "container ships and general cargo ships, and either the kite or the rotors on the " *
+          "other ship types."
 end
 
 @testset "the answer gives the range of what the rig to fit saves a ship a year" begin

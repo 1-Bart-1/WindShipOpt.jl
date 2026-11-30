@@ -2865,29 +2865,41 @@ where they advise alike.
 function advice_text(rows)
     drives = sort(unique(row.drive for row in rows); by=drive -> drive != "ammonia")
     texts = [fuel_advice_text(filter(row -> row.drive == drive, rows)) for drive in drives]
-    length(drives) > 1 && allequal(texts) && return "On both fuels, fit $(first(texts))."
-    return join(["On $(fuel_names[drive]), fit $text." for (drive, text) in zip(drives, texts)],
+    length(drives) > 1 && allequal(texts) && return "On both fuels, $(first(texts))."
+    return join(["On $(fuel_names[drive]), $text." for (drive, text) in zip(drives, texts)],
         " ")
 end
+
+"`is` or `are`, as the last rig the [`advice`](@ref) of a [`rig_lead`](@ref) `lead` names"
+advice_verb(lead) = last(rig_subjects[last(advised_rigs(lead))]) == "leads" ? "is" : "are"
 
 """
     fuel_advice_text(rows; short=false)
 
-Text of the rig to fit on each ship type of rig lead `rows` of one drive by its
-[`advice`](@ref), ship types given the same rig named together, the most ship types last
-as the other ship types; `short` names the rigs without their articles and the last ship
-types "elsewhere".
+Text of the best rig on each ship type of rig lead `rows` of one drive by its
+[`advice`](@ref), rig first, ship types given the same rig named together, the most ship
+types last as the other ship types; `short` names the rigs without their articles and the
+last ship types "elsewhere", with no verb.
 """
 function fuel_advice_text(rows; short=false)
     labels = [row.label for row in rows]
-    groups = sort(grouped(advice.(rows; short), labels); by=group -> length(last(group)))
+    groups = sort(grouped(advice.(rows; short), rows); by=group -> length(last(group)))
     texts = String[]
-    for (i, (rig, names)) in enumerate(groups)
+    named = short
+    for (i, (rig, held)) in enumerate(groups)
+        names = [row.label for row in held]
         last_group = length(groups) > 1 && i == length(groups)
         where = last_group && short ? "elsewhere" :
                 last_group && length(names) > 1 ? "on the other ship types" :
                 ship_list(names, labels)
-        push!(texts, "$rig $where")
+        if !short && first(held).verdict == "none"
+            push!(texts, "no rig clearly saves $where")
+        elseif !named
+            push!(texts, "$rig $(advice_verb(first(held))) the best rig $where")
+            named = true
+        else
+            push!(texts, "$rig $where")
+        end
     end
     short && return join(texts, ", ")
     return length(texts) > 2 ? join(texts, ", ", ", and ") : join(texts, " and ")
