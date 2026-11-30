@@ -1016,7 +1016,6 @@ kite_turn_loss_radius:
   low: 0.95
   high: 1.2
   unit: "-"
-  estimate: true
   source: "Authors' simulation of the TU Delft V3 kite's steady circles in @v3kite2026code"
   reason: "Turn radius through the air over projected span at which steering would take all of a soft kite's lift: in a turn of radius R the kite's lift coefficient is its polar's times 1 - (R_L/R)^4, and it turns no tighter than R_L. Fitted to steady circles of the TU Delft V3 kite without gravity in its particle-system model [@v3kite2026code], at stepped steering, each against the same balance with the lift of the widest circle: the simulated kite pulls as much as that balance down to about 3 spans, then 7 % less at 2.4 spans, 10 % at 2.2 and 20 % at 2.0, the tightest circle it holds; the lift that gives each loss fits R_L = 0.95-1.12 spans at the model's stiffer body damping and 1.19 at its softer, whose kite folds below 2.6 spans. The pattern search trades this loss against the tighter turn and settles near 2 spans, between the tightest point of the V3 kite's flown turns, a median of 1.8 of its 8.32 m spans over 622 turns, and their median over the steered arc, 3.1 spans, and near the 2.4 spans of SkySails' tightest flown turn by its turn rate law [@erhard2013, Eq. 7, Section VIII]. The ram-air kite takes the same R_L in spans."
 kite_stall_margin:
