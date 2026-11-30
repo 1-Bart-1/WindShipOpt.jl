@@ -4113,7 +4113,8 @@ end
     @test PaperRuns.stalled_run_jobs(:draft) == 0
     directory = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
     mkpath(directory)
-    record = Dict("fidelity" => "draft", "finished" => "", "git_branch" => "b",
+    record = Dict("fidelity" => "draft", "finished" => "", "git_commit" => "a",
+        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
         "steps" => [Dict("name" => "designs")])
     write_record() = open(io -> PaperRuns.TOML.print(io, record),
         joinpath(directory, "run.toml"), "w")
@@ -4124,6 +4125,83 @@ end
     push!(record["steps"], Dict("name" => "routes"))
     write_record()
     @test PaperRuns.stalled_run_jobs(:draft) == 0
+end
+
+"""
+    unfinished_run(fidelity, name; commit)
+
+Directory of an unfinished run at `fidelity` named `name`, on this branch at `commit`.
+"""
+function unfinished_run(fidelity, name; commit)
+    directory = mkpath(joinpath(PaperRuns.runs_directory, name))
+    record = Dict("fidelity" => string(fidelity), "finished" => "", "git_commit" => commit,
+        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
+        "steps" => Dict{String, Any}[])
+    open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
+    return directory
+end
+
+"layout of a value in older code"
+struct OlderLayout
+    field::Nothing
+end
+
+"layout of the same value in newer code"
+struct NewerLayout
+    field::Float64
+end
+
+"""
+    older_code_file(path)
+
+Write to `path` a value as older code did, in a layout this code cannot deserialize.
+"""
+function older_code_file(path)
+    io = IOBuffer()
+    PaperRuns.serialize(io, (; cases=[OlderLayout(nothing)]))
+    write(path, replace(String(take!(io)), "OlderLayout" => "NewerLayout"))
+end
+
+@testset "a run job never reads the batches a final run of another commit left" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    directory = unfinished_run(:final, "2026-11-20T2000"; commit="older commit")
+    batches = mkpath(PaperRuns.jobs_directory(directory))
+    older_code_file(joinpath(batches, "0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:final) == 0
+    @test readdir(batches) == ["0123abcd.bin"]
+end
+
+@testset "a run job counts only the batches of its own round-trip code" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    store_run(:draft, PaperRuns.checkout_trip_model())
+    PaperRuns.paper_run.directory = unfinished_run(:draft, "2026-01-01T0000"; commit="a")
+    directories = [mktempdir() for _ in handed_cases]
+    batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
+    PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
+    older_code_file(joinpath(dirname(batch), "older-0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    progress = PaperRuns.TOML.parsefile(joinpath(dirname(batch), "run_jobs.toml"))
+    @test progress["progress"] == 1
+    @test PaperRuns.written_by(dirname(batch), PaperRuns.checkout_trip_model()) == [batch]
+end
+
+@testset "a run finds its stored round trip beside entries older code wrote" begin
+    store_run(:final, "code")
+    directory = mktempdir()
+    case = (; assumptions)
+    older_code_file(joinpath(directory, "older-0123abcd.bin"))
+    PaperRuns.stored_trip(() -> 1.0, directory, case)
+    @test PaperRuns.stored_entry(directory, case).trip == 1.0
+end
+
+@testset "a final run resumes only an unfinished run of its own commit, a draft any" begin
+    @eval PaperRuns runs_directory = mktempdir()
+    own = unfinished_run(:final, "2026-01-01T0000";
+        commit=PaperRuns.git_output("rev-parse", "HEAD"))
+    unfinished_run(:final, "2026-01-02T0000"; commit="older commit")
+    @test first.(PaperRuns.resumable_runs(:final)) == [own]
+    unfinished_run(:draft, "2026-01-03T0000"; commit="older commit")
+    @test length(PaperRuns.resumable_runs(:draft)) == 1
 end
 
 @testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin

@@ -82,6 +82,7 @@ steps it has done and how many departures of each of its batches are stored.
 """
 function print_jobs_status()
     run(`squeue --me --name=$(join(job_names, ","))`)
+    model = checkout_trip_model()
     for fidelity in keys(fidelities)
         runs = fidelity_runs(fidelity)
         isempty(runs) && continue
@@ -91,22 +92,28 @@ function print_jobs_status()
             first(record["git_commit"], 7), is_finished(record) ? ", finished" : "")
         println("  done: ", isempty(done) ? "none" : join(done, ", "))
         println("  still to do: ", join(setdiff(record["requested"], done), ", "))
-        print_batches(jobs_directory(directory))
+        print_batches(jobs_directory(directory), model)
     end
 end
 
 """
-    print_batches(directory)
+    print_batches(directory, model)
 
 Print for each batch file in `directory` ([`write_batch`](@ref)) how many of its
-departures its run no longer has to route ([`stored_count`](@ref)).
+departures its run no longer has to route ([`stored_count`](@ref)), and that it is not read
+where round-trip code other than `model` wrote it.
 """
-function print_batches(directory)
+function print_batches(directory, model)
     isdir(directory) || return
+    readable = written_by(directory, model)
     for file in filter(endswith(".bin"), readdir(directory; join=true))
         started = floor(unix2datetime(mtime(file)), Second)
-        @printf("  batch of %s UTC: %d of %d departures stored\n", started,
-            stored_count(file), departure_count(deserialize(file)))
+        if file in readable
+            @printf("  batch of %s UTC: %d of %d departures stored\n", started,
+                stored_count(file), departure_count(deserialize(file)))
+        else
+            println("  batch of ", started, " UTC: of other round-trip code, not read")
+        end
     end
 end
 
@@ -117,11 +124,10 @@ Route into the case store the missing departures of shard `shard` of `shards` of
 batch file `path`, as the run that wrote it would.
 """
 function compute_shard(path, shard, shards)
-    batch = deserialize(path)
-    global paper_run = batch_run(batch)
-    model = trip_model(script_definitions(script_files()))
-    model == batch.trip_model || error("this checkout's round-trip code ", model,
-        " is not the run's ", batch.trip_model)
+    model = checkout_trip_model()
+    path in written_by(dirname(path), model) || error("batch ", path,
+        " was written by other round-trip code than this checkout's ", model)
+    global paper_run = batch_run(deserialize(path))
     shard_trips(path, shard, shards)
 end
 

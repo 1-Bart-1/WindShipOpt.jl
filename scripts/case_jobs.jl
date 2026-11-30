@@ -57,13 +57,13 @@ shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs) - 1
 
 Write the `cases` with their case-store `directories` over `departures`, and what a job
 needs of the run in use to store their departures as it would, to a batch file in the run's
-[`jobs_directory`](@ref), unless a stopped run on the same commit and round-trip code wrote
-it already; return its path.
+[`jobs_directory`](@ref) named by its round-trip code and a hash of the rest, unless a
+stopped run on the same commit and round-trip code wrote it already; return its path.
 """
 function write_batch(cases, directories, departures)
     run = paper_run
-    path = joinpath(mkpath(jobs_directory(run.directory)),
-        content_hash((directories, run.record["git_commit"], run.trip_model)) * ".bin")
+    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
+        content_hash((directories, run.record["git_commit"])), ".bin"))
     isfile(path) && return path
     record = Dict("git_commit" => run.record["git_commit"],
         "git_dirty" => run.record["git_dirty"])
@@ -268,18 +268,17 @@ end
 """
     stalled_run_jobs(fidelity)
 
-Run jobs in a row, the one calling this included, that found the latest unfinished run at
-`fidelity` with no more steps done or departures of its batches stored than the run job
-before it did; 0 without such a run.
+Run jobs in a row, the one calling this included, that found the run they resume at
+`fidelity` ([`resumable_runs`](@ref)) with no more steps done or departures of its batches
+of this checkout's round-trip code stored than the run job before it did; 0 without one.
 """
 function stalled_run_jobs(fidelity)
-    runs = filter(run -> !is_finished(last(run)), fidelity_runs(fidelity))
+    runs = resumable_runs(fidelity)
     isempty(runs) && return 0
     directory, record = first(runs)
     batches = mkpath(jobs_directory(directory))
-    progress = length(record["steps"]) +
-               sum(stored_count, filter(endswith(".bin"), readdir(batches; join=true));
-        init=0)
+    stored = sum(stored_count, written_by(batches, checkout_trip_model()); init=0)
+    progress = length(record["steps"]) + stored
     path = joinpath(batches, "run_jobs.toml")
     before = isfile(path) ? TOML.parsefile(path) : Dict("progress" => -1, "stalled" => 0)
     stalled = progress > before["progress"] ? 0 : before["stalled"] + 1
