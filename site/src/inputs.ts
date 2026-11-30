@@ -58,7 +58,7 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
     ],
   },
   {
-    title: "Kite goals",
+    title: "Kite canopy, tether and launch",
     controls: [
       control("canopy_life", "Canopy life", "flight h", 250),
       control("canopy_structure_cost", "Canopy fabric and bridle cost per flat m², as surveyed", "EUR/m²", 1),
