@@ -4113,7 +4113,8 @@ end
     @test PaperRuns.stalled_run_jobs(:draft) == 0
     directory = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
     mkpath(directory)
-    record = Dict("fidelity" => "draft", "finished" => "", "git_branch" => "b",
+    record = Dict("fidelity" => "draft", "finished" => "", "git_commit" => "a",
+        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
         "steps" => [Dict("name" => "designs")])
     write_record() = open(io -> PaperRuns.TOML.print(io, record),
         joinpath(directory, "run.toml"), "w")
@@ -4124,6 +4125,83 @@ end
     push!(record["steps"], Dict("name" => "routes"))
     write_record()
     @test PaperRuns.stalled_run_jobs(:draft) == 0
+end
+
+"""
+    unfinished_run(fidelity, name; commit)
+
+Directory of an unfinished run at `fidelity` named `name`, on this branch at `commit`.
+"""
+function unfinished_run(fidelity, name; commit)
+    directory = mkpath(joinpath(PaperRuns.runs_directory, name))
+    record = Dict("fidelity" => string(fidelity), "finished" => "", "git_commit" => commit,
+        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
+        "steps" => Dict{String, Any}[])
+    open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
+    return directory
+end
+
+"layout of a value in older code"
+struct OlderLayout
+    field::Nothing
+end
+
+"layout of the same value in newer code"
+struct NewerLayout
+    field::Float64
+end
+
+"""
+    older_code_file(path)
+
+Write to `path` a value as older code did, in a layout this code cannot deserialize.
+"""
+function older_code_file(path)
+    io = IOBuffer()
+    PaperRuns.serialize(io, (; cases=[OlderLayout(nothing)]))
+    write(path, replace(String(take!(io)), "OlderLayout" => "NewerLayout"))
+end
+
+@testset "a run job never reads the batches a final run of another commit left" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    directory = unfinished_run(:final, "2026-11-20T2000"; commit="older commit")
+    batches = mkpath(PaperRuns.jobs_directory(directory))
+    older_code_file(joinpath(batches, "0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:final) == 0
+    @test readdir(batches) == ["0123abcd.bin"]
+end
+
+@testset "a run job counts only the batches of its own round-trip code" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    store_run(:draft, PaperRuns.checkout_trip_model())
+    PaperRuns.paper_run.directory = unfinished_run(:draft, "2026-01-01T0000"; commit="a")
+    directories = [mktempdir() for _ in handed_cases]
+    batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
+    PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
+    older_code_file(joinpath(dirname(batch), "older-0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    progress = PaperRuns.TOML.parsefile(joinpath(dirname(batch), "run_jobs.toml"))
+    @test progress["progress"] == 1
+    @test PaperRuns.written_by(dirname(batch), PaperRuns.checkout_trip_model()) == [batch]
+end
+
+@testset "a run finds its stored round trip beside entries older code wrote" begin
+    store_run(:final, "code")
+    directory = mktempdir()
+    case = (; assumptions)
+    older_code_file(joinpath(directory, "older-0123abcd.bin"))
+    PaperRuns.stored_trip(() -> 1.0, directory, case)
+    @test PaperRuns.stored_entry(directory, case).trip == 1.0
+end
+
+@testset "a final run resumes only an unfinished run of its own commit, a draft any" begin
+    @eval PaperRuns runs_directory = mktempdir()
+    own = unfinished_run(:final, "2026-01-01T0000";
+        commit=PaperRuns.git_output("rev-parse", "HEAD"))
+    unfinished_run(:final, "2026-01-02T0000"; commit="older commit")
+    @test first.(PaperRuns.resumable_runs(:final)) == [own]
+    unfinished_run(:draft, "2026-01-03T0000"; commit="older commit")
+    @test length(PaperRuns.resumable_runs(:draft)) == 1
 end
 
 @testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin
@@ -4263,7 +4341,23 @@ end
         "2026-01-01T0002", "run.toml"))["steps"]) == 4
 end
 
-@testset "a back-fill keeps a commit's named or most complete run, no unnamed study" begin
+@testset "a method study's run keeps its own asset beside its commit's paper run" begin
+    checkout = in_checkout()
+    written_run("2026-01-01T0000", 3)
+    written_run("2026-01-01T0001", 1; study=true)
+    releases = StubReleases()
+    PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
+    PaperRuns.push_run(releases, "2026-01-01T0001", checkout)
+    @test first(releases.assets[("run-c", "2026-01-01T0001.tar.gz")]) ==
+          "run 2026-01-01T0001, 1 steps"
+    @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
+          "run 2026-01-01T0000, 3 steps"
+    rm(PaperRuns.runs_directory; recursive=true)
+    PaperRuns.pull_runs(releases, "c", checkout)
+    @test isfile(joinpath(PaperRuns.runs_directory, "2026-01-01T0001", "run.toml"))
+end
+
+@testset "a back-fill keeps each named run, a commit's fullest one, no unnamed study" begin
     in_checkout()
     written_run("2026-01-01T0000", 3)
     written_run("2026-01-01T0001", 1; study=true)
@@ -4271,10 +4365,13 @@ end
     written_run("2026-01-01T0003", 2; commit="d")
     written_run("2026-01-01T0004", 5; commit="d")
     written_run("2026-01-01T0005", 1; commit="d", fidelity="final")
-    studies = Dict("sea_effect" => Dict("run" => "2026-01-01T0001"))
+    written_run("2026-01-01T0006", 2; commit="d")
+    studies = Dict("sea_effect" => Dict("run" => "2026-01-01T0001"),
+        "base_kite" => Dict("run" => "2026-01-01T0006"))
     kept, skipped = PaperRuns.backfill_runs(PaperRuns.runs_directory, studies)
-    @test kept == ["2026-01-01T0001", "2026-01-01T0004", "2026-01-01T0005"]
-    @test first.(skipped) == ["2026-01-01T0000", "2026-01-01T0002", "2026-01-01T0003"]
+    @test kept == ["2026-01-01T0000", "2026-01-01T0001", "2026-01-01T0004",
+        "2026-01-01T0005", "2026-01-01T0006"]
+    @test first.(skipped) == ["2026-01-01T0002", "2026-01-01T0003"]
 end
 
 module JobTrips
@@ -5676,19 +5773,25 @@ draft_leads = [lead_row("Container", "vlsfo", "leads", 4.1),
           "e-ammonia"
 end
 
-@testset "the advice gives one sentence per fuel, the most ship types last" begin
+@testset "the advice names the best rig first, one sentence per fuel" begin
     @test PaperData.advice_text(draft_leads) ==
-          "On e-ammonia, fit the kite on container ships and tankers and either the kite " *
-          "or the rotors on the other ship types. On fuel oil, fit the kite on container " *
-          "ships and general cargo ships and either the kite or the rotors on the other " *
-          "ship types."
+          "On e-ammonia, the kite is the best rig on container ships and tankers and " *
+          "either the kite or the rotors on the other ship types. On fuel oil, the kite " *
+          "is the best rig on container ships and general cargo ships and either the " *
+          "kite or the rotors on the other ship types."
     all_kite = [(; row..., verdict="leads") for row in draft_leads]
-    @test PaperData.advice_text(all_kite) == "On both fuels, fit the kite on every ship type."
+    @test PaperData.advice_text(all_kite) ==
+          "On both fuels, the kite is the best rig on every ship type."
+    all_rotors = [(; row..., verdict="leads", rig="rotors", rival="kite")
+                  for row in draft_leads]
+    @test PaperData.advice_text(all_rotors) ==
+          "On both fuels, the rotors are the best rig on every ship type."
     no_cars = [row.word == "CarCarrier" ? (; row..., verdict="none") : row
                for row in draft_leads if row.drive == "vlsfo"]
     @test PaperData.advice_text(no_cars) ==
-          "On fuel oil, fit no rig on car carriers, the kite on container ships and " *
-          "general cargo ships, and either the kite or the rotors on the other ship types."
+          "On fuel oil, no rig clearly saves on car carriers, the kite is the best rig on " *
+          "container ships and general cargo ships, and either the kite or the rotors on the " *
+          "other ship types."
 end
 
 @testset "the answer gives the range of what the rig to fit saves a ship a year" begin
