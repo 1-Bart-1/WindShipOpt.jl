@@ -2185,9 +2185,9 @@ development_inputs = [
         lever="force",
         reason=string("Its structure decides the force each m\\textsuperscript{2} may ",
             "carry; cloth, seams, tubes, tether and winch grow with it.")),
-    (input=:kite_min_turn_radius, label="kite smallest turn radius", rig="soft kites",
-        lever="force", reason="Steering and control decide how tight, and so how " *
-                              "powerful, a pattern can be."),
+    (input=:kite_turn_loss_radius, label="kite turn loss radius", rig="soft kites",
+        lever="force", reason="Canopy stiffness and steering decide how much lift a " *
+                              "tight turn costs, and so how powerful a pattern can be."),
     (input=:wing_max_lift_coefficient, label="wing sail maximum lift", rig="wings",
         lever="force", reason="Flap and section design decide a wing's force."),
     (input=:suction_max_lift_coefficient, label="suction sail maximum lift",
@@ -2323,15 +2323,15 @@ function sensitivity_data()
 end
 
 """
-    noise_variants(tether_length_ratio, kite_min_turn_radius)
+    noise_variants(tether_length_ratio, kite_turn_loss_radius)
 
-Variants of the base kite with the tether and the turn radius each about 2 % off the given
-base values, too little to change the kite: their spread is the noise of the routing.
+Variants of the base kite with the tether and the turn loss radius each about 2 % off the
+given base values, too little to change the kite: their spread is the noise of the routing.
 """
-function noise_variants(tether_length_ratio, kite_min_turn_radius)
+function noise_variants(tether_length_ratio, kite_turn_loss_radius)
     return [(string("noise_", name, "_", factor), NamedTuple{(name,)}((factor * value,)))
             for (name, value) in ((:tether_length_ratio, tether_length_ratio),
-                (:kite_min_turn_radius, kite_min_turn_radius)) for factor in (0.98, 1.02)]
+                (:kite_turn_loss_radius, kite_turn_loss_radius)) for factor in (0.98, 1.02)]
 end
 
 """
@@ -2354,7 +2354,7 @@ function base_kite_variants()
         ("tether_high", (; tether_length_ratio=tether.high));
         ("overhead_0.19", (; canopy_mass_overhead=0.19));
         noise_variants(assumptions[:tether_length_ratio],
-            assumptions[:kite_min_turn_radius])]
+            assumptions[:kite_turn_loss_radius])]
 end
 
 """
