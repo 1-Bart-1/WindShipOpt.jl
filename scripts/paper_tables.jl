@@ -490,6 +490,10 @@ function service_range()
     return "(" * join([common; others], "; ") * ")"
 end
 
+"share of time each rig is out of service at its goal, the same for all [-]"
+out_of_service_goal() = only(unique(assumptions[Symbol(out_of_service_inputs[rig])]
+                                    for rig in rig_names))
+
 """
     goal_rows()
 
