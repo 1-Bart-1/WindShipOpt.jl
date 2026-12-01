@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Base.ScopedValues: with
 using Statistics: mean
 using Test
 using WindShipOpt
@@ -357,12 +358,31 @@ least_off_wind(path) = minimum(acos(first(step.radial)) for step in path)
     @test least_off_wind(downwind) < π / 4
 end
 
+"""
+    converged_pattern(problem, course)
+
+Parameters of the best pattern of `problem` on `course` [rad], each search restarted from
+its own minimum until it finds nothing lower.
+"""
+converged_pattern(problem, course) = with(WindShipOpt.SEARCH_RUNS => 16) do
+    last(WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course)))
+end
+
+@testset "restarting the pattern search from its own minimum finds a stronger pattern" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    course = deg2rad(120)
+    problem = WindShipOpt.PatternProblem(model, max_force,
+        deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
+    _, once = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    @test problem(converged_pattern(problem, course)) < problem(once) - 0.005
+end
+
 @testset "a kite weaves its legs where weaving pulls harder than straight legs" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     course = deg2rad(120)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
-    _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    parameters = converged_pattern(problem, course)
     @test WindShipOpt.pattern_of(model, parameters).weave > deg2rad(10)
     straight_legs(legs) = problem([legs[1:4]; 0.0; legs[5]])
     flyable = WindShipOpt.flyable_patterns(problem)
@@ -1874,14 +1894,14 @@ end
 """
     best_turn_spans(inputs, wind, course)
 
-Turn radius in spans of the best steered pattern of a kite of 800 m^2 at aspect ratio 3 on
-`inputs` in an apparent wind of `wind` [m/s] on `course` [rad].
+Turn radius in spans of the best steered pattern, searched to convergence, of a kite of
+800 m^2 at aspect ratio 3 on `inputs` in an apparent wind of `wind` [m/s] on `course` [rad].
 """
 function best_turn_spans(inputs, wind, course)
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, inputs)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(inputs[:kite_min_elevation]), wind, course, 0.0)
-    _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    parameters = converged_pattern(problem, course)
     return WindShipOpt.pattern_of(model, parameters).turn_radius / sqrt(800.0 * 3.0)
 end
 

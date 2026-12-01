@@ -5,6 +5,7 @@
 ### Added
 
 - `WindShipOpt.cycle_wear_cost(rig, assumptions)`: what one kite launch and landing wears out of the kite, the part of `cycle_cost` beyond crew and turn.
+- `WindShipOpt.SEARCH_RUNS`, a scoped value: the kite's flight-pattern search restarts its Nelder-Mead run from the last minimum until a run finds nothing lower, at most this many runs. It is 1 by default, as before, so results do not change; `with(WindShipOpt.SEARCH_RUNS => 16) do ... end` searches to convergence, and the pattern tables are cached per value.
 - `Ship(design, assumptions; courses=Float64[])` builds a ship whose kite flies no course, so it is priced and weighed without computing its pattern table; the paper tables price each fleet cell's rig this way.
 
 ### Changed
