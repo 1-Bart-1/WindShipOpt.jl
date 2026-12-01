@@ -76,11 +76,16 @@ export function settingsQuery(settings: ReplaySettings): string {
 export const legEnds = (label: string, direction: Leg["direction"]) =>
   direction === "out" ? ["Rotterdam", label] : [label, "Rotterdam"];
 
+/** Whether `design` carries a single unit of its rig, as a kite always does. */
+const single = (design: PassageDesign) => design.rig === "kite" || (design.count ?? 1) === 1;
 
-/** What `design` carries, as a phrase: one kite of its area, or its units and their area in all. */
+/** `design`'s rig as a noun, in the singular where it carries a single unit. */
+const unitNoun = (design: PassageDesign) => (single(design) ? rigNoun(design.rig).replace(/s$/, "") : rigNoun(design.rig));
+
+/** What `design` carries, as a phrase: a single unit of its area, or its units and their area in all. */
 function carried(design: PassageDesign): string {
   const area = `${design.area.toLocaleString("en")} m²`;
-  return design.rig === "kite" ? `a ${area} towing kite` : `${design.count ?? ""} ${rigNoun(design.rig)} of ${area} in all`.trim();
+  return single(design) ? `a ${area} ${unitNoun(design)}` : `${design.count} ${unitNoun(design)} of ${area} in all`;
 }
 
 /**
@@ -90,11 +95,11 @@ function carried(design: PassageDesign): string {
 export function passageCaption(index: PassageIndex, design: PassageDesign, label: string, departure: number,
   direction: Leg["direction"], saving: number | undefined): { title: string; caption: string } {
   const [from, to] = legEnds(label, direction);
-  const rig = rigNoun(design.rig);
+  const rig = unitNoun(design);
   const fuel = index.drive ? ` on ${driveLabels[index.drive] ?? index.drive}` : "";
   const ship = `A ${design.length.toLocaleString("en")} m cargo ship${fuel} with ${carried(design)}`;
   const leaving = `leaves ${from} on ${index.departures[departure].label}`;
-  const saves = design.rig === "kite" ? "saves" : "save";
+  const saves = single(design) ? "saves" : "save";
   const saved = saving === undefined ? "" : `; the ${rig} ${saves} ${Math.round(saving)} % of the fuel energy the ship burns on this passage without it`;
-  return { title: `${from} → ${to} with ${design.rig === "kite" ? "a " : ""}${rig}`, caption: `${ship} ${leaving}${saved}.` };
+  return { title: `${from} → ${to} with ${single(design) ? "a " : ""}${rig}`, caption: `${ship} ${leaving}${saved}.` };
 }

@@ -37,6 +37,14 @@ describe("the replay's caption", () => {
     });
   });
 
+  it("names a deck rig of one unit in the singular", () => {
+    const wing = { rig: "wings", area: 500, length: 140, count: 1 } as PassageDesign;
+    expect(passageCaption(index, wing, "Guadeloupe", 0, "out", 4.4)).toEqual({
+      title: "Rotterdam → Guadeloupe with a wing sail",
+      caption: "A 140 m cargo ship on e-ammonia with a 500 m² wing sail leaves Rotterdam on 2018-02-15; the wing sail saves 4 % of the fuel energy the ship burns on this passage without it.",
+    });
+  });
+
   it("leaves out what a run older than the page did not record", () => {
     const older = { departures: index.departures } as PassageIndex;
     expect(passageCaption(older, kite, "Guadeloupe", 0, "out", undefined).caption)
