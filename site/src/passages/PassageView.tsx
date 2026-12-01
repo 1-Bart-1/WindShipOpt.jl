@@ -99,8 +99,8 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
         <span className="rule flex-1" />
       </header>
       <p className="max-w-3xl">
-        Each passage is the one the router found on the route chosen above for a{" "}
-        {index.designs[0].length.toLocaleString("en")} m ship with this rig, whichever ship is picked above.
+        Each passage is the one the router found on this route for a{" "}
+        {index.designs[0].length.toLocaleString("en")} m ship with this rig.
         Its speed, thrust, fuel power and the rig's trim are recorded at every point it sailed. Drag the time cursor or press play.
       </p>
       <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

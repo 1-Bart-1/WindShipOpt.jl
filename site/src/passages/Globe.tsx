@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -10,7 +10,7 @@ import { feature } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree } from "./scene";
+import { disposeTree, pageOrbitControls } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
 export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector3 {
@@ -77,11 +77,7 @@ export class GlobeScene {
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(30, clientWidth / clientHeight, 0.1, 20);
     this.camera.position.set(0, 0, 4.2);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enablePan = false;
-    this.controls.minDistance = 1.6;
-    this.controls.maxDistance = 6;
-    this.controls.enableDamping = true;
+    this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const sphere = new THREE.Mesh(

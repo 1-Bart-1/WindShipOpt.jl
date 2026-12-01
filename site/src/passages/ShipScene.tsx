@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { interpolateAngle, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree } from "./scene";
+import { disposeTree, pageOrbitControls } from "./scene";
 
 const flat = (name: string, options: THREE.MeshBasicMaterialParameters = {}) =>
   new THREE.MeshBasicMaterial({ color: brandColour(name), ...options });
@@ -89,6 +89,10 @@ export class ShipScene {
   private streaks: { line: THREE.Line; offset: number }[] = [];
   private cycle = 0;
   private spinAngle = 0;
+  /** where the camera looks and where it stands from there, on a frame as wide as it is tall */
+  private view = { target: new THREE.Vector3(), offset: new THREE.Vector3(0, 0, 1) };
+  /** whether the view still waits for the kite's first loop to frame the whole system */
+  private framingKite = false;
 
   constructor(private host: HTMLElement) {
     const { clientWidth, clientHeight } = host;
@@ -97,9 +101,7 @@ export class ShipScene {
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(36, clientWidth / clientHeight, 1, 20000);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enablePan = false;
-    this.controls.enableDamping = true;
+    this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(16000, 64),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.45) }));
@@ -112,6 +114,7 @@ export class ShipScene {
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight);
+    this.place();
   }
 
   /** Rebuild the ship and rig of `design`, looking at the deck if `deckView`, else the whole system. */
@@ -140,12 +143,18 @@ export class ShipScene {
 
   private frame(design: PassageDesign, deckView: boolean) {
     const tether = design.rig === "kite" && !deckView ? design.tether_length! : 0;
+    this.framingKite = tether > 0;
     const top = tether > 0 ? tether * 0.38 : (design.height ?? design.length * 0.12) * 0.55;
     const reach = tether > 0 ? tether * 2.3 : Math.max(design.length * 1.6, (design.height ?? 0) * 2.4);
-    this.controls.target.set(0, top, 0);
-    this.camera.position.set(-reach * 0.72, top + reach * 0.18, reach * 0.68);
-    this.controls.minDistance = design.length * 0.35;
-    this.controls.maxDistance = reach * 4;
+    this.view.target.set(0, top, 0);
+    this.view.offset.set(-reach * 0.72, reach * 0.18, reach * 0.68);
+    this.place();
+  }
+
+  /** Put the camera at the framed view, backed off on a frame taller than it is wide so the whole rig stays in sight. */
+  private place() {
+    this.controls.target.copy(this.view.target);
+    this.camera.position.copy(this.view.target).addScaledVector(this.view.offset, Math.max(1, 1 / this.camera.aspect));
     this.controls.update();
   }
 
@@ -266,8 +275,23 @@ export class ShipScene {
     this.kite.position.copy(position);
     this.kite.quaternion.copy(kiteAttitude(azimuth, elevation, nose, pitch));
     this.tether!.geometry.setFromPoints([this.tetherAnchor(design), position]);
-    this.loop!.geometry.setFromPoints(pattern.azimuth.map((angle, i) => this.kitePosition(design, angle, pattern.elevation[i])));
+    const loop = pattern.azimuth.map((angle, i) => this.kitePosition(design, angle, pattern.elevation[i]));
+    this.loop!.geometry.setFromPoints(loop);
     this.loop!.computeLineDistances();
+    if (this.framingKite) this.frameKite(loop);
+  }
+
+  /** Look side-on at the ship and the kite's `loop`, from far enough to hold both. */
+  private frameKite(loop: THREE.Vector3[]) {
+    this.framingKite = false;
+    const anchor = this.tetherAnchor(this.design!);
+    const centre = loop.reduce((sum, point) => sum.add(point), new THREE.Vector3()).divideScalar(loop.length);
+    const across = new THREE.Vector3(centre.z - anchor.z, 0, anchor.x - centre.x).normalize();
+    const span = anchor.distanceTo(centre);
+    this.view.target.copy(anchor).lerp(centre, 0.5);
+    const distance = (0.8 * span) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    this.view.offset.copy(across).multiplyScalar(distance).add(new THREE.Vector3(0, span * 0.15, 0));
+    this.place();
   }
 
   private updateStreaks(state: PassageState, dt: number) {
