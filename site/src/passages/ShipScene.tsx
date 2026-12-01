@@ -203,10 +203,11 @@ export class ShipScene {
     this.controls.maxPolarAngle = view === "ship" ? Math.PI / 2 - 0.02 : Math.PI;
   }
 
-  /** The deck and the rig on it, from low on the starboard quarter, backed off on a frame taller than it is wide. */
+  /** The deck and the rig on it, from low on the starboard quarter, backed off on a tall frame and closer on a wide one. */
   private shipFraming(design: PassageDesign): Framing {
     const top = (design.height ?? design.length * 0.12) * 0.55;
-    const reach = Math.max(design.length * 1.6, (design.height ?? 0) * 2.4) * Math.max(1, 1 / this.camera.aspect);
+    const { aspect } = this.camera;
+    const reach = Math.max(design.length * 1.6, (design.height ?? 0) * 2.4) * (aspect < 1 ? 1 / aspect : Math.max(Math.min(1, 1.6 / aspect), 0.8));
     return { target: new THREE.Vector3(0, top, 0), position: new THREE.Vector3(-reach * 0.72, top + reach * 0.18, reach * 0.68), fov: 36 };
   }
 
@@ -226,7 +227,7 @@ export class ShipScene {
     const margin = (design.span! / design.tether_length!) * 0.8;
     const top = Math.max(...points.map((point) => Math.atan2(point.y, point.dot(heading)))) + margin;
     const across = Math.max(...points.map((point) => Math.abs(Math.atan2(point.dot(side), point.dot(heading))))) + margin;
-    const { half, pitch } = fitAbove(top, Math.atan(Math.tan(across) / this.camera.aspect));
+    const { half, pitch } = fitAbove(top, Math.atan(Math.tan(across) / TOP / this.camera.aspect));
     const look = heading.clone().multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
     return { position, target: position.clone().addScaledVector(look, design.tether_length!), fov: THREE.MathUtils.radToDeg(2 * half) };
   }

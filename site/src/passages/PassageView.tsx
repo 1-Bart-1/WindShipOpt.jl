@@ -259,7 +259,7 @@ export function ShipViews(props: ShipViewsProps) {
         {design.rig === "kite" && (
           <div className="relative min-h-0 min-w-0 flex-1 border-ink">
             <ShipCanvas {...props} view="kite" />
-            <p className="pointer-events-none absolute bottom-1.5 left-1.5 whitespace-nowrap rounded bg-paper/80 px-1 text-[11px]">
+            <p className="pointer-events-none absolute bottom-1.5 left-1.5 right-1.5 w-fit rounded bg-paper/80 px-1 text-[11px]">
               Kite {Math.round(design.tether_length!)} m out, each loop shown in {CYCLE_SECONDS} s
             </p>
           </div>
