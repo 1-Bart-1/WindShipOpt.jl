@@ -6,6 +6,7 @@ import {
   bestDesigns,
   bestRig,
   cargoInput,
+  driveLabels,
   drives,
   evaluated,
   inputValues,
@@ -29,12 +30,9 @@ import {
 import { rigColour, RIG_LABELS, type PassageDesign } from "./passages/passages";
 import { PassageView } from "./passages/PassageView";
 import { GridView } from "./grid/GridView";
-import { Commit } from "./Commit";
-
-const driveLabels: Record<string, string> = {
-  vlsfo: "fuel oil (VLSFO)",
-  ammonia: "e-ammonia",
-};
+import { Commit, siteCommit } from "./Commit";
+import { Guarded } from "./Guarded";
+import { loadJson } from "./load";
 
 const formatted = (value: number, digits = 1) =>
   Number.isFinite(value) ? value.toLocaleString("en", { maximumFractionDigits: digits }) : "–";
@@ -43,14 +41,17 @@ export default function App() {
   const [data, setData] = useState<ExplorerData>();
   const [error, setError] = useState<string>();
   useEffect(() => {
-    fetch("explorer.json")
-      .then((response) => response.json())
-      .then(setData)
-      .catch((reason) => setError(String(reason)));
+    loadJson<ExplorerData>("explorer.json").then(setData).catch((reason) => setError(String(reason)));
   }, []);
-  if (error) return <p className="p-8 text-rust">Could not load the explorer data: {error}</p>;
+  if (error)
+    return (
+      <main className="mx-auto max-w-[1120px] space-y-10 px-5 py-8 md:px-8">
+        <p className="text-rust">The explorer's results could not be loaded ({error}), so only the routed passages are shown.</p>
+        <Guarded what="The routes"><PassageView /></Guarded>
+      </main>
+    );
   if (!data) return <p className="p-8">Loading the model…</p>;
-  return <Explorer data={data} />;
+  return <Guarded what="The explorer"><Explorer data={data} /></Guarded>;
 }
 
 function Explorer({ data }: { data: ExplorerData }) {
@@ -85,6 +86,9 @@ function Explorer({ data }: { data: ExplorerData }) {
           The numbers come from the run the paper shows: the {data.fidelity} run at commit{" "}
           <Commit hash={data.git_commit} />.
           {data.fidelity !== "final" && " Draft results: coarser routing than a final run's."}
+          {siteCommit && siteCommit !== data.git_commit && (
+            <> The site is built at commit <Commit hash={siteCommit} />; what this run's data lacks is left out.</>
+          )}
         </p>
       </header>
 
@@ -97,7 +101,7 @@ function Explorer({ data }: { data: ExplorerData }) {
           options={drives.map((name) => [name, driveLabels[name]])} />
       </section>
 
-      <Results best={best} drive={drive} rigs={shownRigs(data)} />
+      <Guarded what="The results"><Results best={best} drive={drive} rigs={shownRigs(data)} /></Guarded>
 
       <section className="space-y-4" aria-label="Inputs">
         <div className="sticky top-0 z-20 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-2 bg-paper px-2 py-2">
@@ -119,7 +123,7 @@ function Explorer({ data }: { data: ExplorerData }) {
           {inputGroups.map((group) => (
             <fieldset key={group.title} className="space-y-3 rounded-[14px] border-2 border-ink bg-paper p-5">
               <legend className="px-1 font-semibold">{group.title}</legend>
-              {group.title === "Kite goals" && (
+              {group.title === "Kite canopy, tether and launch" && (
                 <p className="text-sm text-ink">
                   Canopy price {formatted(values[data.canopy_price.node], 0)} USD/m².
                 </p>
@@ -131,7 +135,7 @@ function Explorer({ data }: { data: ExplorerData }) {
                   base={data.inputs[control.name].value} onChange={(value) => change(control.name, value)}
                   onReset={() => reset([control.name])} />
               ))}
-              {group.title === "Money and time" && (
+              {group.title === "Money and time" && cargo && (
                 <Slider
                   control={{ name: "cargo", label: `Cargo value (base ${formatted(cargo.value, 0)} USD/t)`, unit: "% of base", scale: 100, step: 5 }}
                   range={[cargo.low / cargo.value, cargo.high / cargo.value]}
@@ -143,9 +147,11 @@ function Explorer({ data }: { data: ExplorerData }) {
         </div>
       </section>
 
-      <WinnerMap data={data} all={all} drive={drive} onPick={(k, j) => { setShip(k); setRoute(j); }} />
-      <PassageView route={data.routes[route].name} />
-      <GridView route={data.routes[route].name} />
+      <Guarded what="The map of the best rigs">
+        <WinnerMap data={data} all={all} drive={drive} onPick={(k, j) => { setShip(k); setRoute(j); }} />
+      </Guarded>
+      <Guarded what="The routes"><PassageView route={data.routes[route].name} /></Guarded>
+      <Guarded what="The router's grid"><GridView route={data.routes[route].name} /></Guarded>
       <Accuracy />
     </main>
   );

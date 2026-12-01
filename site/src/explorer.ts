@@ -46,6 +46,12 @@ export const shownRigs = (data: ExplorerData) =>
   rigs.filter((rig) => data.designs.some((design) => design.rig === rig));
 export const drives = ["vlsfo", "ammonia"] as const;
 
+/** What each drive of `drives` burns, in words. */
+export const driveLabels: Record<string, string> = {
+  vlsfo: "fuel oil (VLSFO)",
+  ammonia: "e-ammonia",
+};
+
 /** Name of the recorded input of the cargo value of class `name`. */
 export const cargoInput = (name: string) => `cargo_value:${name}`;
 
@@ -59,8 +65,10 @@ export function inputValues(
   cargoFactor: number,
 ): Record<string, number> {
   const values = { ...changes };
-  for (const { name } of data.classes)
-    values[cargoInput(name)] = cargoFactor * data.inputs[cargoInput(name)].value;
+  for (const { name } of data.classes) {
+    const cargo = data.inputs[cargoInput(name)];
+    if (cargo) values[cargoInput(name)] = cargoFactor * cargo.value;
+  }
   return values;
 }
 

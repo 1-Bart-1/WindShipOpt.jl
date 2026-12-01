@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Bart van de Lint
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { driveLabels } from "../explorer";
+import { RIG_LABELS, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
+
+/** The frame sizes a replay is laid out in, by name. */
+export type Frame = "wide" | "square";
+
+/**
+ * Size each frame is laid out at [CSS px], what it is called, and the device pixels per CSS
+ * pixel that record it 1080 pixels high.
+ */
+export const FRAMES: Record<Frame, { width: number; height: number; label: string; recordScale: number }> = {
+  wide: { width: 1280, height: 720, label: "Landscape 16:9", recordScale: 1.5 },
+  square: { width: 800, height: 800, label: "Square 1:1", recordScale: 1.35 },
+};
+
+/** Playback speeds a replay offers [hours of passage per second]. */
+export const RATES = [8, 24, 48];
+
+/** What a replay shows and how, as its address writes it. */
+export interface ReplaySettings {
+  /** name of the route; the first route of the run where it has no such route */
+  route?: string;
+  /** departure number */
+  departure: number;
+  direction: Leg["direction"];
+  frame: Frame;
+  /** hours of passage per second */
+  rate: number;
+  /** whether it plays as soon as the passage is loaded */
+  autoplay: boolean;
+  /** title in place of the one the passage gives */
+  title?: string;
+}
+
+/** The settings the address query `search` gives, each at its default where it gives none or a value not offered. */
+export function readSettings(search: string): ReplaySettings {
+  const query = new URLSearchParams(search);
+  const departure = Number(query.get("departure"));
+  const rate = Number(query.get("rate"));
+  const frame = query.get("frame");
+  return {
+    route: query.get("route") || undefined,
+    departure: Number.isInteger(departure) && departure >= 0 ? departure : 0,
+    direction: query.get("direction") === "back" ? "back" : "out",
+    frame: frame === "square" ? frame : "wide",
+    rate: RATES.includes(rate) ? rate : 24,
+    autoplay: query.get("autoplay") === "1",
+    title: query.get("title") || undefined,
+  };
+}
+
+/** The address query that gives `settings` back through `readSettings`. */
+export function settingsQuery(settings: ReplaySettings): string {
+  const query = new URLSearchParams();
+  if (settings.route) query.set("route", settings.route);
+  query.set("departure", String(settings.departure));
+  query.set("direction", settings.direction);
+  query.set("frame", settings.frame);
+  query.set("rate", String(settings.rate));
+  if (settings.autoplay) query.set("autoplay", "1");
+  if (settings.title) query.set("title", settings.title);
+  return query.toString();
+}
+
+/** The two ends of a leg of a route labelled `label`, which leaves from Rotterdam on the way out. */
+export const legEnds = (label: string, direction: Leg["direction"]) =>
+  direction === "out" ? ["Rotterdam", label] : [label, "Rotterdam"];
+
+/**
+ * Title and one-line caption of the passage of `design` on the route labelled `label` from
+ * departure number `departure` of `index`, with the fuel energy its rig saves [%] where known.
+ */
+export function passageCaption(index: PassageIndex, design: PassageDesign, label: string, departure: number,
+  direction: Leg["direction"], saving: number | undefined): { title: string; caption: string } {
+  const [from, to] = legEnds(label, direction);
+  const rig = RIG_LABELS[design.rig].toLowerCase();
+  const fuel = index.drive ? ` on ${driveLabels[index.drive] ?? index.drive}` : "";
+  const ship = `A ${design.length.toLocaleString("en")} m cargo ship${fuel} with a ${design.area.toLocaleString("en")} m² ${rig}`;
+  const leaving = `leaves ${from} on ${index.departures[departure].label}`;
+  const saved = saving === undefined ? "" : `; the ${rig} saves ${Math.round(saving)} % of the fuel energy the ship burns on this passage without it`;
+  return { title: `${from} → ${to} with a ${rig}`, caption: `${ship} ${leaving}${saved}.` };
+}

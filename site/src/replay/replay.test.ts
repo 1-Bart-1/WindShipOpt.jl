@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 Bart van de Lint
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { describe, expect, it } from "vitest";
+import type { PassageDesign, PassageIndex } from "../passages/passages";
+import { passageCaption, readSettings, settingsQuery } from "./replay";
+
+describe("the replay's address", () => {
+  it("gives back the settings it was written from", () => {
+    const settings = { route: "caribbean", departure: 3, direction: "back", frame: "square", rate: 48, autoplay: true, title: "Kites → west" } as const;
+    expect(readSettings(settingsQuery(settings))).toEqual(settings);
+  });
+
+  it("falls back to the defaults for values it does not offer", () => {
+    expect(readSettings("?departure=-1&rate=7&frame=portrait&direction=up")).toEqual({
+      route: undefined, departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, title: undefined,
+    });
+  });
+});
+
+describe("the replay's caption", () => {
+  const index = { departures: [{ hours: 0, label: "2018-02-15" }], drive: "ammonia" } as unknown as PassageIndex;
+  const kite = { rig: "kite", area: 3200, length: 140 } as PassageDesign;
+
+  it("names the ship, its fuel, the kite, where and when it leaves, and the fuel energy the kite saves", () => {
+    expect(passageCaption(index, kite, "Guadeloupe", 0, "back", 23.4)).toEqual({
+      title: "Guadeloupe → Rotterdam with a towing kite",
+      caption: "A 140 m cargo ship on e-ammonia with a 3,200 m² towing kite leaves Guadeloupe on 2018-02-15; the towing kite saves 23 % of the fuel energy the ship burns on this passage without it.",
+    });
+  });
+
+  it("leaves out what a run older than the page did not record", () => {
+    const older = { departures: index.departures } as PassageIndex;
+    expect(passageCaption(older, kite, "Guadeloupe", 0, "out", undefined).caption)
+      .toBe("A 140 m cargo ship with a 3,200 m² towing kite leaves Rotterdam on 2018-02-15.");
+  });
+});

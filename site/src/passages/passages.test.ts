@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { passagesDirectory } from "../../data";
 import * as THREE from "three";
-import { findLeg, interpolateAngle, legEvents, passageDays, sampleAt, stateAt, Timeline, windAt, type Leg, type WindField } from "./passages";
+import { findLeg, fuelSaving, interpolateAngle, legEvents, passageDays, sampleAt, stateAt, Timeline, windAt, type Leg, type WindField } from "./passages";
 import { disposeTree } from "./scene";
 
 const leg: Leg = {
@@ -127,6 +127,13 @@ describe("the three.js scene helpers", () => {
     root.add(new THREE.Mesh(geometry, material));
     disposeTree(root);
     expect(disposed).toBe(2);
+  });
+});
+
+describe("the fuel energy a rig saves on a passage", () => {
+  it("is the share of the fuel energy the ship without a rig burns, unknown where a run did not record it", () => {
+    expect(fuelSaving({ ...leg, fuel_energy: 750 }, { ...leg, fuel_energy: 1000 })).toBeCloseTo(25, 12);
+    expect(fuelSaving(leg, { ...leg, fuel_energy: 1000 })).toBeUndefined();
   });
 });
 
