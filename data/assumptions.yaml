@@ -1060,8 +1060,8 @@ canopy_cloth_margin:
   low: 2.4
   high: 3.7
   unit: "-"
-  source: "Authors' estimate; @maslanka2023: margins of paraglider cloth"
-  reason: "Strength of aged canopy cloth over the peak tension of its top skin near the leading edge at the force limit, below which the cloth grows heavier: the authors' design estimate. New paraglider cloth holds 3.94-6.00 times its tension at 5.6 times the pressure of normal flight [@maslanka2023], 2.4-3.7 times once aged by canopy_cloth_uv_loss, the range; a kite's force limit is already its peak load."
+  source: "@maslanka2023: paraglider cloth margins, aged by the UV loss of @ceylan2023"
+  reason: "Strength of aged canopy cloth over the peak tension of its top skin near the leading edge at the force limit, below which the cloth grows heavier: the authors' design estimate within the range of paraglider cloth. New paraglider cloth holds 3.94-6.00 times its tension at 5.6 times the pressure of normal flight [@maslanka2023], 2.4-3.7 times once aged by canopy_cloth_uv_loss, the range; a kite's force limit is already its peak load."
 canopy_life:
   value: 3000.0
   low: 1500.0
