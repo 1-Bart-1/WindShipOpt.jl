@@ -26,6 +26,8 @@ export interface PassageIndex {
   fidelity: string;
   git_commit: string;
   weather: string;
+  /** fuel the passage ship burns, a key of `driveLabels`; missing in runs before it was recorded */
+  drive?: string;
   routes: { name: string; label: string }[];
   departures: { hours: number; label: string }[];
   designs: PassageDesign[];
@@ -57,6 +59,8 @@ export interface Leg {
   departure: number;
   start: number;
   duration: number;
+  /** fuel energy of the leg [GJ]; missing in runs before it was recorded */
+  fuel_energy?: number;
   columns: LegColumns;
 }
 
@@ -85,6 +89,12 @@ export interface RouteWinds {
 /** The legs of `route`'s file for one design, direction and departure number; undefined if not routed. */
 export const findLeg = (passages: RoutePassages, design: number, direction: Leg["direction"], departure: number) =>
   passages.legs.find((leg) => leg.design === design && leg.direction === direction && leg.departure === departure);
+
+/** Fuel energy `leg` saves against `baseline` [%], or undefined where either lacks its fuel energy. */
+export function fuelSaving(leg: Leg, baseline: Leg): number | undefined {
+  if (leg.fuel_energy === undefined || !baseline.fuel_energy) return undefined;
+  return 100 * (1 - leg.fuel_energy / baseline.fuel_energy);
+}
 
 /** Index of the last sample of `column` at or before `hours`, and the share of the way to the next. */
 export function sampleAt(column: number[], hours: number): [number, number] {

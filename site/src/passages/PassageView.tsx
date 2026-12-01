@@ -25,32 +25,34 @@ import { Select } from "../Select";
 
 const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
 
-/** Routed passages of route `route` on a globe, with the ship and its rig, on one time cursor;
- * a note where passages.json has none for `route`. */
-export function PassageView({ route }: { route: string }) {
-  const [index, setIndex] = useState<PassageIndex>();
-  useEffect(() => {
-    loadJson<PassageIndex>("passages.json").then(setIndex).catch(() => undefined);
-  }, []);
-  const shown = index?.routes.findIndex((entry) => entry.name === route) ?? -1;
+/** Routed passages of route `route`, or of the first route without one, on a globe, with the
+ * ship and its rig, on one time cursor; a note where passages.json has none for `route`. */
+export function PassageView({ route }: { route?: string }) {
+  const index = usePassageIndex();
+  const shown = route === undefined ? 0 : index?.routes.findIndex((entry) => entry.name === route) ?? -1;
   if (!index) return null;
   if (shown < 0) return <p className="text-ink-light">No routed passages were exported for this route.</p>;
   return <Passages index={index} route={shown} />;
 }
 
-function Passages({ index, route }: { index: PassageIndex; route: number }) {
-  const [rig, setRig] = useState<PassageDesign["rig"]>("kite");
-  const [size, setSize] = useState(0);
-  const [departure, setDeparture] = useState(0);
-  const [direction, setDirection] = useState<Leg["direction"]>("out");
-  const [passages, setPassages] = useState<RoutePassages>();
-  const [winds, setWinds] = useState<RouteWinds>();
-  const [failed, setFailed] = useState(false);
-  const [deckView, setDeckView] = useState(false);
-  const timeline = useRef(new Timeline()).current;
-
+/** The index of the routed passages, passages.json: undefined while it loads, null where the run has none. */
+export function usePassageIndex(): PassageIndex | null | undefined {
+  const [index, setIndex] = useState<PassageIndex | null>();
   useEffect(() => {
-    const name = index.routes[route].name;
+    loadJson<PassageIndex>("passages.json").then(setIndex).catch(() => setIndex(null));
+  }, []);
+  return index;
+}
+
+/**
+ * The passages and winds of route `name`, undefined while they load, winds null where they
+ * failed to, and whether its passages failed to.
+ */
+export function useRoutePassages(name: string) {
+  const [passages, setPassages] = useState<RoutePassages>();
+  const [winds, setWinds] = useState<RouteWinds | null>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
     let current = true;
     setPassages(undefined);
     setWinds(undefined);
@@ -60,9 +62,20 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
       .catch(() => { if (current) setFailed(true); });
     loadJson<RouteWinds>(`winds-${name}.json`)
       .then((loaded) => { if (current) setWinds(loaded); })
-      .catch(() => undefined);
+      .catch(() => { if (current) setWinds(null); });
     return () => { current = false; };
-  }, [index, route]);
+  }, [name]);
+  return { passages, winds, failed };
+}
+
+function Passages({ index, route }: { index: PassageIndex; route: number }) {
+  const [rig, setRig] = useState<PassageDesign["rig"]>("kite");
+  const [size, setSize] = useState(0);
+  const [departure, setDeparture] = useState(0);
+  const [direction, setDirection] = useState<Leg["direction"]>("out");
+  const { passages, winds, failed } = useRoutePassages(index.routes[route].name);
+  const [deckView, setDeckView] = useState(false);
+  const timeline = useRef(new Timeline()).current;
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
   const sizes = designs.filter((design) => design.rig === rig);
@@ -165,9 +178,10 @@ function Transport({ timeline, leg }: { timeline: Timeline; leg: Leg | undefined
   );
 }
 
-function SceneFrame({ title, aspect, shown, action, children }: { title: string; aspect: string; shown: boolean; action?: React.ReactNode; children: React.ReactNode }) {
+/** A framed scene titled `title`, of the size `aspect` gives, hidden until `shown`, with an `action` beside its title. */
+export function SceneFrame({ title, aspect, shown, action, children }: { title: string; aspect: string; shown: boolean; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="panel relative overflow-hidden p-0">
+    <div className="panel relative h-full overflow-hidden p-0">
       <div className="absolute left-3 top-2 z-10 flex items-center gap-3">
         <span className="label rounded bg-paper px-1">{title}</span>
         {action}
@@ -177,7 +191,8 @@ function SceneFrame({ title, aspect, shown, action, children }: { title: string;
   );
 }
 
-function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
+/** The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`. */
+export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GlobeScene>(undefined);
   useEffect(() => {
@@ -207,7 +222,8 @@ function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; basel
   return <div ref={host} className="h-full w-full" />;
 }
 
-function ShipCanvas({ design, deckView, leg, timeline }: { design: PassageDesign; deckView: boolean; leg?: Leg; timeline: Timeline }) {
+/** The ship and rig of `design` at the cursor of `timeline`, which it advances while playing. */
+export function ShipCanvas({ design, deckView, leg, timeline }: { design: PassageDesign; deckView: boolean; leg?: Leg; timeline: Timeline }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ShipScene>(undefined);
   useEffect(() => {

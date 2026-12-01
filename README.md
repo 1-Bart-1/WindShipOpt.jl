@@ -49,6 +49,10 @@ npm --prefix site run build # static site in site/dist
 
 The page's passages, shown on the route chosen at its top, are the round trips the wind angle step routes: the passage figure's ship without a rig and with the reference size of the kite, the wing sails and the rotors on every route and every sampled departure, with the state of the ship and rig at each point the router sailed. A build without such a run leaves them out.
 
+`replay.html` shows one of those passages of the kite ship alone, full screen in a frame for a video, landscape 16:9 or square 1:1: the ship on the globe in the moving wind field beside the same ship without a rig, the ship and its kite flying its pattern, and the speed, thrust and fuel power along the way, under a title and a caption naming the route, the ship, its fuel and the fuel energy the kite saves on that passage, and the run, its fidelity and commit at its foot. Its controls pick the route, departure, direction, playback speed and frame, and hide while it plays; its address keeps them, so a link opens the same replay, and `autoplay=1` plays it on opening. `npm --prefix site run record -- '<that address query>' [<file.mp4>]` records it frame by frame in headless Chrome or Chromium (`CHROME=<path>` picks one) and encodes it with ffmpeg, 1080 pixels high.
+
+Either page shows what its run's data holds: a part the data lacks or cannot draw, as in a run older than the site, is left out or replaced by a note, and the explorer names the commit the site is built at where it is not the run's.
+
 The router's grid, a section of the site below the passage viewer, draws the corridor grid the run routes on for the route chosen at the top, on a globe or a flat map: its usable and unusable nodes, the edges the router may take, and in rust every edge or row step running more than 90° off the centre line's course. Clicking a node shows every route from Rotterdam to port through it.
 
 ## Status

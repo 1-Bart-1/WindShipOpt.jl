@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
@@ -51,8 +52,23 @@ function passagesData(): Plugin {
   };
 }
 
+/** The commit the site is built at, or undefined outside a git checkout. */
+function siteCommit(): string | undefined {
+  try {
+    return execSync("git rev-parse HEAD", { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return undefined;
+  }
+}
+
 export default defineConfig({
   base: "./",
+  define: { __SITE_COMMIT__: JSON.stringify(siteCommit()) },
+  build: {
+    rollupOptions: {
+      input: { index: join(import.meta.dirname, "index.html"), replay: join(import.meta.dirname, "replay.html") },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
