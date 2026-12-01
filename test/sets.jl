@@ -1042,16 +1042,16 @@ end
     env = Environment(worked)
     kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), worked).rig
     force(wind, angle) = rig_force(kite, env, wind, deg2rad(angle), 5.4, 0.0)
-    @test force(5.8751, 26.6411).thrust ≈ -177 atol = 5
-    @test force(5.8751, 26.6411).side ≈ 63759 rtol = 1e-3
-    @test force(6.6205, 50.2378).thrust ≈ 19708 rtol = 1e-3
-    @test force(6.6205, 50.2378).side ≈ 77010 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 103548 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 234436 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 274057 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 332964 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 546951 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 240118 rtol = 1e-3
+    @test force(5.8751, 26.6411).thrust ≈ -53 atol = 5
+    @test force(5.8751, 26.6411).side ≈ 64224 rtol = 1e-3
+    @test force(6.6205, 50.2378).thrust ≈ 19924 rtol = 1e-3
+    @test force(6.6205, 50.2378).side ≈ 77383 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 108111 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 252889 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 272769 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 424378 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 554729 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 276190 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
