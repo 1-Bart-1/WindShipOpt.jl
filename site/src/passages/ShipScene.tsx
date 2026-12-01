@@ -16,7 +16,10 @@ export const CYCLE_SECONDS = 6;
 /** Points drawn along the pattern's dashed loop. */
 const LOOP_POINTS = 96;
 
-/** Seconds the camera takes to settle on a new framing. */
+/** Lowest height of the camera above the water [m]. */
+const LOWEST_EYE = 2;
+
+/** Seconds the ship view's camera takes to settle on a new framing; the kite view's follows its pattern at once. */
 const CAMERA_SETTLING = 0.4;
 
 /** What the ship scene frames: the ship with its rig close by, or the kite flying its pattern. */
@@ -197,6 +200,7 @@ export class ShipScene {
     this.addStreaks();
     this.framing = this.shipFraming(design);
     this.framed = false;
+    this.controls.maxPolarAngle = view === "ship" ? Math.PI / 2 - 0.02 : Math.PI;
   }
 
   /** The deck and the rig on it, from low on the starboard quarter, backed off on a frame taller than it is wide. */
@@ -386,7 +390,7 @@ export class ShipScene {
   /** Ease the camera towards its framing, unless the viewer has moved it. */
   private updateCamera(dt: number) {
     if (!this.framing) return;
-    const share = this.framed ? 1 - Math.exp(-dt / CAMERA_SETTLING) : 1;
+    const share = this.framed && this.view === "ship" ? 1 - Math.exp(-dt / CAMERA_SETTLING) : 1;
     this.framed = true;
     this.camera.position.lerp(this.framing.position, share);
     this.controls.target.lerp(this.framing.target, share);
@@ -403,6 +407,10 @@ export class ShipScene {
 
   render() {
     this.controls.update();
+    if (this.camera.position.y < LOWEST_EYE) {
+      this.camera.position.y = LOWEST_EYE;
+      this.camera.lookAt(this.controls.target);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
