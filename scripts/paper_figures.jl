@@ -3551,9 +3551,11 @@ function missed_goals_figure()
                     offset=clear_offset(align, pt(2)))
             end
             picked = rows(prices, "ship" => ship)
-            middle = picked[argmin(abs.(prices["price"][picked] .- price_high / 1.4))]
-            text!(axes[2], prices["price"][middle],
-                percent_saving(prices["cost"][middle], bare); text="kite",
+            inner = picked[sortperm(prices["price"][picked])][2:end-1]
+            savings = percent_saving.(prices["cost"][inner], bare)
+            deck_goals = [goal[rig] for (_, rig) in rigs if rig != "kite"]
+            clear = argmax([minimum(abs.(saving .- deck_goals)) for saving in savings])
+            text!(axes[2], prices["price"][inner[clear]], savings[clear]; text="kite",
                 color=palette[1], fontsize=note_size, align=(:left, :bottom),
                 offset=clear_offset((:left, :bottom), pt(3)))
         end
@@ -3561,7 +3563,7 @@ function missed_goals_figure()
             [[PolyElement(color=(:gray50, 0.15)),
                     LineElement(color=:black, linewidth=goal_width)],
                 LineElement(color=:black, linewidth=goal_width, linestyle=:dot)],
-            ["goal, its range", "estimate"]; position=(1, 0.6))
+            ["goal, its range", "estimate"]; position=(1, 0.75))
     end
     save_figure("missed_goals", figure)
 end
