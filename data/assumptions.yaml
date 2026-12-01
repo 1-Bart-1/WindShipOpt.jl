@@ -1004,20 +1004,20 @@ tether_length_ratio:
   high: 17.0
   unit: "-"
   source: "Model trade of pattern against tether; @paulig2013: 17 spans SkySails flew"
-  reason: "Tether length over projected span, held during flight and changed only at launch and landing [@erhard2013]. The smallest turn radius scales with the span, so the share of the wind window a pattern's turns take depends on this ratio alone: on a shorter tether the patterns swing lower and pull less, a longer one is heavier, has more drag, costs more and reaches stronger wind. In the model the cost saving rises up to about 10 spans and is flat from there to 13, within 0.3 points, on a 140 m ship with 3,200 m^2 and a Neo-Panamax with 5,657 and 16,000 m^2; the base takes the shortest length on that plateau, as reeling, drum and handling grow with length outside the model. The low bound is 8 spans, where the 140 m ship loses 1.6 points; the high bound is the about 360 m SkySails flew on its kite of 320 m^2 flat [@paulig2013], 250 m^2 projected at aspect ratio 1.86 [@folkersma2020], 16.7 spans of its 21.6 m span, the largest kite flown on a ship. Its smaller kite flew 300 m [@erhard2013, Fig. 18], 19.7 spans of its 15.2 m [@folkersma2020, Table 1]."
+  reason: "Tether length over projected span, held during flight and changed only at launch and landing [@erhard2013]. The turn radius scales with the span, so the share of the wind window a pattern's turns take depends on this ratio alone: on a shorter tether the patterns swing lower and pull less, a longer one is heavier, has more drag, costs more and reaches stronger wind. In the model the cost saving rises up to about 10 spans and is flat from there to 13, within 0.3 points, on a 140 m ship with 3,200 m^2 and a Neo-Panamax with 5,657 and 16,000 m^2; the base takes the shortest length on that plateau, as reeling, drum and handling grow with length outside the model. The low bound is 8 spans, where the 140 m ship loses 1.6 points; the high bound is the about 360 m SkySails flew on its kite of 320 m^2 flat [@paulig2013], 250 m^2 projected at aspect ratio 1.86 [@folkersma2020], 16.7 spans of its 21.6 m span, the largest kite flown on a ship. Its smaller kite flew 300 m [@erhard2013, Fig. 18], 19.7 spans of its 15.2 m [@folkersma2020, Table 1]."
 kite_min_elevation:
   value: 8.0
   unit: deg
   estimate: true
   source: "Authors' estimate: clear of the waves and the superstructure"
   reason: "Authors' estimate: lowest tether elevation of a pattern, keeping the kite clear of the waves and the ship's superstructure."
-kite_min_turn_radius:
-  value: 2.4
-  low: 1.9
-  high: 3.0
+kite_turn_loss_radius:
+  value: 1.05
+  low: 0.95
+  high: 1.2
   unit: "-"
-  source: "@erhard2013 [Eq. 7]: SkySails' tightest flown turn"
-  reason: "Smallest radius of the kite's path through the air over its projected span: the SkySails turn rate law gives a yaw rate of g times airspeed times the steering deflection delta, so a turn radius 1/(g delta), with g = 0.03-0.05 rad/m for the kite of 160 m^2 flat, 125 m^2 projected, and curve deflections delta of 40-70 % of the steering range [@erhard2013, Eq. 7, Section VIII]. The smallest radius takes the largest deflection flown: 1/(0.04 x 0.70) = 36 m over that kite's projected span of 15.2 m [@folkersma2020, Table 1], 2.4 spans; the low bound is 29 m at g = 0.05, 1.9 spans, the high bound 45 m at the middle deflection of 55 %, 3.0 spans."
+  source: "Authors' simulation of the TU Delft V3 kite's steady circles in @v3kite2026code"
+  reason: "Turn radius through the air over projected span at which steering would take all of a soft kite's lift: in a turn of radius R the kite's lift coefficient is its polar's times 1 - (R_L/R)^4, and it turns no tighter than R_L. Fitted to steady circles of the TU Delft V3 kite without gravity in its particle-system model [@v3kite2026code], at stepped steering, each against the same balance with the lift of the widest circle: the simulated kite pulls as much as that balance down to about 3 spans, then 7 % less at 2.4 spans, 10 % at 2.2 and 20 % at 2.0, the tightest circle it holds; the lift that gives each loss fits R_L = 0.95-1.12 spans at the model's stiffer body damping and 1.19 at its softer, whose kite folds below 2.6 spans. The pattern search trades this loss against the tighter turn and settles near 2 spans, between the tightest point of the V3 kite's flown turns, a median of 1.8 of its 8.32 m spans over 622 turns, and their median over the steered arc, 3.1 spans, and near the 2.4 spans of SkySails' tightest flown turn by its turn rate law [@erhard2013, Eq. 7, Section VIII]. The ram-air kite takes the same R_L in spans."
 kite_stall_margin:
   value: 2.0
   unit: deg

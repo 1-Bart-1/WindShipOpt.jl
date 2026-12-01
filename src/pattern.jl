@@ -51,8 +51,10 @@ polar_value(polar::KitePolar, values, angle) =
 A kite on a fixed-length tether as the quasi-steady model sees it: projected area
 [m^2], flying mass [kg], tether length [m], air density [kg/m^3], gravity [m/s^2], its
 polar, the flight and tether drag added to the polar, the angles of attack it depowers
-down to and stalls at [rad], the smallest radius it can turn on through the air [m], and
-whether it flies loops ([`LoopPattern`](@ref)) rather than steered sweeps.
+down to and stalls at [rad], the smallest radius it can turn on through the air [m], the
+turn radius at which steering would take all its lift [m], zero where turning costs none
+(see [`KiteAero`](@ref)), and whether it flies loops ([`LoopPattern`](@ref)) rather than
+steered sweeps.
 """
 struct KiteModel
     area::Float64
@@ -65,6 +67,7 @@ struct KiteModel
     lowest_angle::Float64
     stall_angle::Float64
     min_turn_radius::Float64
+    lift_loss_radius::Float64
     flies_loops::Bool
 end
 
@@ -83,17 +86,20 @@ struct KiteAero
     gravity::Float64
 end
 
-"""
-    KiteAero(model, angle)
+const NO_ACCELERATION = (0.0, 0.0, 0.0)
 
-`model` flying at angle of attack `angle` [rad].
 """
-KiteAero(model::KiteModel, angle) = KiteAero(model.area,
-    polar_value(model.polar, model.polar.lift, angle),
+    KiteAero(model, angle, turn=NO_ACCELERATION)
+
+`model` flying at angle of attack `angle` [rad] while turning with curvature vector `turn`
+[1/m], its polar's lift times 1 - (R_L/R)^4 for the turn radius R and the radius
+`lift_loss_radius` R_L of `model`.
+"""
+KiteAero(model::KiteModel, angle, turn=NO_ACCELERATION) = KiteAero(model.area,
+    polar_value(model.polar, model.polar.lift, angle) *
+    (1 - (model.lift_loss_radius * norm3(turn))^4),
     polar_value(model.polar, model.polar.drag, angle) + model.extra_drag, model.mass,
     model.air_density, model.gravity)
-
-const NO_ACCELERATION = (0.0, 0.0, 0.0)
 
 """
     balance_residual(kite, airflow, radial, acceleration)
@@ -237,7 +243,7 @@ end
 
 function (excess::TensionExcess)(angle)
     (; model) = excess
-    point = steering_point(KiteAero(model, angle), excess.wind, excess.radial,
+    point = steering_point(KiteAero(model, angle, excess.turn), excess.wind, excess.radial,
         excess.heading, excess.turn, model.tether_length, excess.along_path)
     isnothing(point) && return -excess.max_tension, point
     return point[2] - excess.max_tension, (point..., angle)
@@ -291,13 +297,13 @@ end
 
 Kite steered by its heading through the air, as the SkySails autopilot flies it (Erhard
 and Strauch 2013): it holds `heading` [rad] to one side of the direction towards the edge
-of the wind window, turns on its smallest radius through the edge direction to the same
-heading on the other side when its roll angle about the apparent wind axis leaves
-`centre` ± `half_width` [rad] (zero is horizontal towards positive crosswind, π/2 straight
-up), and flies at `angle_of_attack` [rad] before depowering. A small heading sweeps the
-kite slowly along the edge of the window, a large one flies figure eights through it. With
-a `weave` [rad] each leg, once at its heading, swings between its heading ± `weave` on the
-smallest radius.
+of the wind window, turns on `turn_radius` [m] through the air through the edge direction
+to the same heading on the other side when its roll angle about the apparent wind axis
+leaves `centre` ± `half_width` [rad] (zero is horizontal towards positive crosswind, π/2
+straight up), and flies at `angle_of_attack` [rad] before depowering. A small heading
+sweeps the kite slowly along the edge of the window, a large one flies figure eights
+through it. With a `weave` [rad] each leg, once at its heading, swings between its heading
+± `weave` on the same radius.
 """
 struct SteeringPattern
     centre::Float64
@@ -305,6 +311,7 @@ struct SteeringPattern
     heading::Float64
     angle_of_attack::Float64
     weave::Float64
+    turn_radius::Float64
 end
 
 """
@@ -362,14 +369,14 @@ Fly `pattern` quasi-steadily in a uniform apparent wind of `wind_speed` [m/s] fr
 centre until a full sweep cycle returns to within `CYCLE_TOLERANCE` of where it began,
 and average over that closed cycle, depowering by [`limited_point`](@ref) wherever the
 tension would exceed `max_tension` [N]; `NO_PATTERN` if it never settles. Steps are a
-third of the smallest turn radius through the air. Each [`PatternStep`](@ref) of the
+third of the pattern's turn radius. Each [`PatternStep`](@ref) of the
 averaged cycle is pushed to `path` when given.
 """
 function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, max_tension;
         path=nothing)
     wind = (wind_speed, 0.0, 0.0)
     radius = model.tether_length
-    step = model.min_turn_radius / 3
+    step = pattern.turn_radius / 3
     off_wind = clamp(atan(4cos(pattern.heading)), 0.3, 1.4)
     roll = pattern.centre
     heading = target = aim = pattern.heading
@@ -386,7 +393,7 @@ function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, ma
         around = (0.0, -sin(roll), cos(roll))
         direction = cos(heading) .* edge .+ sin(heading) .* around
         left = cos(heading) .* around .- sin(heading) .* edge
-        turn = (sign(aim - heading) / model.min_turn_radius) .* left
+        turn = (sign(aim - heading) / pattern.turn_radius) .* left
         point = limited_point(model, pattern.angle_of_attack, wind, radial, direction,
             turn, max_tension)
         isnothing(point) && return NO_PATTERN
@@ -398,7 +405,7 @@ function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, ma
         lowest = min(lowest, asin(radial[3]))
         isnothing(path) || push!(cycle, (; radial, apparent_wind=wind .- ground,
             angle_of_attack=angle, tension, time))
-        turned = step / model.min_turn_radius
+        turned = step / pattern.turn_radius
         heading = clamp(aim, heading - turned, heading + turned)
         heading == aim && (swing = next_swing(swing, target))
         aim = target + swing * pattern.weave
@@ -572,13 +579,15 @@ struct PatternProblem
 end
 
 """
-    pattern_of(parameters)
+    pattern_of(model, parameters)
 
-[`SteeringPattern`](@ref) from the optimisation `parameters`: centre and half width of
-the roll angle, heading, angle of attack and weave [rad].
+[`SteeringPattern`](@ref) of `model` from the optimisation `parameters`: centre and half
+width of the roll angle, heading, angle of attack and weave [rad], and turn radius over
+the smallest `model` can turn on.
 """
-pattern_of(parameters) = SteeringPattern(parameters[1], abs(parameters[2]),
-    abs(parameters[3]), parameters[4], abs(parameters[5]))
+pattern_of(model::KiteModel, parameters) = SteeringPattern(parameters[1],
+    abs(parameters[2]), abs(parameters[3]), parameters[4], abs(parameters[5]),
+    parameters[6] * model.min_turn_radius)
 
 """
     flight_pattern(model, parameters)
@@ -586,7 +595,7 @@ pattern_of(parameters) = SteeringPattern(parameters[1], abs(parameters[2]),
 Pattern of the kind `model` flies from its optimisation `parameters`.
 """
 flight_pattern(model::KiteModel, parameters) =
-    model.flies_loops ? LoopPattern(parameters...) : pattern_of(parameters)
+    model.flies_loops ? LoopPattern(parameters...) : pattern_of(model, parameters)
 
 """
     outside_limits(model, pattern)
@@ -597,7 +606,8 @@ function outside_limits(model::KiteModel, pattern::SteeringPattern)
     return max(model.lowest_angle - pattern.angle_of_attack,
         pattern.angle_of_attack - model.stall_angle, 0.0) +
            max(MIN_HALF_WIDTH - pattern.half_width, pattern.heading - MAX_HEADING, 0.0) +
-           max(pattern.weave - MAX_WEAVE, 0.0)
+           max(pattern.weave - MAX_WEAVE, 0.0) +
+           max(1 - pattern.turn_radius / model.min_turn_radius, 0.0)
 end
 
 function outside_limits(model::KiteModel, still::StillKite)
@@ -662,6 +672,8 @@ const MIN_HALF_WIDTH = deg2rad(2)
 const MAX_HEADING = deg2rad(170)
 "largest swing of a weaving leg about its heading [rad]"
 const MAX_WEAVE = deg2rad(45)
+"turn radius over the smallest a kite can turn on that a steered search starts from"
+const START_TURN_RADIUS = 2.0
 "largest half angle of a loop's cone [rad]"
 const MAX_CONE = deg2rad(40)
 
@@ -684,7 +696,7 @@ sweeps a steered kite can fly; none for a kite that flies loops.
 function flyable_patterns(problem::PatternProblem)
     (; model) = problem
     model.flies_loops && return Vector{Float64}[]
-    grid = ([centre, half_width, heading, angle, 0.0]
+    grid = ([centre, half_width, heading, angle, 0.0, START_TURN_RADIUS]
             for centre in range(0.1, 3.0; length=10),
                 half_width in (0.05, 0.1, 0.2, 0.4, 0.7, 1.0),
                 heading in range(0.15, 2.9; length=8),
@@ -778,7 +790,7 @@ sweep along the edge of the window facing the course, each with straight and wea
 function pattern_starts(course)
     facing = max(π / 2 - course, 0.5)
     halfway = max(π / 2 - course / 2, 0.5)
-    return [[roll, half_width, heading, deg2rad(15), weave]
+    return [[roll, half_width, heading, deg2rad(15), weave, START_TURN_RADIUS]
             for weave in (0.0, deg2rad(20))
             for (roll, half_width, heading) in
                 ((facing, 0.4, 1.3), (halfway, 0.1, 1.5), (facing, 0.3, 0.3))]

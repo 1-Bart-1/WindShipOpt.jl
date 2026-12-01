@@ -280,16 +280,18 @@ function best_pattern_path(model, max_force, assumptions, course)
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
     path = WindShipOpt.PatternStep[]
-    WindShipOpt.PatternForce(model, WindShipOpt.pattern_of(parameters), 12.0, max_force;
-        path)
+    WindShipOpt.PatternForce(model, WindShipOpt.pattern_of(model, parameters), 12.0,
+        max_force; path)
     return path
 end
 
 @testset "steps of a flown cycle give its force and peak and its own apparent wind" begin
     soft, soft_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     rigid, rigid_force, = WindShipOpt.rigid_kite_model(54.0, assumptions)
-    straight = WindShipOpt.SteeringPattern(π / 2, 0.4, 1.3, deg2rad(15), 0.0)
-    weaving = WindShipOpt.SteeringPattern(π / 2, 0.4, 1.3, deg2rad(15), deg2rad(20))
+    turn_radius = 2soft.min_turn_radius
+    straight = WindShipOpt.SteeringPattern(π / 2, 0.4, 1.3, deg2rad(15), 0.0, turn_radius)
+    weaving = WindShipOpt.SteeringPattern(π / 2, 0.4, 1.3, deg2rad(15), deg2rad(20),
+        turn_radius)
     loop = WindShipOpt.LoopPattern(π / 2, 0.8, 0.3, deg2rad(8))
     for (model, max_force, pattern, wind) in ((soft, soft_force, straight, 12.0),
         (soft, soft_force, weaving, 12.0), (rigid, rigid_force, loop, 30.0))
@@ -361,11 +363,11 @@ end
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
-    @test WindShipOpt.pattern_of(parameters).weave > deg2rad(10)
-    straight_legs(legs) = problem([legs; 0.0])
+    @test WindShipOpt.pattern_of(model, parameters).weave > deg2rad(10)
+    straight_legs(legs) = problem([legs[1:4]; 0.0; legs[5]])
     flyable = WindShipOpt.flyable_patterns(problem)
     starts = flyable[partialsortperm(problem.(flyable), 1:3)]
-    best_straight = minimum(Optim.minimum(Optim.optimize(straight_legs, start[1:4],
+    best_straight = minimum(Optim.minimum(Optim.optimize(straight_legs, start[[1:4; 6]],
         Optim.NelderMead(), Optim.Options(iterations=200))) for start in starts)
     @test problem(parameters) < best_straight
 end
@@ -690,19 +692,18 @@ end
 end
 
 @testset "a kite without flight drag flies where every fixed start misses" begin
-    # every fixed start misses only for a kite turning no tighter than 3 spans
-    low_drag = with_value(with_value(assumptions, :kite_flight_drag, 0.0),
-        :kite_min_turn_radius, 3.0)
+    # every fixed start misses in the light wind at which this kite starts to fly
+    low_drag = with_value(assumptions, :kite_flight_drag, 0.0)
     aspect_ratio = assumptions[:kite_aspect_ratio]
-    model, max_force, _ = WindShipOpt.kite_model(8000.0, aspect_ratio, low_drag)
-    course = deg2rad(120.0)
-    flown = only(WindShipOpt.compute_pattern_table(model, max_force, low_drag, [18.0],
+    model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
+    course = deg2rad(60.0)
+    flown = only(WindShipOpt.compute_pattern_table(model, max_force, low_drag, [6.0],
         [course], [0.0]))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
     problem = WindShipOpt.PatternProblem(model, max_force,
-        deg2rad(low_drag[:kite_min_elevation]), 18.0, course, 0.0)
+        deg2rad(low_drag[:kite_min_elevation]), 6.0, course, 0.0)
     starts = WindShipOpt.pattern_starts(course)
     missed, _ = WindShipOpt.optimal_pattern(problem, starts, () -> [])
     @test !isfinite(missed.peak_tension)
@@ -1033,24 +1034,24 @@ end
     @test rig_force(rotors, env, 10.0, 0.0, 5.4, 3.0) == WindShipOpt.UNREACHABLE_RIG_FORCE
 end
 
-# Expected forces are a hand calculation worked independently of the code, on 13 spans, a
-# turn radius of 2.3 spans and a shear exponent of 0.05.
+# Expected forces are a hand calculation worked independently of the code, on 13 spans and a
+# shear exponent of 0.05.
 @testset "kite force turns from the wind's frame onto the course as worked by hand" begin
-    worked = with_value(with_value(with_value(assumptions, :tether_length_ratio, 13.0),
-        :kite_min_turn_radius, 2.3), :wind_shear_exponent, 0.05)
+    worked = with_value(with_value(assumptions, :tether_length_ratio, 13.0),
+        :wind_shear_exponent, 0.05)
     env = Environment(worked)
     kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), worked).rig
     force(wind, angle) = rig_force(kite, env, wind, deg2rad(angle), 5.4, 0.0)
     @test force(5.8751, 26.6411).thrust ≈ -177 atol = 5
-    @test force(5.8751, 26.6411).side ≈ 63758 rtol = 1e-3
+    @test force(5.8751, 26.6411).side ≈ 63759 rtol = 1e-3
     @test force(6.6205, 50.2378).thrust ≈ 19708 rtol = 1e-3
     @test force(6.6205, 50.2378).side ≈ 77010 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 116494 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 320577 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 305015 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 346978 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 557075 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 184310 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 103548 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 234436 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 274057 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 332964 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 546951 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 240118 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1234,7 +1235,7 @@ end
     speed = 10.5KNOT
     weights = range(0.0, 3.0; length=31)
     # a wider-turning kite in more shear puts a trim the ship cannot hold beside the best
-    wider_turns = with_value(with_value(assumptions, :kite_min_turn_radius, 3.0),
+    wider_turns = with_value(with_value(assumptions, :kite_turn_loss_radius, 1.4),
         :wind_shear_exponent, 0.06)
     cases = [[(assumptions, wind, angle) for wind in (10.0, 16.0)
               for angle in deg2rad.(45:15:165)]; (wider_turns, 16.0, deg2rad(60))]
@@ -1247,7 +1248,8 @@ end
             Iterators.product(weights, spins))
         trimmed = engine_output(ship, speed,
             WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle))
-        @test trimmed <= scanned + 1e-5bare
+        # where the sails carry nearly all, the output has shelves the simplex may stop on
+        @test trimmed <= scanned + 1e-4bare
     end
 end
 
@@ -1845,17 +1847,52 @@ end
     @test WindShipOpt.design_rig(design, PAPER_HULL, slender).aspect_ratio == 4.0
 end
 
-@testset "kite inputs give the SkySails kites' turn radius and tether length in spans" begin
+@testset "kite inputs give the SkySails kites' tether length in spans" begin
     spans(length, area, aspect_ratio) = length / sqrt(aspect_ratio * area)
     skysails_aspect_ratio = 15.2^2 / 125.0
-    small, = WindShipOpt.kite_model(125.0, 3.0, assumptions)
-    @test spans(small.min_turn_radius, 125.0, 3.0) ≈
-          spans(36.0, 125.0, skysails_aspect_ratio) rtol = 0.05
     longest = WindShipOpt.with_value(assumptions, :tether_length_ratio,
         assumptions.entries[:tether_length_ratio].high)
     large, = WindShipOpt.kite_model(250.0, 3.0, longest)
     @test spans(large.tether_length, 250.0, 3.0) ≈
           spans(360.0, 250.0, skysails_aspect_ratio) rtol = 0.05
+end
+
+@testset "a soft kite loses lift with the fourth power of its span over its turn radius" begin
+    soft, = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    span = sqrt(800.0 * 3.0)
+    @test soft.lift_loss_radius ≈ assumptions[:kite_turn_loss_radius] * span
+    angle = deg2rad(10)
+    straight = WindShipOpt.KiteAero(soft, angle)
+    turning = WindShipOpt.KiteAero(soft, angle, (0.0, 0.0, 1 / (2soft.lift_loss_radius)))
+    @test turning.lift ≈ straight.lift * 15 / 16
+    @test turning.drag == straight.drag
+    rigid, = WindShipOpt.rigid_kite_model(54.0, assumptions)
+    @test WindShipOpt.KiteAero(rigid, angle, (0.0, 0.0, 0.05)) ==
+          WindShipOpt.KiteAero(rigid, angle)
+end
+
+"""
+    best_turn_spans(inputs, wind, course)
+
+Turn radius in spans of the best steered pattern of a kite of 800 m^2 at aspect ratio 3 on
+`inputs` in an apparent wind of `wind` [m/s] on `course` [rad].
+"""
+function best_turn_spans(inputs, wind, course)
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, inputs)
+    problem = WindShipOpt.PatternProblem(model, max_force,
+        deg2rad(inputs[:kite_min_elevation]), wind, course, 0.0)
+    _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    return WindShipOpt.pattern_of(model, parameters).turn_radius / sqrt(800.0 * 3.0)
+end
+
+@testset "a steered kite turns within SkySails' flown turns, tighter where it loses less" begin
+    stiffer = with_value(assumptions, :kite_turn_loss_radius,
+        assumptions.entries[:kite_turn_loss_radius].low)
+    for (wind, course) in ((10.0, deg2rad(60)), (16.0, deg2rad(120)))
+        turn = best_turn_spans(assumptions, wind, course)
+        @test 1.9 <= turn <= 3.0
+        @test best_turn_spans(stiffer, wind, course) < turn
+    end
 end
 
 @testset "a kite at a fractional aspect ratio flies its own polar" begin
