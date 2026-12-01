@@ -6,8 +6,8 @@ import { Commit } from "../Commit";
 import { Guarded } from "../Guarded";
 import { Select } from "../Select";
 import { Panels } from "../passages/Panels";
-import { GlobeCanvas, SceneFrame, ShipCanvas, usePassageIndex, useRoutePassages } from "../passages/PassageView";
-import { findLeg, fuelSaving, RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex } from "../passages/passages";
+import { GlobeCanvas, SceneFrame, ShipViews, useClock, usePassageIndex, useRoutePassages } from "../passages/PassageView";
+import { findLeg, fuelSaving, RIG_LABELS, rigColour, rigNoun, stateAt, Timeline, type PassageDesign, type PassageIndex } from "../passages/passages";
 import { FRAMES, legEnds, passageCaption, RATES, readSettings, REPLAY_RIGS, settingsQuery, type Frame, type ReplaySettings } from "./replay";
 
 /** A routed passage of a wind-assisted ship, full screen in a frame fit for a video, with its controls while paused. */
@@ -29,12 +29,13 @@ export function Replay() {
 export function usePassage(index: PassageIndex, settings: ReplaySettings) {
   const route = index.routes.find((entry) => entry.name === settings.route) ?? index.routes[0];
   const departure = Math.min(settings.departure, index.departures.length - 1);
-  const { passages, winds, failed } = useRoutePassages(route.name);
+  const { passages, winds, failed } = useRoutePassages(route.name, index.pattern_samples);
   const rigged = index.designs.findIndex((design) => design.rig === settings.rig);
   const bare = index.designs.findIndex((design) => design.rig === "none");
   const leg = passages && findLeg(passages, rigged, settings.direction, departure);
   const baseline = passages && findLeg(passages, bare, settings.direction, departure);
   const timeline = useRef(new Timeline()).current;
+  useClock(timeline);
   const loading = (!passages && !failed) || winds === undefined;
   const { playing, ended } = usePlayback(timeline);
   useEffect(() => {
@@ -99,10 +100,10 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
                 <Clock timeline={timeline} />
                 <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(winds)} className="bottom-2 left-3 text-[11px]" />
               </SceneFrame>
-              {square && <ShipFrame design={design} leg={leg} timeline={timeline} />}
+              {square && <ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} timeline={timeline} />}
             </div>
             <div className="flex min-h-0 flex-col gap-3">
-              {!square && <div className="min-h-0 flex-1"><ShipFrame design={design} leg={leg} timeline={timeline} /></div>}
+              {!square && <div className="min-h-0 flex-1"><ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} timeline={timeline} /></div>}
               <div className="panel py-2">
                 <Panels leg={leg} baseline={baseline} colour={rigColour(settings.rig)} timeline={timeline} panelHeight={square ? 56 : 64} />
               </div>
@@ -148,10 +149,10 @@ export function Clock({ timeline }: { timeline: Timeline }) {
   return <p className="absolute right-3 top-2 z-10 rounded bg-paper/80 px-1.5 font-mono text-lg">day {day}, {hours - day * 24} h</p>;
 }
 
-function ShipFrame(props: Omit<Parameters<typeof ShipCanvas>[0], "deckView">) {
+function ShipFrame(props: Parameters<typeof ShipViews>[0]) {
   return (
     <SceneFrame title="Ship and rig" aspect="h-full" shown>
-      <ShipCanvas {...props} deckView={false} />
+      <ShipViews {...props} />
     </SceneFrame>
   );
 }

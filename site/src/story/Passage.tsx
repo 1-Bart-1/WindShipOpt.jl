@@ -3,8 +3,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Panels } from "../passages/Panels";
-import { GlobeCanvas, SceneFrame, ShipCanvas } from "../passages/PassageView";
-import { findLeg, fuelSaving, RIG_LABELS, rigColour, type PassageIndex, type RoutePassages } from "../passages/passages";
+import { GlobeCanvas, SceneFrame, ShipViews } from "../passages/PassageView";
+import { findLeg, fuelSaving, RIG_LABELS, rigColour, stateAt, type PassageIndex, type RoutePassages } from "../passages/passages";
 import { Clock, Provenance, TrackLegend, usePassage } from "../replay/Replay";
 import { legEnds, REPLAY_RIGS, type ReplaySettings } from "../replay/replay";
 import { Select } from "../Select";
@@ -50,7 +50,7 @@ function Replayed({ index }: { index: PassageIndex }) {
         </SceneFrame>
         <div className="flex min-h-0 flex-col gap-3">
           <SceneFrame title="Ship and rig" aspect="h-full min-h-[220px]" shown={Boolean(leg)}>
-            {design && <ShipCanvas design={design} deckView={false} leg={leg} timeline={timeline} />}
+            {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} timeline={timeline} />}
           </SceneFrame>
           {leg && <div className="panel py-2"><Panels leg={leg} baseline={baseline} colour={rigColour(settings.rig)} timeline={timeline} panelHeight={52} /></div>}
         </div>

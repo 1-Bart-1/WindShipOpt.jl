@@ -46,7 +46,7 @@ await server.listen();
 const { FRAMES, readSettings, settingsQuery } = await server.ssrLoadModule("/src/replay/replay.ts");
 const settings = readSettings(query);
 const { width, height, recordScale } = FRAMES[settings.frame];
-const file = output ?? `replay-${settings.route ?? "route"}-${settings.departure}-${settings.direction}-${settings.frame}.mp4`;
+const file = output ?? `replay-${settings.rig}-${settings.route ?? "route"}-${settings.departure}-${settings.direction}-${settings.frame}.mp4`;
 
 const chromium = await puppeteer.launch({
   executablePath: browser,

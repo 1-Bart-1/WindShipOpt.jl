@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeScene } from "./Globe";
 import { Panels } from "./Panels";
-import { ShipScene } from "./ShipScene";
+import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
 import {
   findLeg,
+  readPassages,
   RIG_BRAND,
   RIG_LABELS,
   rigColour,
@@ -45,10 +46,10 @@ export function usePassageIndex(): PassageIndex | null | undefined {
 }
 
 /**
- * The passages and winds of route `name`, undefined while they load, winds null where they
- * failed to, and whether its passages failed to.
+ * The passages of route `name`, their kite patterns of `samples` points each, and its winds:
+ * undefined while they load, winds null where they failed to, and whether its passages failed to.
  */
-export function useRoutePassages(name: string) {
+export function useRoutePassages(name: string, samples: number) {
   const [passages, setPassages] = useState<RoutePassages>();
   const [winds, setWinds] = useState<RouteWinds | null>();
   const [failed, setFailed] = useState(false);
@@ -58,13 +59,13 @@ export function useRoutePassages(name: string) {
     setWinds(undefined);
     setFailed(false);
     loadJson<RoutePassages>(`passages-${name}.json`)
-      .then((loaded) => { if (current) setPassages(loaded); })
+      .then((loaded) => { if (current) setPassages(readPassages(loaded, samples)); })
       .catch(() => { if (current) setFailed(true); });
     loadJson<RouteWinds>(`winds-${name}.json`)
       .then((loaded) => { if (current) setWinds(loaded); })
       .catch(() => { if (current) setWinds(null); });
     return () => { current = false; };
-  }, [name]);
+  }, [name, samples]);
   return { passages, winds, failed };
 }
 
@@ -73,9 +74,9 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [size, setSize] = useState(0);
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
-  const { passages, winds, failed } = useRoutePassages(index.routes[route].name);
-  const [deckView, setDeckView] = useState(false);
+  const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
   const timeline = useRef(new Timeline()).current;
+  useClock(timeline);
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
   const sizes = designs.filter((design) => design.rig === rig);
@@ -134,8 +135,8 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
               <GlobeCanvas leg={leg} baseline={baseline} rig={rig} field={field} timeline={timeline} />
             </SceneFrame>
             <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}
-              action={rig === "kite" && leg ? <button className="button-outline" onClick={() => setDeckView(!deckView)}>{deckView ? "Whole kite" : "On deck"}</button> : undefined}>
-              {design && <ShipCanvas design={design} deckView={deckView} leg={leg} timeline={timeline} />}
+>
+              {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} timeline={timeline} />}
             </SceneFrame>
           </div>
           {leg && <div className="panel"><Panels leg={leg} baseline={baseline} colour={rigColour(rig)} timeline={timeline} /></div>}
@@ -222,32 +223,88 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
   return <div ref={host} className="h-full w-full" />;
 }
 
-/** The ship and rig of `design` at the cursor of `timeline`, which it advances while playing. */
-export function ShipCanvas({ design, deckView, leg, timeline }: { design: PassageDesign; deckView: boolean; leg?: Leg; timeline: Timeline }) {
+/** Advances `timeline` with the animation frames while it is shown and `running`. */
+export function useClock(timeline: Timeline, running = true) {
+  useEffect(() => {
+    if (!running) return;
+    let frame = 0;
+    let previous = performance.now();
+    const loop = (now: number) => {
+      timeline.tick(Math.min((now - previous) / 1000, 0.1));
+      previous = now;
+      frame = requestAnimationFrame(loop);
+    };
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [timeline, running]);
+}
+
+interface ShipViewsProps {
+  design: PassageDesign;
+  /** the rig's state at a time [h] since leaving, undefined where there is none */
+  stateOf: (hours: number) => PassageState | undefined;
+  timeline: Timeline;
+}
+
+/**
+ * The ship and its rig close by and, for a kite, beside it or above it, whichever way the frame
+ * is longer, the kite flying its pattern, at the cursor of `timeline`.
+ */
+export function ShipViews(props: ShipViewsProps) {
+  const { design } = props;
+  return (
+    <div className="ship-views h-full w-full">
+      <div className="ship-views-split flex h-full w-full flex-col-reverse">
+        <div className="min-h-0 min-w-0 flex-1"><ShipCanvas {...props} view="ship" /></div>
+        {design.rig === "kite" && (
+          <div className="relative min-h-0 min-w-0 flex-1 border-ink">
+            <ShipCanvas {...props} view="kite" />
+            <p className="pointer-events-none absolute bottom-1.5 left-1.5 whitespace-nowrap rounded bg-paper/80 px-1 text-[11px]">
+              Kite {Math.round(design.tether_length!)} m out, each loop shown in {CYCLE_SECONDS} s
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The ship and rig of `design` framed as `view` asks, at the cursor of `timeline`. */
+function ShipCanvas({ design, view, stateOf, timeline }: ShipViewsProps & { view: ShipView }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ShipScene>(undefined);
+  const state = useRef(stateOf);
+  state.current = stateOf;
+  const vane = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     scene.current = new ShipScene(host.current!);
     const observer = new ResizeObserver(() => scene.current?.resize());
     observer.observe(host.current!);
     return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
   }, []);
-  useEffect(() => { scene.current?.showDesign(design, deckView); }, [design, deckView]);
+  useEffect(() => { scene.current?.showDesign(design, view); }, [design, view]);
   useEffect(() => {
     let frame = 0;
-    let previous = performance.now();
-    const loop = (now: number) => {
-      const dt = Math.min((now - previous) / 1000, 0.1);
-      previous = now;
-      if (timeline.playing && leg) timeline.set(timeline.hours + dt * timeline.rate);
-      if (leg && scene.current) scene.current.update(stateAt(leg, timeline.hours), dt);
+    const loop = () => {
+      const shown = state.current(timeline.hours);
+      if (shown) scene.current?.update(shown, timeline.seconds);
       scene.current?.render();
+      if (vane.current && scene.current) vane.current.style.transform = `rotate(${scene.current.windOnScreen()}deg)`;
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [timeline, leg]);
-  return <div ref={host} className="h-full w-full" />;
+  }, [timeline]);
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} className="h-full w-full" />
+      {view === "ship" && (
+        <p className="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-paper/80 px-1 text-[11px]">
+          <span ref={vane} className="inline-block text-base leading-none text-rust">↑</span>apparent wind
+        </p>
+      )}
+    </div>
+  );
 }
 
 function ReadOut({ leg, design, timeline }: { leg: Leg; design: PassageDesign; timeline: Timeline }) {

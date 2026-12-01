@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { drives, shownRigs, type ExplorerData } from "../explorer";
-import { RIG_LABELS, rigColour, rigNoun, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
-import { useRoutePassages } from "../passages/PassageView";
-import { ShipScene } from "../passages/ShipScene";
+import { RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
+import { ShipViews, useClock, useRoutePassages } from "../passages/PassageView";
 import { ANGLES, angleBin, rigPolars, strongestPull, type RigPolar } from "./rigs";
 import { Missing, Section, useInView, usePhone } from "./Section";
 
@@ -42,7 +41,7 @@ function ModelLine({ data }: { data?: ExplorerData }) {
 
 function Polars({ index }: { index: PassageIndex }) {
   const route = index.routes[0];
-  const { passages } = useRoutePassages(route.name);
+  const { passages } = useRoutePassages(route.name, index.pattern_samples);
   const polars = useMemo(() => (passages ? rigPolars(passages, index.designs) : undefined), [passages, index]);
   if (!polars) return <Missing>Loading the rigs…</Missing>;
   return <PolarView polars={polars} route={route.label} weather={index.weather} />;
@@ -167,29 +166,7 @@ function Pulls({ polars, bin }: { polars: RigPolar[]; bin: number }) {
 
 /** The ship and rig of `design` held at the recorded `state`, its rotors spinning and its kite flying while `running`. */
 function RigCanvas({ design, state, running }: { design: PassageDesign; state?: PassageState; running: boolean }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<ShipScene>(undefined);
-  useEffect(() => {
-    scene.current = new ShipScene(host.current!);
-    const observer = new ResizeObserver(() => { scene.current?.resize(); scene.current?.render(); });
-    observer.observe(host.current!);
-    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
-  }, []);
-  useEffect(() => { scene.current?.showDesign(design, false); }, [design]);
-  useEffect(() => {
-    if (state) scene.current?.update(state, 0);
-    scene.current?.render();
-    if (!running || !state) return;
-    let frame = 0;
-    let previous = performance.now();
-    const loop = (now: number) => {
-      scene.current?.update(state, Math.min((now - previous) / 1000, 0.1));
-      previous = now;
-      scene.current?.render();
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
-  }, [state, running]);
-  return <div ref={host} className="absolute inset-0" />;
+  const clock = useRef(new Timeline()).current;
+  useClock(clock, running);
+  return <div className="absolute inset-0"><ShipViews design={design} stateOf={() => state} timeline={clock} /></div>;
 }
