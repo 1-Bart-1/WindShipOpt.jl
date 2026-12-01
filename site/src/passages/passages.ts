@@ -256,6 +256,9 @@ export const RIG_LABELS: Record<PassageDesign["rig"], string> = {
   vtol: "VTOL kite",
 };
 
+/** `rig` as a noun in running text, lower case but for the name of Flettner. */
+export const rigNoun = (rig: PassageDesign["rig"]) => (rig === "rotors" ? "Flettner rotors" : RIG_LABELS[rig].toLowerCase());
+
 /** Name of the brand colour of each rig. */
 export const RIG_BRAND: Record<PassageDesign["rig"], string> = {
   none: "ink",

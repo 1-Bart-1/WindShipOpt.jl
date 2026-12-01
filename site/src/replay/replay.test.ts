@@ -7,13 +7,13 @@ import { passageCaption, readSettings, settingsQuery } from "./replay";
 
 describe("the replay's address", () => {
   it("gives back the settings it was written from", () => {
-    const settings = { route: "caribbean", departure: 3, direction: "back", frame: "square", rate: 48, autoplay: true, title: "Kites → west" } as const;
+    const settings = { route: "caribbean", rig: "rotors", departure: 3, direction: "back", frame: "square", rate: 48, autoplay: true, title: "Kites → west" } as const;
     expect(readSettings(settingsQuery(settings))).toEqual(settings);
   });
 
   it("falls back to the defaults for values it does not offer", () => {
-    expect(readSettings("?departure=-1&rate=7&frame=portrait&direction=up")).toEqual({
-      route: undefined, departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, title: undefined,
+    expect(readSettings("?rig=sails&departure=-1&rate=7&frame=portrait&direction=up")).toEqual({
+      route: undefined, rig: "kite", departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, title: undefined,
     });
   });
 });
@@ -26,6 +26,14 @@ describe("the replay's caption", () => {
     expect(passageCaption(index, kite, "Guadeloupe", 0, "back", 23.4)).toEqual({
       title: "Guadeloupe → Rotterdam with a towing kite",
       caption: "A 140 m cargo ship on e-ammonia with a 3,200 m² towing kite leaves Guadeloupe on 2018-02-15; the towing kite saves 23 % of the fuel energy the ship burns on this passage without it.",
+    });
+  });
+
+  it("names the units of a deck rig and their area in all", () => {
+    const rotors = { rig: "rotors", area: 800, length: 140, count: 5 } as PassageDesign;
+    expect(passageCaption(index, rotors, "Guadeloupe", 0, "out", 31.2)).toEqual({
+      title: "Rotterdam → Guadeloupe with Flettner rotors",
+      caption: "A 140 m cargo ship on e-ammonia with 5 Flettner rotors of 800 m² in all leaves Rotterdam on 2018-02-15; the Flettner rotors save 31 % of the fuel energy the ship burns on this passage without it.",
     });
   });
 

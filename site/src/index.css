@@ -138,3 +138,17 @@ h3 {
 input[type="range"] {
   accent-color: var(--brand-ink);
 }
+
+html:has(.story) {
+  scroll-snap-type: y mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.story) {
+    scroll-behavior: smooth;
+  }
+}
+
+.story-section {
+  scroll-snap-align: start;
+}

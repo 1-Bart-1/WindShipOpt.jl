@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { driveLabels } from "../explorer";
-import { RIG_LABELS, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
+import { rigNoun, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
 
 /** The frame sizes a replay is laid out in, by name. */
 export type Frame = "wide" | "square";
@@ -19,10 +19,14 @@ export const FRAMES: Record<Frame, { width: number; height: number; label: strin
 /** Playback speeds a replay offers [hours of passage per second]. */
 export const RATES = [8, 24, 48];
 
+/** The rigs a replay can show the passage of. */
+export const REPLAY_RIGS = ["kite", "wings", "rotors"] as const;
+
 /** What a replay shows and how, as its address writes it. */
 export interface ReplaySettings {
   /** name of the route; the first route of the run where it has no such route */
   route?: string;
+  rig: (typeof REPLAY_RIGS)[number];
   /** departure number */
   departure: number;
   direction: Leg["direction"];
@@ -41,8 +45,10 @@ export function readSettings(search: string): ReplaySettings {
   const departure = Number(query.get("departure"));
   const rate = Number(query.get("rate"));
   const frame = query.get("frame");
+  const rig = REPLAY_RIGS.find((name) => name === query.get("rig"));
   return {
     route: query.get("route") || undefined,
+    rig: rig ?? "kite",
     departure: Number.isInteger(departure) && departure >= 0 ? departure : 0,
     direction: query.get("direction") === "back" ? "back" : "out",
     frame: frame === "square" ? frame : "wide",
@@ -56,6 +62,7 @@ export function readSettings(search: string): ReplaySettings {
 export function settingsQuery(settings: ReplaySettings): string {
   const query = new URLSearchParams();
   if (settings.route) query.set("route", settings.route);
+  query.set("rig", settings.rig);
   query.set("departure", String(settings.departure));
   query.set("direction", settings.direction);
   query.set("frame", settings.frame);
@@ -69,6 +76,13 @@ export function settingsQuery(settings: ReplaySettings): string {
 export const legEnds = (label: string, direction: Leg["direction"]) =>
   direction === "out" ? ["Rotterdam", label] : [label, "Rotterdam"];
 
+
+/** What `design` carries, as a phrase: one kite of its area, or its units and their area in all. */
+function carried(design: PassageDesign): string {
+  const area = `${design.area.toLocaleString("en")} m²`;
+  return design.rig === "kite" ? `a ${area} towing kite` : `${design.count ?? ""} ${rigNoun(design.rig)} of ${area} in all`.trim();
+}
+
 /**
  * Title and one-line caption of the passage of `design` on the route labelled `label` from
  * departure number `departure` of `index`, with the fuel energy its rig saves [%] where known.
@@ -76,10 +90,11 @@ export const legEnds = (label: string, direction: Leg["direction"]) =>
 export function passageCaption(index: PassageIndex, design: PassageDesign, label: string, departure: number,
   direction: Leg["direction"], saving: number | undefined): { title: string; caption: string } {
   const [from, to] = legEnds(label, direction);
-  const rig = RIG_LABELS[design.rig].toLowerCase();
+  const rig = rigNoun(design.rig);
   const fuel = index.drive ? ` on ${driveLabels[index.drive] ?? index.drive}` : "";
-  const ship = `A ${design.length.toLocaleString("en")} m cargo ship${fuel} with a ${design.area.toLocaleString("en")} m² ${rig}`;
+  const ship = `A ${design.length.toLocaleString("en")} m cargo ship${fuel} with ${carried(design)}`;
   const leaving = `leaves ${from} on ${index.departures[departure].label}`;
-  const saved = saving === undefined ? "" : `; the ${rig} saves ${Math.round(saving)} % of the fuel energy the ship burns on this passage without it`;
-  return { title: `${from} → ${to} with a ${rig}`, caption: `${ship} ${leaving}${saved}.` };
+  const saves = design.rig === "kite" ? "saves" : "save";
+  const saved = saving === undefined ? "" : `; the ${rig} ${saves} ${Math.round(saving)} % of the fuel energy the ship burns on this passage without it`;
+  return { title: `${from} → ${to} with ${design.rig === "kite" ? "a " : ""}${rig}`, caption: `${ship} ${leaving}${saved}.` };
 }

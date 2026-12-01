@@ -8,6 +8,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { explorerPath, gridsPath, passagesDirectory } from "./data";
+import { paperNumbers } from "./paperNumbers";
 
 /** Serves the run file `name` found at `path()` in development and emits it in a build, when there is one. */
 function runFile(name: string, path: () => string | undefined): Plugin {
@@ -63,7 +64,7 @@ function siteCommit(): string | undefined {
 
 export default defineConfig({
   base: "./",
-  define: { __SITE_COMMIT__: JSON.stringify(siteCommit()) },
+  define: { __SITE_COMMIT__: JSON.stringify(siteCommit()), __PAPER_NUMBERS__: JSON.stringify(paperNumbers()) },
   build: {
     rollupOptions: {
       input: { index: join(import.meta.dirname, "index.html"), replay: join(import.meta.dirname, "replay.html") },

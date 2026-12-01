@@ -7,10 +7,10 @@ import { Guarded } from "../Guarded";
 import { Select } from "../Select";
 import { Panels } from "../passages/Panels";
 import { GlobeCanvas, SceneFrame, ShipCanvas, usePassageIndex, useRoutePassages } from "../passages/PassageView";
-import { findLeg, fuelSaving, rigColour, Timeline, type PassageIndex } from "../passages/passages";
-import { FRAMES, legEnds, passageCaption, RATES, readSettings, settingsQuery, type Frame, type ReplaySettings } from "./replay";
+import { findLeg, fuelSaving, RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex } from "../passages/passages";
+import { FRAMES, legEnds, passageCaption, RATES, readSettings, REPLAY_RIGS, settingsQuery, type Frame, type ReplaySettings } from "./replay";
 
-/** A routed passage of the kite ship, full screen in a frame fit for a video, with its controls while paused. */
+/** A routed passage of a wind-assisted ship, full screen in a frame fit for a video, with its controls while paused. */
 export function Replay() {
   const index = usePassageIndex();
   const [settings, setSettings] = useState(() => readSettings(window.location.search));
@@ -25,23 +25,32 @@ export function Replay() {
   );
 }
 
-function Passage({ index, settings, onChange }: { index: PassageIndex; settings: ReplaySettings; onChange: (settings: ReplaySettings) => void }) {
+/** The routed passage `settings` pick from `index`, with the same ship without a rig, on a time cursor, and its playback state. */
+export function usePassage(index: PassageIndex, settings: ReplaySettings) {
   const route = index.routes.find((entry) => entry.name === settings.route) ?? index.routes[0];
   const departure = Math.min(settings.departure, index.departures.length - 1);
   const { passages, winds, failed } = useRoutePassages(route.name);
-  const kite = index.designs.findIndex((design) => design.rig === "kite");
+  const rigged = index.designs.findIndex((design) => design.rig === settings.rig);
   const bare = index.designs.findIndex((design) => design.rig === "none");
-  const leg = passages && findLeg(passages, kite, settings.direction, departure);
+  const leg = passages && findLeg(passages, rigged, settings.direction, departure);
   const baseline = passages && findLeg(passages, bare, settings.direction, departure);
   const timeline = useRef(new Timeline()).current;
-  const autoplay = useRef(settings.autoplay).current;
-  const [controls, setControls] = useState(!autoplay);
   const loading = (!passages && !failed) || winds === undefined;
   const { playing, ended } = usePlayback(timeline);
-
   useEffect(() => {
     timeline.rate = settings.rate;
   }, [timeline, settings.rate]);
+  const design = index.designs[rigged] as PassageDesign | undefined;
+  const saving = leg && baseline ? fuelSaving(leg, baseline) : undefined;
+  const words = design && passageCaption(index, design, route.label, departure, settings.direction, saving);
+  return { route, departure, passages, winds, failed, leg, baseline, design, words, timeline, loading, playing, ended };
+}
+
+function Passage({ index, settings, onChange }: { index: PassageIndex; settings: ReplaySettings; onChange: (settings: ReplaySettings) => void }) {
+  const { route, departure, winds, failed, passages, leg, baseline, design, words, timeline, loading, playing, ended } = usePassage(index, settings);
+  const autoplay = useRef(settings.autoplay).current;
+  const [controls, setControls] = useState(!autoplay);
+
   useEffect(() => {
     timeline.duration = leg ? leg.duration : 1;
     timeline.playing = Boolean(leg) && !loading && autoplay;
@@ -66,9 +75,6 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
     return () => window.removeEventListener("keydown", key);
   });
 
-  const design = index.designs[kite];
-  const saving = leg && baseline ? fuelSaving(leg, baseline) : undefined;
-  const words = design && passageCaption(index, design, route.label, departure, settings.direction, saving);
   const square = settings.frame === "square";
   const set = (change: Partial<ReplaySettings>) => onChange({ ...settings, ...change });
 
@@ -79,8 +85,8 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
     )}>
       <div className={`flex h-full flex-col p-6 ${square ? "gap-3" : "gap-4"}`}>
         <header className="space-y-1">
-          <h1 className={`${square ? "text-[34px]" : "text-[44px]"} leading-[0.95]`}>{settings.title ?? words?.title ?? "A kite ship's routed passage"}</h1>
-          <p className="text-[17px] leading-snug">{words?.caption ?? "This run routed no passage with a towing kite."}</p>
+          <h1 className={`${square ? "text-[34px]" : "text-[44px]"} leading-[0.95]`}>{settings.title ?? words?.title ?? "A routed passage"}</h1>
+          <p className="text-[17px] leading-snug">{words?.caption ?? `This run routed no passage with ${rigNoun(settings.rig)}.`}</p>
         </header>
         {loading && <Note>Loading the passage…</Note>}
         {failed && <Note>The passages of this route could not be loaded.</Note>}
@@ -89,20 +95,16 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
           <div className={`grid min-h-0 flex-1 gap-4 ${square ? "grid-rows-[1fr_auto]" : "grid-cols-[auto_minmax(0,1fr)]"}`}>
             <div className={`grid min-h-0 gap-3 ${square ? "grid-cols-2" : "aspect-square h-full"}`}>
               <SceneFrame title="The passage" aspect="h-full" shown>
-                <GlobeCanvas leg={leg} baseline={baseline} rig="kite" field={winds?.winds[departure] ?? undefined} timeline={timeline} />
+                <GlobeCanvas leg={leg} baseline={baseline} rig={settings.rig} field={winds?.winds[departure] ?? undefined} timeline={timeline} />
                 <Clock timeline={timeline} />
-                <div className="pointer-events-none absolute bottom-2 left-3 rounded bg-paper/80 px-1.5 text-[11px] leading-snug">
-                  <p><span className="mr-1 inline-block h-1 w-4 align-middle" style={{ background: rigColour("kite") }} />with the kite</p>
-                  {baseline && <p><span className="mr-1 inline-block w-4 border-t-2 border-dashed border-ink/60 align-middle" />same ship, no rig</p>}
-                  {winds && <p>▲ wind at 10 m</p>}
-                </div>
+                <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(winds)} className="bottom-2 left-3 text-[11px]" />
               </SceneFrame>
               {square && <ShipFrame design={design} leg={leg} timeline={timeline} />}
             </div>
             <div className="flex min-h-0 flex-col gap-3">
               {!square && <div className="min-h-0 flex-1"><ShipFrame design={design} leg={leg} timeline={timeline} /></div>}
               <div className="panel py-2">
-                <Panels leg={leg} baseline={baseline} colour={rigColour("kite")} timeline={timeline} panelHeight={square ? 56 : 64} />
+                <Panels leg={leg} baseline={baseline} colour={rigColour(settings.rig)} timeline={timeline} panelHeight={square ? 56 : 64} />
               </div>
             </div>
           </div>
@@ -110,6 +112,17 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
         <Provenance index={index} />
       </div>
     </Stage>
+  );
+}
+
+/** What the globe's lines are: the passage with the rig of `design`, the same ship without a rig and the wind arrows, where drawn. */
+export function TrackLegend({ design, baseline, winds, className }: { design: PassageDesign; baseline: boolean; winds: boolean; className: string }) {
+  return (
+    <div className={`pointer-events-none absolute rounded bg-paper/80 px-1.5 leading-snug ${className}`}>
+      <p><span className="mr-1 inline-block h-1 w-4 align-middle" style={{ background: rigColour(design.rig) }} />with {rigNoun(design.rig)}</p>
+      {baseline && <p><span className="mr-1 inline-block w-4 border-t-2 border-dashed border-ink/60 align-middle" />same ship, no rig</p>}
+      {winds && <p>▲ wind at 10 m</p>}
+    </div>
   );
 }
 
@@ -125,7 +138,7 @@ function usePlayback(timeline: Timeline) {
 }
 
 /** Days and hours since the ship left, at the cursor of `timeline`. */
-function Clock({ timeline }: { timeline: Timeline }) {
+export function Clock({ timeline }: { timeline: Timeline }) {
   const [hours, setHours] = useState(timeline.hours);
   useEffect(() => {
     const stop = timeline.subscribe(() => setHours(Math.floor(timeline.hours)));
@@ -137,14 +150,14 @@ function Clock({ timeline }: { timeline: Timeline }) {
 
 function ShipFrame(props: Omit<Parameters<typeof ShipCanvas>[0], "deckView">) {
   return (
-    <SceneFrame title="Ship and kite" aspect="h-full" shown>
+    <SceneFrame title="Ship and rig" aspect="h-full" shown>
       <ShipCanvas {...props} deckView={false} />
     </SceneFrame>
   );
 }
 
 /** The run, its fidelity and commit, and the weather it sailed in, for the foot of the frame. */
-function Provenance({ index }: { index: PassageIndex }) {
+export function Provenance({ index }: { index: PassageIndex }) {
   return (
     <footer className="font-mono text-[11px] leading-tight text-ink-light">
       Model output of WindShipOpt.jl, routed in {index.weather}: the {index.fidelity} run at commit <Commit hash={index.git_commit} />
@@ -194,6 +207,8 @@ function Controls({ index, settings, onChange, playing, disabled, onToggle }: {
   return (
     <div className="flex flex-wrap items-end gap-3 border-t-2 border-ink bg-paper px-4 py-3 text-sm">
       <button className="button" disabled={disabled} onClick={onToggle}>{playing ? "Pause" : "Play"}</button>
+      <Select label="Rig" value={settings.rig} onChange={(rig: ReplaySettings["rig"]) => onChange({ rig })}
+        options={REPLAY_RIGS.filter((rig) => index.designs.some((design) => design.rig === rig)).map((rig) => [rig, RIG_LABELS[rig]])} />
       <Select label="Route" value={settings.route ?? ""} onChange={(route: string) => onChange({ route })}
         options={index.routes.map((entry) => [entry.name, entry.label])} />
       <Select label="Departure" value={settings.departure} onChange={(departure: number) => onChange({ departure })}
