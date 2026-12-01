@@ -3,6 +3,9 @@
 
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { cyclePose, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
 import { disposeTree, pageOrbitControls } from "./scene";
@@ -131,8 +134,8 @@ export class ShipScene {
   private rotors: THREE.Object3D[] = [];
   private kite?: THREE.Group;
   private bundle?: THREE.Object3D;
-  private tether?: THREE.Line;
-  private loop?: THREE.Line;
+  private tether?: Line2;
+  private loop?: Line2;
   private design?: PassageDesign;
   private view: ShipView = "ship";
   private streaks: { line: THREE.Line; offset: number }[] = [];
@@ -155,7 +158,7 @@ export class ShipScene {
     this.controls.addEventListener("start", () => { this.framing = undefined; });
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(30000, 64),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.45) }));
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.15) }));
     water.rotation.x = -Math.PI / 2;
     this.scene.add(water, this.root);
   }
@@ -165,6 +168,7 @@ export class ShipScene {
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight);
+    for (const line of [this.tether, this.loop]) line?.material.resolution.set(clientWidth, clientHeight);
     if (this.framing && this.design && this.view === "ship") this.framing = this.shipFraming(this.design);
     this.framed = false;
   }
@@ -232,7 +236,7 @@ export class ShipScene {
     shape.quadraticCurveTo(0, -thickness * 1.4, -halfWidth, 0);
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: design.height!, bevelEnabled: false, curveSegments: 12 });
     geometry.rotateX(-Math.PI / 2);
-    const wing = outlined(new THREE.Mesh(geometry, flat("paper")));
+    const wing = outlined(new THREE.Mesh(geometry, flat("teal")));
     wing.position.set(position, design.foot_height!, offset);
     this.root.add(wing);
     this.wings.push(wing);
@@ -240,14 +244,17 @@ export class ShipScene {
 
   private addRotor(design: PassageDesign, position: number, offset: number) {
     const radius = design.diameter! / 2;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, design.height!, 32), flat("paper"));
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, design.height!, 32), flat("ink"));
     const rotor = new THREE.Group();
     rotor.add(outlined(body));
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), flat("ink"));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), flat("rust"));
     cap.position.y = design.height! / 2;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.18, design.height!, radius * 0.06), flat("ink"));
-    stripe.position.set(radius * 0.99, 0, 0);
-    rotor.add(cap, stripe);
+    for (const side of [1, -1]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.5, design.height!, radius * 0.08), flat("paper"));
+      stripe.position.set(side * radius * 0.97, 0, 0);
+      rotor.add(stripe);
+    }
+    rotor.add(cap);
     rotor.position.set(position, design.foot_height! + design.height! / 2, offset);
     this.root.add(rotor);
     this.rotors.push(rotor);
@@ -279,13 +286,14 @@ export class ShipScene {
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, design.attach_height!, 8), flat("ink"));
     mast.position.set(design.attach_position!, design.attach_height! / 2, 0);
     this.root.add(mast);
-    this.tether = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: brandColour("ink") }));
-    this.tether.frustumCulled = false;
-    this.root.add(this.tether);
+    const resolution = new THREE.Vector2(this.host.clientWidth, this.host.clientHeight);
     const dash = design.tether_length! * 0.015;
-    this.loop = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: brandColour("orange"), dashSize: dash, gapSize: dash }));
-    this.loop.frustumCulled = false;
-    this.root.add(this.loop);
+    this.tether = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("ink"), linewidth: 2, resolution }));
+    this.loop = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("rust"), linewidth: 3, dashed: true, dashSize: dash, gapSize: dash * 0.7, resolution }));
+    for (const line of [this.tether, this.loop]) {
+      line.frustumCulled = false;
+      this.root.add(line);
+    }
   }
 
   private addStreaks() {
@@ -338,11 +346,11 @@ export class ShipScene {
     const position = this.kitePosition(design, pose.azimuth, pose.elevation);
     this.kite.position.copy(position);
     this.kite.quaternion.copy(kiteAttitude(pose.azimuth, pose.elevation, pose.nose, pose.pitch));
-    this.tether!.geometry.setFromPoints([anchor, position]);
-    this.loop!.geometry.setFromPoints(Array.from({ length: LOOP_POINTS }, (_, k) => {
+    this.tether!.geometry.setPositions([...anchor.toArray(), ...position.toArray()]);
+    this.loop!.geometry.setPositions(Array.from({ length: LOOP_POINTS + 1 }, (_, k) => {
       const point = cyclePose(pattern, k / LOOP_POINTS);
-      return this.kitePosition(design, point.azimuth, point.elevation);
-    }));
+      return this.kitePosition(design, point.azimuth, point.elevation).toArray();
+    }).flat());
     this.loop!.computeLineDistances();
     if (this.framing && this.view === "kite") this.framing = this.kiteFraming(design, pattern);
   }
