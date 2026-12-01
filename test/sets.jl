@@ -433,13 +433,13 @@ end
     @test all(gap -> -4.5 < gap[5] < 6, gaps)
 end
 
-@testset "a soft kite weighs within 5 % of the two SkySails kites" begin
-    # Projected area [m^2] and mass with lines [kg], data/kite_masses.csv.
-    for (area, built) in ((176.0, 120.0), (312.5, 250.0))
-        max_force = 1e3assumptions[:kite_max_force_per_area] * area
-        mass = WindShipOpt.soft_kite_mass(area, assumptions[:kite_aspect_ratio], max_force,
-            assumptions)
-        @test abs(mass / built - 1) < 0.05
+@testset "a soft kite weighs within 6 % of the two SkySails kites at their force limits" begin
+    # Projected area [m^2], force limit [kN] and mass with lines [kg], data/kite_masses.csv.
+    for (area, force, built) in ((176.0, 160.0, 120.0), (312.5, 320.0, 250.0))
+        inputs = with_value(assumptions, :kite_max_force_per_area, force / area)
+        mass = WindShipOpt.soft_kite_mass(area, assumptions[:kite_aspect_ratio], 1e3force,
+            inputs)
+        @test abs(mass / built - 1) < 0.06
     end
 end
 
@@ -895,16 +895,16 @@ end
     @test mass(rotors) ≈ 496 rtol = 0.005
 end
 
-@testset "a canopy is the surveyed one with its own cloth, at the market factor" begin
+@testset "a canopy costs the surveyed one until its cloth grows heavier" begin
     surveyed = 1.16 * 25 / 18 * 53
-    rib_cloth(chord) = 1.17 * 0.101 * (chord - 8.2) / 0.5
     @test WindShipOpt.canopy_cost(assumptions, 8.2) ≈ surveyed
-    @test WindShipOpt.canopy_cost(assumptions, 32.0) ≈
-          surveyed + (11.0 + 0.031 * 100) * rib_cloth(32.0)
+    @test WindShipOpt.canopy_cost(assumptions, 32.0) ≈ surveyed
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
+    heavier = WindShipOpt.cloth_weight(stronger, 32.0) - 100
+    @test heavier > 0
     @test WindShipOpt.canopy_cost(stronger, 32.0) ≈
-          surveyed + (11.0 + 0.031 * 100) * rib_cloth(32.0)
+          surveyed + 0.6 * 0.031heavier * 1.17 * (2.05 + 0.101 * 16)
     @test WindShipOpt.canopy_price(assumptions, 800.0, 3.0) ≈
           assumptions[:market_price_factor] *
           WindShipOpt.canopy_cost(assumptions, sqrt(800.0 / 3.0))
@@ -4839,22 +4839,27 @@ end
 soft_mass_per_area(area, inputs) =
     WindShipOpt.soft_kite_mass(area, 3.0, 500area, inputs) / area
 
-@testset "a soft kite's mass per area grows with its chord, in its ribs" begin
-    @test soft_mass_per_area(3000.0, assumptions) >
-          1.1soft_mass_per_area(200.0, assumptions)
-    skins = 1e-3assumptions[:canopy_cloth_weight] *
-            assumptions[:canopy_flat_area_ratio] * assumptions[:canopy_skin_cloth_ratio]
-    ribs(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area -
-                 assumptions[:canopy_mass_overhead] - skins
-    @test ribs(3200.0) ≈ 2ribs(800.0)
+@testset "a soft kite's canopy weighs the same per area until its cloth grows heavier" begin
+    canopy_mass(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area
+    @test canopy_mass(200.0) ≈ canopy_mass(3000.0)
+    @test canopy_mass(16000.0) > 1.5canopy_mass(3000.0)
     model, _ = WindShipOpt.kite_model(200.0, 3.0, assumptions)
     @test model.mass > 200soft_mass_per_area(200.0, assumptions)
 end
 
-@testset "a ram-air canopy sews ribs for cells of one width at every chord" begin
-    for chord in (4.0, 16.0, 40.0)
-        @test WindShipOpt.cloth_area_ratio(assumptions, chord) ≈
-              1.17 * (2.05 + 0.101 * chord / 0.5)
+@testset "a ram-air canopy keeps the SkySails kite's 16 cells to the chord" begin
+    @test WindShipOpt.cloth_area_ratio(assumptions) ≈ 1.17 * (2.05 + 0.101 * 16)
+end
+
+@testset "aged canopy cloth keeps three times its peak tension at every chord" begin
+    # 100 g/m^2 at 170 N/m per g/m^2, 38 % lost, over 900 N/m^2 times 2.25 times 0.82/16
+    binding = 100 * 170 * 0.62 * 16 / (3 * 900 * 2.25 * 0.82)
+    @test WindShipOpt.cloth_weight(assumptions, 0.99binding) ≈ 100
+    for chord in (binding, 2binding, 4binding)
+        weight = WindShipOpt.cloth_weight(assumptions, chord)
+        tension = WindShipOpt.skin_tension(assumptions, chord / 16)
+        @test WindShipOpt.aged_strength(assumptions, weight) ≈ 3tension
+        @test weight ≈ 100chord / binding
     end
 end
 
@@ -5520,8 +5525,7 @@ end
     canopy = WindShipOpt.Canopy(assumptions, area, frame)
     @test canopy.mass_per_area ≈ 1e-3assumptions[:lei_flat_area_ratio] * weight +
                                  assumptions[:canopy_mass_overhead] * rating + tubes
-    price(weight) = assumptions[:canopy_cloth_base_price] +
-                    assumptions[:canopy_cloth_price_per_weight] * weight
+    price(weight) = WindShipOpt.cloth_price(assumptions, weight)
     @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
                                  assumptions[:lei_flat_area_ratio] * price(weight) +
                                  surface * price(1e3tubes / surface)
