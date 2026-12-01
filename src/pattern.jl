@@ -723,7 +723,7 @@ function optimal_pattern(problem::PatternProblem, starts,
 end
 
 "most Nelder-Mead runs of 200 iterations one pattern search makes from a start"
-const SEARCH_RUNS = ScopedValue(8)
+const SEARCH_RUNS = ScopedValue(1)
 
 """
     restarted_search(problem, start)
@@ -841,8 +841,8 @@ Best pattern force for each apparent wind speed, course and side weight, warm-st
 each speed from the next stronger one. A kite seen before reuses its table: from this
 session, or from the disk cache in output/pattern_tables/, keyed by every field of the
 kite model, the [`SEARCH_RUNS`](@ref) and the source of this file, so that a change to any
-of them computes the tables afresh. Threads and processes asking for the same table together wait for one computation
-of it.
+of them computes the tables afresh. Threads and processes asking for the same table
+together wait for one computation of it.
 """
 function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
