@@ -5,7 +5,6 @@ import { useMemo, useRef, useEffect } from "react";
 import { passageDays, type Leg, type Timeline } from "./passages";
 
 const width = 640;
-const panelHeight = 80;
 const margin = { left: 44, right: 8, top: 6, bottom: 22 };
 
 interface Series {
@@ -21,8 +20,9 @@ const series: Series[] = [
   { key: "power", title: "Fuel power", unit: "MW", scale: 100 },
 ];
 
-const niceStep = (range: number) => {
-  const raw = range / 3;
+/** A round step dividing `range` into about `count` steps. */
+const niceStep = (range: number, count: number) => {
+  const raw = range / count;
   const power = 10 ** Math.floor(Math.log10(raw));
   const normal = raw / power;
   return (normal < 1.5 ? 1 : normal < 3 ? 2 : normal < 7 ? 5 : 10) * power;
@@ -37,8 +37,11 @@ function stepPath(times: number[], values: number[], xOf: (t: number) => number,
   return parts.join("");
 }
 
-/** Speed, thrust and fuel power along a passage, with a draggable cursor; `baseline` is the ship without a rig. */
-export function Panels({ leg, baseline, colour, timeline }: { leg: Leg; baseline?: Leg; colour: string; timeline: Timeline }) {
+/**
+ * Speed, thrust and fuel power along a passage, with a draggable cursor; `baseline` is the
+ * ship without a rig, `panelHeight` the height of each panel per 640 of width.
+ */
+export function Panels({ leg, baseline, colour, timeline, panelHeight = 80 }: { leg: Leg; baseline?: Leg; colour: string; timeline: Timeline; panelHeight?: number }) {
   const cursors = useRef<SVGLineElement[]>([]);
   const days = passageDays(leg, baseline);
   const plots = useMemo(() => series.map((entry) => {
@@ -48,12 +51,12 @@ export function Panels({ leg, baseline, colour, timeline }: { leg: Leg; baseline
     const all = reference ? values.concat(reference) : values;
     const low = Math.min(0, ...all);
     const high = Math.max(...all) * 1.05 || 1;
-    const step = niceStep(high - low);
+    const step = niceStep(high - low, Math.max(2, Math.floor(plotHeight / 16)));
     const ticks = Array.from({ length: Math.ceil(high / step) + 1 }, (_, i) => i * step).filter((tick) => tick <= high);
     const yOf = (value: number) => margin.top + plotHeight * (1 - (value - low) / (high - low));
     const xOf = (t: number) => margin.left + (width - margin.left - margin.right) * (t / (days * 240));
     return { entry, values, reference, yOf, xOf, ticks };
-  }), [leg, baseline, days]);
+  }), [leg, baseline, days, panelHeight]);
 
   useEffect(() => {
     const move = () => {

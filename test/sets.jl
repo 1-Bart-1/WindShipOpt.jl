@@ -5433,10 +5433,15 @@ end
     @test PaperData.recosting_error(table, "x", 0.5, "kite"; column="carbon") < 0.0
 end
 
-@testset "the explorer gives each input its value known today" begin
+@testset "the explorer gives each input its value known today, its source and whether it \
+          is an estimate" begin
     io = IOBuffer()
-    PaperData.write_json(io, Assumption(3000.0, 1200.0, 6900.0, "h", "", 1200.0, false))
-    @test occursin("\"today\":1200.0", String(take!(io)))
+    PaperData.write_json(io,
+        Assumption(3000.0, 1200.0, 6900.0, "h", "@a: sails", 1200.0, true))
+    json = String(take!(io))
+    @test occursin("\"today\":1200.0", json)
+    @test occursin("\"source\":\"@a: sails\"", json)
+    @test occursin("\"estimate\":true", json)
 end
 
 @testset "routing anew at today's values gains a rig the difference of its savings, \

@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "data.ts", "vite.config.ts"]
+  "include": ["src", "data.ts", "paperNumbers.ts", "vite.config.ts"]
 }

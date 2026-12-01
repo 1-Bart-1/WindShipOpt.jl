@@ -8,7 +8,9 @@ import { evaluated, inputValues, type ExplorerData } from "./explorer";
 import { changedCount, changedInputs, inputGroups, paperCargoFactor, resetInputs } from "./inputs";
 import { evaluate, type RecordedNode } from "./recording";
 
-const data: ExplorerData = JSON.parse(readFileSync(explorerPath(), "utf8"));
+const path = explorerPath();
+if (!path) throw new Error("no explorer.json in the run the site shows: run paper(:classes, :explorer; fidelity=:draft)");
+const data: ExplorerData = JSON.parse(readFileSync(path, "utf8"));
 const gap = (shown: number, model: number) => Math.abs(shown - model) / Math.abs(model);
 
 test("an operation is evaluated on its operands, an input at its base unless given", () => {

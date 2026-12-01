@@ -30,3 +30,9 @@ test("an input the paper gives one value, with none known today, has no slider",
     control("kite_out_of_service"), control("wing_loss_rate", 1)]);
   expect(offered.map((control) => control.name)).toEqual(["canopy_life", "kite_out_of_service", "wing_loss_rate"]);
 });
+
+test("an input the data does not hold, as in a run older than the site, has no slider", () => {
+  const data = { inputs: { canopy_life: { value: 3000, low: 1500, high: 4000, unit: "-", today: 1500 } } } as unknown as ExplorerData;
+  const control = (name: string): InputControl => ({ name, label: name, unit: "-", scale: 1, step: 1 });
+  expect(offeredControls(data, [control("canopy_life"), control("tether_price")]).map((each) => each.name)).toEqual(["canopy_life"]);
+});

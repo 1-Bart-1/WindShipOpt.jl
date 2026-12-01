@@ -214,9 +214,9 @@ end
     recorded_leg(case, leg, trace, direction, departure, start)
 
 The columns of one routed `leg` of `case` for the site, left at `start` [h] on the round
-trip of departure number `departure`; integers in the units of the site: hours and
-kilonewtons ×10, degrees ×100 for positions, knots ×10, megawatts ×100, wind in m/s ×10,
-apparent angle in degrees, positive to starboard.
+trip of departure number `departure`, with its fuel energy [GJ]; integers in the units of
+the site: hours and kilonewtons ×10, degrees ×100 for positions, knots ×10, megawatts ×100,
+wind in m/s ×10, apparent angle in degrees, positive to starboard.
 """
 function recorded_leg(case, leg, trace, direction, departure, start)
     columns = (; t=round.(Int, trace.time .* 10), lat=round.(Int, trace.lat .* 100),
@@ -232,7 +232,7 @@ function recorded_leg(case, leg, trace, direction, departure, start)
         event=[flight_event(trace, i) for i in eachindex(trace.time)],
         trim=recorded_trim(case, trace))
     return (; design=case.index, direction, departure, start, duration=leg.duration,
-        columns)
+        fuel_energy=round(Int, leg.fuel_energy / 1e9), columns)
 end
 
 "event code of sample `i` of a trace: 0 none, 1 launch, 2 landing, 3 forced landing"
@@ -355,6 +355,7 @@ function write_passages(cases, traced)
     end
     index = (; fidelity=string(paper_run.fidelity),
         git_commit=paper_run.record["git_commit"], weather=weather_name,
+        drive=string(passage_ship.drive),
         routes=[(; name=string(name), label=route_label(name)) for name in route_names],
         departures=[(; hours, label=departure_label(hours)) for hours in departure_list],
         designs=passage_design.(passage_cases), pattern_samples, port_hours=port_hours())

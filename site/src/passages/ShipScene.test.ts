@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { kiteAttitude, spherePosition } from "./ShipScene";
+import { fitAbove, kiteAttitude, spherePosition } from "./ShipScene";
 
 const axis = (x: number, y: number, z: number, attitude: THREE.Quaternion) => new THREE.Vector3(x, y, z).applyQuaternion(attitude);
 const degrees = THREE.MathUtils.radToDeg;
@@ -23,4 +23,21 @@ describe("the kite drawn on its tether", () => {
       expect(axis(1, 0, 0, attitude).cross(back).distanceTo(chord)).toBeLessThan(1e-9);
     });
   }
+});
+
+describe("the view of the kite's pattern", () => {
+  const onScreen = (angle: number, { half, pitch }: { half: number; pitch: number }) => Math.tan(angle - pitch) / Math.tan(half);
+
+  it("puts the horizon near the foot of the frame and the top of the pattern near its head", () => {
+    const framing = fitAbove(0.6, 0.1);
+    expect(onScreen(0, framing)).toBeCloseTo(-0.75, 9);
+    expect(onScreen(0.6, framing)).toBeCloseTo(0.9, 6);
+  });
+
+  it("widens to hold a low pattern's breadth, the horizon kept where it was", () => {
+    const framing = fitAbove(0.2, 0.5);
+    expect(framing.half).toBe(0.5);
+    expect(onScreen(0, framing)).toBeCloseTo(-0.75, 9);
+    expect(onScreen(0.2, framing)).toBeLessThan(0.9);
+  });
 });

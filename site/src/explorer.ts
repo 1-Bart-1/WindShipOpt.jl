@@ -3,8 +3,17 @@
 
 import { evaluate, type RecordedNode } from "./recording";
 
-/** An input: the paper's value, its range, its unit and, for a goal, its value known today. */
-export type Input = { value: number; low: number; high: number; unit: string; today: number };
+/**
+ * An input: the paper's value, its range, its unit, for a goal its value known today, and,
+ * in runs since they were exported, its source and whether it is an estimate.
+ */
+export type Input = { value: number; low: number; high: number; unit: string; today: number; source?: string; estimate?: boolean };
+
+/** What `input` is, for a reader: its source without the citation key, or that it is an estimate. */
+export function inputOrigin(input: Input): string | undefined {
+  if (input.estimate) return "estimate";
+  return input.source?.replace(/^@[\w-]+(?: \[[^\]]*\])?:\s*/, "") || undefined;
+}
 
 export type Design = {
   class: number;
@@ -46,6 +55,22 @@ export const shownRigs = (data: ExplorerData) =>
   rigs.filter((rig) => data.designs.some((design) => design.rig === rig));
 export const drives = ["vlsfo", "ammonia"] as const;
 
+/** What each drive of `drives` burns, in words. */
+export const driveLabels: Record<string, string> = {
+  vlsfo: "fuel oil (VLSFO)",
+  ammonia: "e-ammonia",
+};
+
+/** The ship classes of `data` by index: those with a free deck, then those carrying containers on deck. */
+export const deckGroups = (data: ExplorerData) => {
+  const onDeck = (k: number) => data.classes[k].type === "container";
+  const indices = data.classes.map((_, k) => k);
+  return [
+    { title: "Free deck", classes: indices.filter((k) => !onDeck(k)) },
+    { title: "Cargo on deck", classes: indices.filter(onDeck) },
+  ];
+};
+
 /** Name of the recorded input of the cargo value of class `name`. */
 export const cargoInput = (name: string) => `cargo_value:${name}`;
 
@@ -59,8 +84,10 @@ export function inputValues(
   cargoFactor: number,
 ): Record<string, number> {
   const values = { ...changes };
-  for (const { name } of data.classes)
-    values[cargoInput(name)] = cargoFactor * data.inputs[cargoInput(name)].value;
+  for (const { name } of data.classes) {
+    const cargo = data.inputs[cargoInput(name)];
+    if (cargo) values[cargoInput(name)] = cargoFactor * cargo.value;
+  }
   return values;
 }
 

@@ -166,7 +166,7 @@ write_json(io, value::Real) = isnan(value) ? print(io, "null") :
                               isinf(value) ? print(io, value > 0 ? "1e999" : "-1e999") :
                               print(io, Float64(value))
 write_json(io, value::Assumption) = write_json(io, (; value.value, value.low, value.high,
-    value.unit, value.today))
+    value.unit, value.today, value.source, value.estimate))
 write_json(io, value::Union{NamedTuple, AbstractDict}) =
     write_json_entries(io, '{', '}', pairs(value))
 write_json(io, value::Union{AbstractVector, Tuple}) =
