@@ -6,7 +6,8 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { feature } from "topojson-client";
+import { geoEquirectangular, geoPath, type GeoPermissibleObjects } from "d3-geo";
+import { feature, mesh } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
@@ -19,38 +20,37 @@ export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector
   return new THREE.Vector3(radius * Math.cos(phi) * Math.cos(lambda), radius * Math.sin(phi), -radius * Math.cos(phi) * Math.sin(lambda));
 }
 
-function landTexture(sea: string, ground: string, coast: string): THREE.CanvasTexture {
+const topology = land as unknown as Parameters<typeof feature>[0] & { objects: { land: never } };
+
+/** Width of the land texture [px]; its height is half of it. */
+const TEXTURE_WIDTH = 4096;
+
+/** The land filled in `ground` on `sea`, as a texture over the whole sphere. */
+function landTexture(sea: string, ground: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 2048;
-  canvas.height = 1024;
+  canvas.width = TEXTURE_WIDTH;
+  canvas.height = TEXTURE_WIDTH / 2;
   const context = canvas.getContext("2d")!;
   context.fillStyle = sea;
-  context.fillRect(0, 0, 2048, 1024);
+  context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = ground;
-  context.strokeStyle = coast;
-  context.lineWidth = 1.2;
-  const topology = land as unknown as Parameters<typeof feature>[0] & { objects: { land: never } };
-  const world = feature(topology, topology.objects.land) as unknown as { features: { geometry: { type: string; coordinates: number[][][][] } }[] };
-  for (const { geometry } of world.features) {
-    const polygons = geometry.type === "MultiPolygon" ? geometry.coordinates : [geometry.coordinates as unknown as number[][][]];
-    for (const polygon of polygons) {
-      context.beginPath();
-      for (const ring of polygon) {
-        ring.forEach(([lon, lat], i) => {
-          const x = ((lon + 180) / 360) * 2048;
-          const y = ((90 - lat) / 180) * 1024;
-          if (i === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        });
-        context.closePath();
-      }
-      context.fill();
-      context.stroke();
-    }
-  }
+  const projection = geoEquirectangular().scale(canvas.width / (2 * Math.PI)).translate([canvas.width / 2, canvas.height / 2]);
+  context.beginPath();
+  geoPath(projection, context)(feature(topology, topology.objects.land) as unknown as GeoPermissibleObjects);
+  context.fill();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+/** The coastlines as line segments just above the sphere, leaving out the cuts along the antimeridian and the south pole. */
+function coastlines(colour: string): THREE.LineSegments {
+  const lines = mesh(topology, topology.objects.land) as unknown as { coordinates: number[][][] };
+  const cut = ([lon, lat]: number[], [nextLon, nextLat]: number[]) =>
+    (Math.abs(lon) > 179.9 && Math.abs(nextLon) > 179.9) || (lat < -89.9 && nextLat < -89.9);
+  const points = lines.coordinates.flatMap((line) => line.slice(1).flatMap((next, i) =>
+    cut(line[i], next) ? [] : [surfacePoint(line[i][1], line[i][0], 1.0015), surfacePoint(next[1], next[0], 1.0015)]));
+  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
@@ -80,11 +80,10 @@ export class GlobeScene {
     this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
-    const sphere = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 96, 64),
-      new THREE.MeshBasicMaterial({ map: landTexture(brandColour("sky"), brandColour("paper-deep"), brandColour("ink")) }),
-    );
-    this.scene.add(sphere);
+    const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
+    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), new THREE.MeshBasicMaterial({ map: texture }));
+    this.scene.add(sphere, coastlines(brandColour("ink")));
     this.material = new LineMaterial({ color: new THREE.Color(brandColour("orange")), linewidth: 4, resolution: new THREE.Vector2(clientWidth, clientHeight) });
     this.referenceMaterial = new LineMaterial({ color: new THREE.Color(brandColour("ink")), linewidth: 1.5, opacity: 0.5, transparent: true, dashed: true, dashSize: 0.02, gapSize: 0.015, resolution: new THREE.Vector2(clientWidth, clientHeight) });
     const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("rust") }));
