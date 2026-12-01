@@ -1317,9 +1317,9 @@ function draw_cloth_margin!(axis)
     text!(axis, sqrt(prod(searched)), 1.6; text="searched", fontsize=note_size,
         align=(:center, :bottom), color=:gray40)
     xlims!(axis, first(areas), last(areas))
-    ylims!(axis, 1.5, 40.0)
+    ylims!(axis, 1.5, 100.0)
     axis.yscale = log10
-    axis.yticks = [2, 3, 5, 10, 20]
+    axis.yticks = [2, 3, 5, 10, 20, 50]
     axis.xticks = ([100, 1000, 10000, 100000], ["100", "1000", "10000", "100000"])
 end
 
@@ -4060,8 +4060,7 @@ function canopy_cells_figure()
     axis = Axis(figure[1, 1]; xscale=log10, yscale=log10, xlabel=L"mean chord $c$ [m]",
         ylabel=L"chord over cell width $c/w$",
         xticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        yticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        limits=(nothing, (0.8, 300)))
+        yticks=([3, 10, 30], ["3", "10", "30"]), limits=(nothing, (2.5, 60)))
     kite_areas = size_bounds(first(values(ship_classes())))["kite"]
     kite_chords = sqrt.(collect(kite_areas) ./ assumptions[:kite_aspect_ratio])
     vspan!(axis, kite_chords...; color=(:gray50, 0.15))
@@ -4085,7 +4084,7 @@ function canopy_cells_figure()
         PolyElement(color=(:gray50, 0.15))]
     axislegend(axis, entries, [kinds..., "model", "kites searched"]; position=:lt,
         nbanks=2, rowgap=0, colgap=pt(6), patchsize=(pt(12), pt(6)))
-    save(joinpath(figures, "canopy_cells.pdf"), figure; pt_per_unit=print_scale)
+    save_figure("canopy_cells", figure)
 end
 
 """
