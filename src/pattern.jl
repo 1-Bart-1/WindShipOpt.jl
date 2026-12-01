@@ -724,25 +724,21 @@ end
 
 "most Nelder-Mead runs of 200 iterations one pattern search makes from a start"
 const SEARCH_RUNS = ScopedValue(8)
-"least improvement of the objective for which a pattern search restarts"
-const SEARCH_TOLERANCE = 1e-5
 
 """
     restarted_search(problem, start)
 
 Minimum and minimiser of Nelder-Mead runs of 200 iterations from `start`, each run after
-the first started afresh at the last one's minimum, until a run improves by less than
-[`SEARCH_TOLERANCE`](@ref) or after [`SEARCH_RUNS`](@ref) runs.
+the first started afresh at the last one's minimum, until a run finds nothing lower or
+after [`SEARCH_RUNS`](@ref) runs.
 """
 function restarted_search(problem::PatternProblem, start)
     value, parameters = Inf, start
     for _ in 1:SEARCH_RUNS[]
         result = Optim.optimize(problem, parameters, Optim.NelderMead(),
             Optim.Options(iterations=200))
-        improvement = value - Optim.minimum(result)
-        improvement > 0 || break
+        Optim.minimum(result) < value || break
         value, parameters = Optim.minimum(result), Optim.minimizer(result)
-        improvement > SEARCH_TOLERANCE || break
     end
     return value, parameters
 end
