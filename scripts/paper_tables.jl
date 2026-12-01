@@ -490,6 +490,10 @@ function service_range()
     return "(" * join([common; others], "; ") * ")"
 end
 
+"share of time each rig is out of service at its goal, the same for all [-]"
+out_of_service_goal() = only(unique(assumptions[Symbol(out_of_service_inputs[rig])]
+                                    for rig in rig_names))
+
 """
     goal_rows()
 
@@ -2517,9 +2521,7 @@ function recommendation_numbers(table)
 end
 
 "kinds of ship of `ship_kind_words`, rigs and drives whose cost saving the text quotes"
-recommendation_quotes = (("Container", "kite", ("vlsfo", "ammonia")),
-    ("Container", "rotors", ("ammonia",)), ("CarCarrier", "rotors", ("vlsfo", "ammonia")),
-    ("Bulk", "kite", ("vlsfo", "ammonia")), ("Bulk", "rotors", ("vlsfo", "ammonia")))
+recommendation_quotes = (("Bulk", "kite", ("vlsfo",)),)
 
 "kinds of ship the paper recommends a rig for: word in number macros, label, ship types"
 ship_types = (("Container", "Container ships", ("container",)),
@@ -2625,9 +2627,9 @@ life_limit_text(life) = isnan(life) ? "--" : @sprintf("\\num{%.0f}", 100round(li
     rig_lead_numbers(table)
 
 Name and text, from the [`rig_lead_rows`](@ref) of the class table `table`, of the
-[`verdict_text`](@ref) on container ships and on car carriers, the [`advice_text`](@ref),
-per drive the [`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO
-alone, and on container ships per drive where the kite falls behind the rotors.
+[`verdict_text`](@ref) on car carriers, the [`advice_text`](@ref), per drive the
+[`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO alone, and on
+container ships on VLSFO where the kite falls behind the rotors.
 """
 function rig_lead_numbers(table)
     rows = rig_lead_rows(table)
@@ -2639,12 +2641,10 @@ function rig_lead_numbers(table)
         drive == "ammonia" && filter!(answer -> first(answer) != "Carbon", answers)
         push!(numbers, ("Answer$name$word" => text for (name, text) in answers)...)
     end
-    for word in ("Container", "CarCarrier")
-        push!(numbers,
-            "Verdict$word" => verdict_text(filter(row -> row.word == word, rows)))
-    end
+    push!(numbers,
+        "VerdictCarCarrier" => verdict_text(filter(row -> row.word == "CarCarrier", rows)))
     for row in rows
-        row.word == "Container" || continue
+        (row.word, row.drive) == ("Container", "vlsfo") || continue
         name = row.drive_word * row.word
         push!(numbers, "KiteLifeLimit$name" => life_limit_text(row.life),
             "KiteLossLimit$name" => crash_cell(row.losses))
@@ -3008,7 +3008,7 @@ end
 
 Name and text of the mean over the classes and routes of the class table `table` of how
 much more [%] the e-ammonia ship costs than the same ship on VLSFO without a rig, without
-a rig and with the rig that saves it most, and the share [%] of the premium that rig closes.
+a rig and with the rig that saves it most.
 """
 function premium_numbers(table)
     without, with = Float64[], Float64[]
@@ -3025,8 +3025,7 @@ function premium_numbers(table)
         push!(with, -percent_saving(minimum(table["cost"][rigged]), reference))
     end
     return ["PremiumNoRig" => whole_number(mean(without)),
-        "PremiumBestRig" => whole_number(mean(with)),
-        "PremiumClosed" => whole_number(100 * (1 - mean(with) / mean(without)))]
+        "PremiumBestRig" => whole_number(mean(with))]
 end
 
 """
