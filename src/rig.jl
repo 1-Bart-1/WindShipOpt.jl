@@ -626,7 +626,7 @@ a single skin for [`SingleSkin`](@ref).
 kite_canopy(assumptions::Assumptions, area, aspect_ratio, ::Nothing) =
     Canopy(assumptions, area, aspect_ratio)
 kite_canopy(assumptions::Assumptions, area, aspect_ratio,
-    frame::Union{TubeFrame, SingleSkin}) = Canopy(assumptions, area, frame)
+    frame::Union{TubeFrame, SingleSkin}) = Canopy(assumptions, area, aspect_ratio, frame)
 
 "tether force limit per projected area [kN/m^2] of a soft kite of `frame`"
 force_per_area(assumptions::Assumptions, ::Union{Nothing, SingleSkin}) =
