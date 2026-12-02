@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Commit } from "../Commit";
 import { Guarded } from "../Guarded";
+import { figureColours } from "../paper";
 import { Select } from "../Select";
 import { Panels } from "../passages/Panels";
 import { GlobeCanvas, SceneFrame, ShipViews, useClock, usePassageIndex, useRoutePassages } from "../passages/PassageView";
@@ -117,12 +118,14 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
 }
 
 /** What the globe's lines are: the passage with the rig of `design`, the same ship without a rig and the wind arrows, where drawn. */
-export function TrackLegend({ design, baseline, winds, className }: { design: PassageDesign; baseline: boolean; winds: boolean; className: string }) {
+export function TrackLegend({ design, baseline, winds, grid = false, className }: { design: PassageDesign; baseline: boolean; winds: boolean; grid?: boolean; className: string }) {
   return (
     <div className={`pointer-events-none absolute rounded bg-paper/80 px-1.5 leading-snug ${className}`}>
       <p><span className="mr-1 inline-block h-1 w-4 align-middle" style={{ background: rigColour(design.rig) }} />with {rigNoun(design.rig)}</p>
       {baseline && <p><span className="mr-1 inline-block w-4 border-t-2 border-dashed border-ink/60 align-middle" />same ship, no rig</p>}
       {winds && <p>▲ wind at 10 m</p>}
+      {grid && <p><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-ink/50 align-middle" />router's grid</p>}
+      {grid && <p><span className="mr-1 inline-block h-0.5 w-4 align-middle" style={{ background: figureColours.accent }} />steps open from the ship's node</p>}
     </div>
   );
 }

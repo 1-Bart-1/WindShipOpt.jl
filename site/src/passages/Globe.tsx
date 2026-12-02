@@ -6,11 +6,15 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { geoEquirectangular, geoPath, type GeoPermissibleObjects } from "d3-geo";
 import { feature, mesh } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
+import { kindOf, optionsFrom, position, type Grid } from "../grid/grid";
+import { figureColours } from "../paper";
 import { disposeTree, pageOrbitControls } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
@@ -53,6 +57,38 @@ function coastlines(colour: string): THREE.LineSegments {
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
+/** A round dot, for points drawn as sprites. */
+function dotTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.beginPath();
+  context.arc(16, 16, 14, 0, 2 * Math.PI);
+  context.fill();
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** Points at `positions` in `colour`, `size` pixels across whatever the zoom. */
+function dots(positions: THREE.Vector3[], colour: string, size: number, opacity: number, texture: THREE.Texture): THREE.Points {
+  const geometry = new THREE.BufferGeometry().setFromPoints(positions);
+  const material = new THREE.PointsMaterial({ color: colour, size, sizeAttenuation: false, map: texture, alphaTest: 0.5, transparent: opacity < 1, opacity });
+  return new THREE.Points(geometry, material);
+}
+
+/** The router's grid on the globe: its open nodes, and the steps open from the node the ship is at. */
+interface GridLayer {
+  grid: Grid;
+  direction: Leg["direction"];
+  /** each open node, and where it sits on the globe */
+  nodes: number[];
+  points: THREE.Vector3[];
+  /** the node the steps are drawn from */
+  at: number;
+  options: LineSegments2;
+  reached: THREE.Points;
+}
+
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
 export class GlobeScene {
   private scene = new THREE.Scene();
@@ -68,6 +104,10 @@ export class GlobeScene {
   private material: LineMaterial;
   private referenceMaterial: LineMaterial;
   private dummy = new THREE.Object3D();
+  private dot = dotTexture();
+  private gridNodes?: THREE.Points;
+  private gridLayer?: GridLayer;
+  private optionMaterial: LineMaterial;
 
   constructor(private host: HTMLElement) {
     const { clientWidth, clientHeight } = host;
@@ -86,9 +126,10 @@ export class GlobeScene {
     this.scene.add(sphere, coastlines(brandColour("ink")));
     this.material = new LineMaterial({ color: new THREE.Color(brandColour("orange")), linewidth: 4, resolution: new THREE.Vector2(clientWidth, clientHeight) });
     this.referenceMaterial = new LineMaterial({ color: new THREE.Color(brandColour("ink")), linewidth: 1.5, opacity: 0.5, transparent: true, dashed: true, dashSize: 0.02, gapSize: 0.015, resolution: new THREE.Vector2(clientWidth, clientHeight) });
-    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("rust") }));
+    this.optionMaterial = new LineMaterial({ color: new THREE.Color(figureColours.accent), linewidth: 2, resolution: new THREE.Vector2(clientWidth, clientHeight) });
+    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
     hull.rotation.x = Math.PI / 2;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: brandColour("rust") }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
     this.ship.add(hull, ring);
     this.scene.add(this.ship);
   }
@@ -100,6 +141,7 @@ export class GlobeScene {
     this.renderer.setSize(clientWidth, clientHeight);
     this.material.resolution.set(clientWidth, clientHeight);
     this.referenceMaterial.resolution.set(clientWidth, clientHeight);
+    this.optionMaterial.resolution.set(clientWidth, clientHeight);
   }
 
   private polyline(leg: Leg, material: LineMaterial): Line2 {
@@ -159,6 +201,50 @@ export class GlobeScene {
     this.scene.add(this.arrows);
   }
 
+  /** Draw the open nodes of `grid`, the router's grid of the leg shown, sailed `direction`; none without one. */
+  showGrid(grid: Grid | undefined, direction: Leg["direction"]) {
+    for (const old of [this.gridNodes, this.gridLayer?.options, this.gridLayer?.reached]) {
+      if (old) {
+        this.scene.remove(old);
+        disposeTree(old);
+      }
+    }
+    this.gridNodes = undefined;
+    this.gridLayer = undefined;
+    if (!grid) return;
+    const nodes = [...grid.kind].flatMap((_, node) => (kindOf(grid, node) === "w" ? [node] : []));
+    const points = nodes.map((node) => {
+      const [lon, lat] = position(grid, node);
+      return surfacePoint(lat, lon, 1.003);
+    });
+    this.gridNodes = dots(points, brandColour("ink"), 2.5, 0.45, this.dot);
+    const options = new LineSegments2(new LineSegmentsGeometry(), this.optionMaterial);
+    const reached = dots([], figureColours.accent, 6, 1, this.dot);
+    this.gridLayer = { grid, direction, nodes, points, at: -1, options, reached };
+    this.scene.add(this.gridNodes, options, reached);
+  }
+
+  /** Draw the steps open from the open grid node nearest `here` to the next stage. */
+  private showOptions(layer: GridLayer, here: THREE.Vector3) {
+    let nearest = 0;
+    for (let k = 1; k < layer.points.length; k++)
+      if (layer.points[k].distanceToSquared(here) < layer.points[nearest].distanceToSquared(here)) nearest = k;
+    const node = layer.nodes[nearest];
+    if (node === layer.at) return;
+    layer.at = node;
+    const at = (each: number) => {
+      const [lon, lat] = position(layer.grid, each);
+      return surfacePoint(lat, lon, 1.004);
+    };
+    const ends = optionsFrom(layer.grid, node, layer.direction).map((edge) => at(edge.to));
+    const geometry = new LineSegmentsGeometry();
+    geometry.setPositions(ends.flatMap((end) => [...at(node).toArray(), ...end.toArray()]));
+    layer.options.geometry.dispose();
+    layer.options.geometry = geometry;
+    layer.reached.geometry.dispose();
+    layer.reached.geometry = new THREE.BufferGeometry().setFromPoints(ends);
+  }
+
   /** Move the ship to the `state` at absolute time `time`, and the wind field with it. */
   update(state: PassageState, time: number) {
     const position = surfacePoint(state.lat, state.lon, 1.01);
@@ -171,6 +257,7 @@ export class GlobeScene {
     this.ship.matrix.lookAt(new THREE.Vector3(), forward.clone().negate(), up);
     this.ship.quaternion.setFromRotationMatrix(this.ship.matrix);
     if (this.arrows && this.field) this.updateArrows(this.field, time);
+    if (this.gridLayer) this.showOptions(this.gridLayer, surfacePoint(state.lat, state.lon, 1.003));
   }
 
   private updateArrows(field: WindField, time: number) {

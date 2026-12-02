@@ -2,25 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useRef, useState } from "react";
-import { bestDesigns, bestRig, deckGroups, driveLabels, evaluated, outcomes, pricedDrives, shownRigs, type ExplorerData, type Outcome } from "../explorer";
+import { bestDesigns, bestRig, deckGroups, driveLabels, evaluated, outcomes, shownRigs, type ExplorerData, type Outcome } from "../explorer";
 import { formatted } from "../format";
 import { paperText } from "../paper";
 import { RIG_LABELS, rigColour, type PassageDesign } from "../passages/passages";
-import { FuelSwitch, Missing, Section, useInView } from "./Section";
+import { FuelSwitch, Missing, Section, useDrive, useInView } from "./Section";
 
 /** The paper's one-line advice for each fuel, by drive. */
 const advice: Record<string, string> = { vlsfo: "HighlightAdviceOil", ammonia: "HighlightAdviceAmmonia" };
 
 /** The answer: the paper's advice, over a map of the cheapest rig per ship and route that fills in as it comes into view. */
 export function Answer({ data }: { data?: ExplorerData }) {
-  const [drive, setDrive] = useState("ammonia");
+  const [drive, setDrive, offered] = useDrive(data);
   return (
     <Section id="answer" step="The answer" title="The deck decides"
       caption={<>{paperText(advice[drive])} <span className="text-ink-light">If each rig reaches its development goals.</span></>}>
-      <FuelSwitch drive={drive} onChange={setDrive} />
-      {!data ? <Missing>The map comes with the explorer's data, which this site was built without.</Missing>
-        : pricedDrives(data).includes(drive as never) ? <WinnerMap data={data} drive={drive} />
-        : <Missing>The run this site is built from priced no ship on {driveLabels[drive]}; it predates the paper's fuels.</Missing>}
+      <FuelSwitch drive={drive} onChange={setDrive} offered={offered} />
+      {data ? <WinnerMap data={data} drive={drive} /> : <Missing>The map comes with the explorer's data, which this site was built without.</Missing>}
     </Section>
   );
 }

@@ -10,10 +10,10 @@ import { evaluate, type RecordedNode } from "./recording";
  */
 export type Input = { value: number; low: number; high: number; unit: string; today: number; source?: string; estimate?: boolean };
 
-/** What `input` is, for a reader: its source without the citation key, or that it is an estimate. */
+/** What `input` is, for a reader: its source without its citation keys, or that it is an estimate. */
 export function inputOrigin(input: Input): string | undefined {
   if (input.estimate) return "estimate";
-  return input.source?.replace(/^@[\w-]+(?: \[[^\]]*\])?:\s*/, "") || undefined;
+  return input.source?.replace(/@[\w-]+(?: \[[^\]]*\])?:?\s*/g, "").trim() || undefined;
 }
 
 export type Design = {
@@ -67,6 +67,7 @@ export const rigs = ["wings", "rotors", "suction", "kite", "lei", "vtol"] as con
 export const shownRigs = (data: ExplorerData) =>
   rigs.filter((rig) => data.designs.some((design) => design.rig === rig));
 export const drives = ["vlsfo", "ammonia"] as const;
+export type Drive = (typeof drives)[number];
 
 /** The drives of `drives` that `data` prices a design on; a run older than the paper's fuels lacks some. */
 export const pricedDrives = (data: ExplorerData) =>

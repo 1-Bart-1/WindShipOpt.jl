@@ -13,6 +13,7 @@ import {
   gridCounts,
   gridEdges,
   horizon,
+  optionsFrom,
   routesThrough,
   screenPoints,
   unitVectors,
@@ -36,6 +37,13 @@ const grid: Grid = {
 };
 
 describe("the grid page", () => {
+  it("opens the edges forward on the way out, and the edges into a node reversed on the way back", () => {
+    expect(optionsFrom(grid, 1, "out").map((edge) => edge.to)).toEqual([3, 4, 5]);
+    expect(optionsFrom(grid, 4, "back").map((edge) => [edge.from, edge.to])).toEqual([[4, 1]]);
+    expect(optionsFrom(grid, 7, "back").map((edge) => edge.to)).toEqual([3, 4, 5]);
+    expect(optionsFrom(grid, 1, "back")).toEqual([]);
+  });
+
   it("reads each edge bit as a step of rows to the next stage", () => {
     expect(edgesFrom(grid, 1).map((edge) => edge.to)).toEqual([3, 4, 5]);
     expect(edgesFrom(grid, 3)).toEqual([{ from: 3, to: 7, backward: false }]);

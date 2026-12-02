@@ -119,6 +119,17 @@ export function edgesFrom(grid: Grid, node: number): Edge[] {
   return result;
 }
 
+/** The steps open from `node` to the next stage the ship reaches: forward on the way out, and on the way back, where the router sails the same grid from the port, the edges into `node` reversed. */
+export function optionsFrom(grid: Grid, node: number, direction: "out" | "back"): Edge[] {
+  if (direction === "out") return edgesFrom(grid, node);
+  const options: Edge[] = [];
+  const first = node - grid.laterals - grid.reach;
+  for (let from = Math.max(first, 0); from <= first + 2 * grid.reach && from < node; from++)
+    for (const edge of edgesFrom(grid, from))
+      if (edge.to === node) options.push({ from: node, to: from, backward: edge.backward });
+  return options;
+}
+
 /** Every edge of `grid`. */
 export const gridEdges = (grid: Grid): Edge[] => grid.edges.flatMap((_, node) => edgesFrom(grid, node));
 

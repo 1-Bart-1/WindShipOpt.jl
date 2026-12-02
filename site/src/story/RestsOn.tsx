@@ -8,7 +8,7 @@ import { differs, inputGroups, inputRange, paperCargoFactor, todayInputs, type I
 import { paperText } from "../paper";
 import { RIG_LABELS, rigColour, type PassageDesign } from "../passages/passages";
 import { Slider } from "./Explorer";
-import { FuelSwitch, Missing, Section } from "./Section";
+import { FuelSwitch, Missing, Section, useDrive } from "./Section";
 
 /** The inputs the kite's place on container ships rests on most, as the paper names them, and each fuel's price. */
 const keyInputs = ["canopy_life", "kite_launch_loss_probability", "kite_out_of_service"];
@@ -20,7 +20,7 @@ const controlOf = (name: string): InputControl | undefined =>
 /** What the answer rests on: the goals beside what is known today, and the few inputs that move it most. */
 export function RestsOn({ data }: { data?: ExplorerData }) {
   return (
-    <Section id="rests-on" step="How sure" title="Goals development can still reach"
+    <Section id="rests-on" scrolls step="How sure" title="Goals development can still reach"
       caption={<>Every saving is what a rig saves if it reaches its goals, not a forecast. On fuel oil the kite falls behind the rotors on container ships if its canopy lasts less than {paperText("KiteLifeLimitOilContainer")} flight hours.</>}>
       {data ? <Goals data={data} /> : <Missing>The goals come with the explorer's data, which this site was built without.</Missing>}
     </Section>
@@ -28,7 +28,7 @@ export function RestsOn({ data }: { data?: ExplorerData }) {
 }
 
 function Goals({ data }: { data: ExplorerData }) {
-  const [drive, setDrive] = useState("ammonia");
+  const [drive, setDrive, offered] = useDrive(data);
   const [changes, setChanges] = useState<Record<string, number>>({});
   const goals = Object.keys(todayInputs(data)).filter((name) => controlOf(name));
   const sliders = [...keyInputs, fuelPrice[drive]].filter((name) => data.inputs[name] && controlOf(name));
@@ -44,7 +44,7 @@ function Goals({ data }: { data: ExplorerData }) {
       </figure>
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <FuelSwitch drive={drive} onChange={setDrive} />
+          <FuelSwitch drive={drive} onChange={setDrive} offered={offered} />
           <button className="button-outline" onClick={() => setChanges(todayInputs(data))}>Goals at what is known today</button>
           <button className="button-outline" disabled={!Object.keys(changes).length} onClick={() => setChanges({})}>Back to the goals</button>
         </div>

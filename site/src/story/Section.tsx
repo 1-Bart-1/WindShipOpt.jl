@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { drives, pricedDrives, type Drive, type ExplorerData } from "../explorer";
 
 /** One screen of the story: a step label, a headline, a line or two of caption, what carries it, and a cue to the next. */
 export function Section({ id, step, title, caption, scrolls, children }: {
@@ -76,13 +77,21 @@ export const useReducedMotion = () => useMedia("(prefers-reduced-motion: reduce)
 /** Whether the screen is phone-sized, where the heavy 3D views give way to simpler ones. */
 export const usePhone = () => useMedia("(max-width: 767px)");
 
-/** A two-way switch between fuel oil and e-ammonia. */
-export function FuelSwitch({ drive, onChange }: { drive: string; onChange: (drive: string) => void }) {
+/** The fuel a page shows, e-ammonia to begin with, held to the fuels `data` priced where it is given. */
+export function useDrive(data?: ExplorerData): [Drive, (drive: Drive) => void, readonly Drive[]] {
+  const [drive, setDrive] = useState<Drive>("ammonia");
+  const offered = data ? pricedDrives(data) : drives;
+  return [offered.includes(drive) ? drive : (offered[0] ?? drive), setDrive, offered];
+}
+
+/** A two-way switch between fuel oil and e-ammonia; a fuel left out of `offered` cannot be picked. */
+export function FuelSwitch({ drive, onChange, offered = drives }: { drive: Drive; onChange: (drive: Drive) => void; offered?: readonly Drive[] }) {
   return (
     <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label="Fuel">
       {([["vlsfo", "Fuel oil"], ["ammonia", "e-ammonia"]] as const).map(([name, text]) => (
-        <button key={name} role="radio" aria-checked={drive === name}
-          className={`rounded-full px-4 py-1 font-mono text-sm ${drive === name ? "bg-ink text-paper" : ""}`}
+        <button key={name} role="radio" aria-checked={drive === name} disabled={!offered.includes(name)}
+          title={offered.includes(name) ? undefined : "The run this site is built from priced no ship on this fuel."}
+          className={`rounded-full px-4 py-1 font-mono text-sm disabled:opacity-40 ${drive === name ? "bg-ink text-paper" : ""}`}
           onClick={() => onChange(name)}>{text}</button>
       ))}
     </div>

@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useState } from "react";
 import { paperRange, paperText, paperValue } from "../paper";
 import { RIG_LABELS, rigColour } from "../passages/passages";
-import { FuelSwitch, Section } from "./Section";
+import { FuelSwitch, Section, useDrive } from "./Section";
 
 /** The part of the paper's macro names that names each drive's fuel. */
 const fuelName: Record<string, string> = { vlsfo: "Oil", ammonia: "Ammonia" };
@@ -14,10 +13,10 @@ const fleetRigs = [["rotors", "Rotors"], ["kite", "Kite"]] as const;
 
 /** What the rigs are worth to shipping, as the paper's fleet totals state it, on either fuel. */
 export function Worth() {
-  const [drive, setDrive] = useState("ammonia");
+  const [drive, setDrive] = useDrive();
   const fuel = fuelName[drive];
   return (
-    <Section id="worth" step="What it is worth" title="Billions a year off the cost of carrying cargo"
+    <Section id="worth" scrolls step="What it is worth" title="Billions a year off the cost of carrying cargo"
       caption="Fitted wherever it clearly saves, on the ships of the thirteen classes, weighted by the transport work they stand for.">
       <FuelSwitch drive={drive} onChange={setDrive} />
       <div className="mt-4 grid flex-1 gap-8 md:grid-cols-2">
@@ -39,12 +38,12 @@ function Totals({ fuel }: { fuel: string }) {
   return (
     <div className="flex flex-col justify-center gap-6">
       <p>
-        <span className="block font-display text-6xl leading-none md:text-8xl">USD {paperText(`FleetSaved${fuel}`)} bn</span>
+        <span className="block font-display text-5xl leading-none md:text-8xl">USD {paperText(`FleetSaved${fuel}`)} bn</span>
         <span className="text-lg">a year, {paperText(`FleetSavedShare${fuel}`)} % of the USD {paperText(`FleetBill${fuel}`)} bn these ships' cargo costs to carry</span>
       </p>
       {fuel === "Oil" ? (
         <p>
-          <span className="block font-display text-5xl leading-none md:text-6xl">{paperText("FleetCarbonOil")} Mt CO₂</span>
+          <span className="block font-display text-4xl leading-none md:text-6xl">{paperText("FleetCarbonOil")} Mt CO₂</span>
           <span className="text-lg">a year, of the {paperText("FleetEmittedOil")} Mt they emit on fuel oil</span>
         </p>
       ) : (

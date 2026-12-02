@@ -77,7 +77,7 @@ function Explorer({ data }: { data: ExplorerData }) {
           <Choice label="Fuel" value={drive} onChange={setDrive}
             options={offered.map((name) => [name, driveLabels[name]])} />
         </div>
-        <Guarded what="The results"><Results best={best} drive={drive} rigs={shownRigs(data)} /></Guarded>
+        <Guarded what="The results"><Results best={best} rigs={shownRigs(data)} /></Guarded>
         <div className="flex flex-wrap items-center gap-2">
           <button className="button" onClick={() => { setChanges(todayInputs(data)); setCargoFactor(paperCargoFactor); }}>
             Goals at what is known today
@@ -184,10 +184,13 @@ export function Slider(props: {
   );
 }
 
-function Results({ best, drive, rigs }: { best: Map<string, Outcome>; drive: string; rigs: readonly string[] }) {
+/** The savings the results table shows, against the same ship on each fuel, by outcome field. */
+const savingColumns = [["ammoniaSaving", "e-ammonia"], ["vlsfoSaving", "fuel oil"]] as const;
+
+function Results({ best, rigs }: { best: Map<string, Outcome>; rigs: readonly string[] }) {
   const winner = bestRig(best);
   const bare = best.get("none");
-  const ownFuel = drive !== "ammonia" && drive !== "vlsfo";
+  const columns = savingColumns.filter(([field]) => [...best.values()].some((outcome) => Number.isFinite(outcome[field])));
   return (
     <section className="overflow-x-auto rounded-[14px] border-2 border-ink bg-paper p-5">
       <table className="w-full text-sm [&_td+td]:pl-2 [&_th+th]:pl-2">
@@ -196,9 +199,7 @@ function Results({ best, drive, rigs }: { best: Map<string, Outcome>; drive: str
             <th className="py-1">Rig</th>
             <th>Best size</th>
             <th className="text-right">Cost [USD per 1000 t·km]</th>
-            {ownFuel && <th className="text-right">Saves against the same ship on {driveLabels[drive]}</th>}
-            <th className="text-right">{ownFuel ? "on" : "Saves against the same ship on"} e-ammonia</th>
-            <th className="text-right">on fuel oil</th>
+            {columns.map(([field, fuel], k) => <th key={field} className="text-right">{k ? "on" : "Saves against the same ship on"} {fuel}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -207,9 +208,7 @@ function Results({ best, drive, rigs }: { best: Map<string, Outcome>; drive: str
               <td className="py-1">No rig</td>
               <td />
               <td className="text-right">{formatted(1000 * bare.cost, 3)}</td>
-              {ownFuel && <td className="text-right">–</td>}
-              <td className="text-right">{formatted(bare.ammoniaSaving)}&nbsp;%</td>
-              <td className="text-right">{formatted(bare.vlsfoSaving)}&nbsp;%</td>
+              {columns.map(([field]) => <td key={field} className="text-right">{formatted(bare[field])}&nbsp;%</td>)}
             </tr>
           )}
           {rigs.map((rig) => {
@@ -225,12 +224,10 @@ function Results({ best, drive, rigs }: { best: Map<string, Outcome>; drive: str
                   <>
                     <td>{formatted(outcome.design.area, 0)} m² in {outcome.design.units} unit{outcome.design.units === 1 ? "" : "s"}</td>
                     <td className="text-right">{formatted(1000 * outcome.cost, 3)}</td>
-                    {ownFuel && <td className="text-right">{formatted(outcome.saving)}&nbsp;%</td>}
-                    <td className="text-right">{formatted(outcome.ammoniaSaving)}&nbsp;%</td>
-                    <td className="text-right">{formatted(outcome.vlsfoSaving)}&nbsp;%</td>
+                    {columns.map(([field]) => <td key={field} className="text-right">{formatted(outcome[field])}&nbsp;%</td>)}
                   </>
                 ) : (
-                  <td colSpan={ownFuel ? 5 : 4} className="text-ink-light">no feasible design</td>
+                  <td colSpan={2 + columns.length} className="text-ink-light">no feasible design</td>
                 )}
               </tr>
             );
