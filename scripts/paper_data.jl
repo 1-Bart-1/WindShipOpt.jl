@@ -131,7 +131,7 @@ function round_trips(cases, departures)
     foreach(tally_case!, cases, directories, entries)
     trips = [entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
-    println("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
+    progress("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
         length(cases) - length(computed), " stored",
         older > 0 ? ", $older by older code" : "")
     return trips
@@ -1077,7 +1077,7 @@ over `rotor_area` [m^2] of rotors for the [`pair_rig`](@ref), on `route`, tagged
 """
 function class_case(class::ShipClass, drive, rig, area, route; rotor_area=0.0, labels...)
     design = ShipDesign(drive, class; rig_size(rig, area, rotor_area)...)
-    built = Ship(design, assumptions; route).rig
+    built = Ship(design, assumptions; route, courses=Float64[]).rig
     return trip_case(design; class=class.name, route, drive, rig, area, rotor_area,
         units=WindShipOpt.deck_units(built), labels...)
 end
@@ -1089,15 +1089,16 @@ deck_rig_name(::WindShipOpt.RotorRig) = "rotors"
 """
     classes_data()
 
-The standard ship classes on every route with the [`study_drives`](@ref) without a rig,
-and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
+The standard ship classes on every route with the [`study_drives`](@ref), those the
+`ships` of the run's [`fidelities`](@ref) names, without a rig, and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
 rotors on the [`pair_cases`](@ref): classes.csv, and each departure of them:
 class_departures.csv.
 """
 function classes_data()
     ships = [(class, drive, route)
              for class in values(ship_classes()), drive in study_drives,
-                 route in route_names]
+                 route in route_names
+             if in_slice((class=class.name, drive, route), run_settings().ships)]
     cases, trips = searched_sizes(vec(ships); paired=pair_cases())
     labels = (:class, :route, :drive, :rig, :area, :rotor_area, :units)
     write_trips("classes.csv", cases, trips, labels...)
