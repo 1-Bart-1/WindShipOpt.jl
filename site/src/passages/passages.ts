@@ -174,14 +174,62 @@ export function readPattern(row: number[], samples: number): KitePattern {
   };
 }
 
-/** `passages` as loaded from its file, each recorded row of `samples` points read by `readPattern`. */
+/**
+ * `pattern` started at the sample, and run in the sense, that lines its samples up closest with
+ * those of `previous`, its noses turned round where it runs backwards; the same closed path.
+ */
+export function alignCycle(pattern: KitePattern, previous: KitePattern): KitePattern {
+  const count = pattern.azimuth.length;
+  const order = (shift: number, backwards: boolean) =>
+    Array.from({ length: count }, (_, i) => (backwards ? shift - i + count : shift + i) % count);
+  const gap = (sample: number[]) => sample.reduce((sum, j, i) =>
+    sum + (interpolateAngle(previous.azimuth[i], pattern.azimuth[j], 1) - previous.azimuth[i]) ** 2
+    + (pattern.elevation[j] - previous.elevation[i]) ** 2, 0);
+  let best = order(0, false);
+  let backwards = false;
+  for (const reversed of [false, true]) {
+    for (let shift = 0; shift < count; shift++) {
+      const candidate = order(shift, reversed);
+      if (gap(candidate) < gap(best)) [best, backwards] = [candidate, reversed];
+    }
+  }
+  const pick = (values: number[] | undefined, turn = 0) => values && best.map((j) => values[j] + turn);
+  return {
+    azimuth: pick(pattern.azimuth)!,
+    elevation: pick(pattern.elevation)!,
+    nose: pick(pattern.nose, backwards ? 180 : 0),
+    pitch: pick(pattern.pitch),
+    period: pattern.period,
+  };
+}
+
+/**
+ * `passages` as loaded from its file: each recorded row of `samples` points read by
+ * `readPattern`, and each flown cycle of a leg aligned with the one before by `alignCycle`, so
+ * blending two in time keeps a figure eight and the kite's place on it.
+ */
 export function readPassages(passages: RoutePassages, samples: number): RoutePassages {
   for (const leg of passages.legs) {
     const rows = leg.columns.trim.pattern as unknown as (number[] | null)[] | undefined;
-    if (rows) leg.columns.trim.pattern = rows.map((row) => row && readPattern(row, samples));
+    if (!rows) continue;
+    let previous: KitePattern | undefined;
+    leg.columns.trim.pattern = rows.map((row) => {
+      if (!row) return null;
+      const pattern = readPattern(row, samples);
+      if (pattern.period === 0) return pattern;
+      previous = previous ? alignCycle(pattern, previous) : pattern;
+      return previous;
+    });
   }
   return passages;
 }
+
+/** The first cycle the kite flies on `leg`, or undefined where it flies none. */
+export const firstPattern = (leg: Leg) =>
+  leg.columns.trim.pattern?.find((pattern, i) => pattern && pattern.period > 0 && leg.columns.flying[i] > 0) ?? undefined;
+
+/** Hours [h] after leaving at which the kite is first launched on `leg`, or undefined where it never is. */
+export const firstLaunch = (leg: Leg) => legEvents(leg).find((event) => event.kind === 1)?.hours;
 
 function blendAngles(from: number[] | undefined, to: number[] | undefined, share: number) {
   return from && to && from.map((angle, i) => interpolateAngle(angle, to[i], share));

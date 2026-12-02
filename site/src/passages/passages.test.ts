@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { passagesDirectory } from "../../data";
 import * as THREE from "three";
-import { cyclePose, findLeg, fuelSaving, interpolateAngle, legEvents, passageDays, readPassages, readPattern, sampleAt, stateAt, Timeline, windAt, type KitePattern, type Leg, type WindField } from "./passages";
+import { alignCycle, cyclePose, findLeg, fuelSaving, interpolateAngle, legEvents, passageDays, readPassages, readPattern, sampleAt, stateAt, Timeline, windAt, type KitePattern, type Leg, type WindField } from "./passages";
 import { disposeTree } from "./scene";
 
 /** A recorded cycle of two samples, its angles and period [deg, s] from `first` up in steps of 2. */
@@ -135,6 +135,19 @@ describe("a recorded kite cycle", () => {
     const along = (Math.atan2(50 * Math.PI * Math.cos((22 * Math.PI) / 180), 40 * Math.PI) * 180) / Math.PI;
     expect(Math.abs(cyclePose(pattern, 0).nose - along)).toBeLessThan(3);
     expect(Math.abs(cyclePose(pattern, 0.25).nose)).toBeGreaterThan(90);
+  });
+
+  it("starts a cycle where it lines up with the one before and runs it the same way round, so blending the two keeps a figure eight", () => {
+    const shifted = (k: number) => (values: number[]) => values.map((_, i) => values[(i + k) % 16]);
+    const backwards = (values: number[]) => values.map((_, i) => values[(16 - i) % 16]);
+    const nose = samples.map((_, k) => 10 * k);
+    const recorded = { ...pattern, nose, pitch: nose };
+    const later = { azimuth: backwards(shifted(5)(pattern.azimuth)), elevation: backwards(shifted(5)(pattern.elevation)), nose: backwards(shifted(5)(nose)), pitch: backwards(shifted(5)(nose)), period: 60 };
+    const aligned = alignCycle(later, recorded);
+    expect(aligned.azimuth).toEqual(pattern.azimuth);
+    expect(aligned.elevation).toEqual(pattern.elevation);
+    expect(aligned.pitch).toEqual(nose);
+    expect(aligned.nose).toEqual(nose.map((angle) => angle + 180));
   });
 
   it("keeps the recorded nose and pitch where the run recorded them, across the turn at ±180°", () => {
