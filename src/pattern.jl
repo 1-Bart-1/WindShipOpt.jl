@@ -863,17 +863,21 @@ end
                        path)
 
 The [`pattern_table`](@ref) read from the disk cache file `path`, or computed and stored
-there by the one process holding the lock file beside it while the others wait for it. A
-lock not refreshed for [`PATTERN_LOCK_AGE`](@ref), as one its process left on dying, is
-taken over.
+there by the one process holding the lock file beside it while the others wait for it,
+from columns kept in a directory beside it until the table is whole. A lock not refreshed
+for [`PATTERN_LOCK_AGE`](@ref), as one its process left on dying, is taken over, with the
+columns that process kept.
 """
 function load_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights, path)
     mkpath(dirname(path))
     while !isfile(path)
         locked = trymkpidlock("$path.pid"; stale_age=PATTERN_LOCK_AGE) do
-            isfile(path) || write_pattern_table(path, compute_pattern_table(model,
-                max_force, assumptions, wind_speeds, courses, side_weights))
+            isfile(path) && return
+            columns = "$path.columns"
+            write_pattern_table(path, compute_pattern_table(model, max_force, assumptions,
+                wind_speeds, courses, side_weights, columns))
+            rm(columns; recursive=true)
         end
         locked === false && sleep(2.0)
     end
@@ -888,42 +892,81 @@ const PATTERN_LOCK_AGE = 60.0
     solved_patterns(model, max_force, assumptions, wind_speeds, courses, side_weights)
 
 The [`PatternForce`](@ref) and the pattern or still kite of the [`kite_state`](@ref) at
-each wind speed, course and side weight, threaded over the courses and side weights and
-warm-starting each speed's pattern search from the next stronger one.
+each wind speed, course and side weight, threaded over the courses and side weights
+([`solved_column`](@ref)).
 """
 function solved_patterns(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
     shape = (length(wind_speeds), length(courses), length(side_weights))
     forces = fill(NO_PATTERN, shape)
     states = Array{Union{SteeringPattern, LoopPattern, StillKite}}(undef, shape)
-    min_elevation = deg2rad(assumptions[:kite_min_elevation])
-    cases = vec(collect(Iterators.product(eachindex(courses), eachindex(side_weights))))
-    flyable = [OncePerProcess(() -> flyable_patterns(PatternProblem(model, max_force,
-                   min_elevation, wind, 0.0, 0.0))) for wind in wind_speeds]
-    Threads.@threads :greedy for (j, k) in cases
-        starts = pattern_starts(model, courses[j])
-        for i in reverse(eachindex(wind_speeds))
-            problem = PatternProblem(model, max_force, min_elevation, wind_speeds[i],
-                courses[j], side_weights[k])
-            force, parameters = optimal_pattern(problem, starts, flyable[i])
-            forces[i, j, k], states[i, j, k] = kite_state(problem, force, parameters)
-            starts = vcat([parameters], pattern_starts(model, courses[j]))
-        end
+    flyable = flyable_by_wind(model, max_force, assumptions, wind_speeds)
+    Threads.@threads :greedy for (j, k) in table_columns(courses, side_weights)
+        forces[:, j, k], states[:, j, k] = solved_column(model, max_force, assumptions,
+            wind_speeds, courses[j], side_weights[k], flyable)
     end
     return forces, states
 end
 
 """
     compute_pattern_table(model, max_force, assumptions, wind_speeds, courses,
-                          side_weights)
+                          side_weights, columns)
 
-The [`PatternForce`](@ref) table of [`pattern_table`](@ref): the forces of
-[`solved_patterns`](@ref).
+The [`PatternForce`](@ref) table of [`pattern_table`](@ref), threaded over its courses and
+side weights: each column of wind speeds read from the directory `columns` where it is
+stored, else solved ([`solved_column`](@ref)) and stored there.
 """
 function compute_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
-        wind_speeds, courses, side_weights)
-    return first(solved_patterns(model, max_force, assumptions, wind_speeds, courses,
-        side_weights))
+        wind_speeds, courses, side_weights, columns)
+    mkpath(columns)
+    forces = fill(NO_PATTERN, length(wind_speeds), length(courses), length(side_weights))
+    flyable = flyable_by_wind(model, max_force, assumptions, wind_speeds)
+    Threads.@threads :greedy for (j, k) in table_columns(courses, side_weights)
+        path = joinpath(columns, "$j-$k.bin")
+        isfile(path) || write_pattern_table(path, first(solved_column(model, max_force,
+            assumptions, wind_speeds, courses[j], side_weights[k], flyable)))
+        forces[:, j, k] = read_pattern_table(path, (length(wind_speeds),))
+    end
+    return forces
+end
+
+"each pair of a course index and a side-weight index of a pattern table"
+table_columns(courses, side_weights) =
+    vec(collect(Iterators.product(eachindex(courses), eachindex(side_weights))))
+
+"""
+    flyable_by_wind(model, max_force, assumptions, wind_speeds)
+
+The [`flyable_patterns`](@ref) of the kite at each wind speed, each found once per process
+on first use.
+"""
+flyable_by_wind(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds) =
+    [OncePerProcess(() -> flyable_patterns(PatternProblem(model, max_force,
+         deg2rad(assumptions[:kite_min_elevation]), wind, 0.0, 0.0)))
+     for wind in wind_speeds]
+
+"""
+    solved_column(model, max_force, assumptions, wind_speeds, course, side_weight, flyable)
+
+The [`PatternForce`](@ref) and the [`kite_state`](@ref) at each wind speed on `course` with
+`side_weight`, warm-starting each speed's pattern search from the next stronger one;
+`flyable` is the [`flyable_by_wind`](@ref) of the wind speeds.
+"""
+function solved_column(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
+        course, side_weight, flyable)
+    min_elevation = deg2rad(assumptions[:kite_min_elevation])
+    forces = fill(NO_PATTERN, length(wind_speeds))
+    states = Vector{Union{SteeringPattern, LoopPattern, StillKite}}(undef,
+        length(wind_speeds))
+    starts = pattern_starts(model, course)
+    for i in reverse(eachindex(wind_speeds))
+        problem = PatternProblem(model, max_force, min_elevation, wind_speeds[i], course,
+            side_weight)
+        force, parameters = optimal_pattern(problem, starts, flyable[i])
+        forces[i], states[i] = kite_state(problem, force, parameters)
+        starts = vcat([parameters], pattern_starts(model, course))
+    end
+    return forces, states
 end
 
 """

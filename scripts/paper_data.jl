@@ -131,7 +131,7 @@ function round_trips(cases, departures)
     foreach(tally_case!, cases, directories, entries)
     trips = [entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
-    println("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
+    progress("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
         length(cases) - length(computed), " stored",
         older > 0 ? ", $older by older code" : "")
     return trips

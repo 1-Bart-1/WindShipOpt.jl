@@ -155,7 +155,7 @@ store the round trip of each case of the shard whose departures are all stored.
 function shard_trips(path, shard, shards)
     batch = deserialize(path)
     todo = shard_missing(batch, shard, shards)
-    println(length(todo), " departures to route")
+    progress(length(todo), " departures to route")
     by_case = Dict{Int, Vector{Float64}}()
     for k in todo
         case, departure = departure_case(batch, k)
@@ -190,9 +190,9 @@ end
 Store the round trips of `cases` in `directories` over `departures` that the case store
 lacks, routed and combined by `jobs` ([`shard_trips`](@ref)): one shard of the departures
 per job, a run of them in turn each, a job that a stopped run left on a shard waited for
-rather than launched again. A job that ends with departures of its shard missing is launched again until
-`retries(jobs)` launches in a row stored none; then this throws an error naming the
-departures still missing.
+rather than launched again. A job that ends with departures of its shard missing is
+launched again until `retries(jobs)` launches in a row stored none; then this throws an
+error naming the departures still missing.
 """
 function job_trips(jobs, cases, directories, departures)
     batch = write_batch(cases, directories, departures)
@@ -202,7 +202,7 @@ function job_trips(jobs, cases, directories, departures)
     handles = Any[isempty(todo[shard]) ? nothing : take_over(jobs, batch, shard, shards)
                   for shard in 1:shards]
     fruitless = zeros(Int, shards)
-    println("  ", sum(length, todo), " of ", departure_count(handed),
+    progress("  ", sum(length, todo), " of ", departure_count(handed),
         " departures handed to ", count(!isnothing, handles), " jobs")
     lacking = Int[]
     while any(!isnothing, handles)
@@ -215,6 +215,8 @@ function job_trips(jobs, cases, directories, departures)
             fruitless[shard] =
                 length(missed) < length(todo[shard]) ? 0 : fruitless[shard] + 1
             todo[shard] = missed
+            progress("  job of shard ", shard, " ended, ", length(missed), " of its ",
+                "departures missing")
             handles[shard] = isempty(missed) || fruitless[shard] > retries(jobs) ? nothing :
                              launch(jobs, batch, shard, shards)
             isnothing(handles[shard]) && append!(lacking, missed)
@@ -313,14 +315,29 @@ end
 
 Number of results the run in `directory` with record `record` keeps: its steps done, the
 entries of this checkout's round-trip code in the case stores it lists ([`run_entries`]
-(@ref)), departures and combined round trips alike, and the kite flight-pattern tables.
+(@ref)), departures and combined round trips alike, and the bytes of the kite flight
+patterns stored ([`pattern_bytes`](@ref)).
 """
 function kept_results(directory, record)
     model = checkout_trip_model()
     entries = sum(store_entries(joinpath(cases_directory, store), model)
                   for (store, _) in run_entries(directory); init=0)
-    tables = joinpath(root, "output", "pattern_tables")
-    return length(record["steps"]) + entries + (isdir(tables) ? length(readdir(tables)) : 0)
+    return length(record["steps"]) + entries +
+           pattern_bytes(joinpath(root, "output", "pattern_tables"))
+end
+
+"""
+    pattern_bytes(directory)
+
+Bytes of the kite flight-pattern tables in `directory` and of the columns kept of those
+being computed, which a table holds once whole.
+"""
+function pattern_bytes(directory)
+    isdir(directory) || return 0
+    return sum(walkdir(directory); init=0) do (folder, _, files)
+        sum(file -> filesize(joinpath(folder, file)), filter(endswith(".bin"), files);
+            init=0)
+    end
 end
 
 """

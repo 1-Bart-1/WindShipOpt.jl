@@ -7,16 +7,16 @@
 # call this script as `run` and `shard`.
 using Printf
 
+println("Julia started at ", Libc.strftime("%FT%T", time()))
 command = isempty(ARGS) ? "help" : popfirst!(ARGS)
 if command in ("shard", "estimate")
     include(joinpath(@__DIR__, "trips.jl"))
     include(joinpath(@__DIR__, "run_estimate.jl"))
-elseif command == "run"
-    include(joinpath(@__DIR__, "paper.jl"))
 else
     root = joinpath(@__DIR__, "..")
     include(joinpath(@__DIR__, "paper_runs.jl"))
 end
+progress("scripts of the ", command, " command loaded")
 
 """
     submit_run(fidelity, steps)
@@ -72,22 +72,39 @@ run_log(id) = joinpath(mkpath(joinpath(root, "output", "slurm")), "run-$id.log")
 Run `paper(steps...; fidelity, resume=true)` in this Slurm job, handing round trips to jobs
 of its own where the `jobs` of cluster.toml are more than one, with a successor job queued
 that resumes the run should this job be ended at its wall time, and cancelled once the run
-finishes or fails. Stops before that once more run jobs in a row than the `retries` of
-cluster.toml found the run with nothing new done.
+finishes or fails. Stops before loading the paper's scripts once more run jobs in a row
+than the `retries` of cluster.toml found the run with nothing new kept by the job before.
 """
 function run_job(fidelity, steps)
     settings = cluster_settings(Symbol(fidelity))
     stalled = stalled_run_jobs(Symbol(fidelity))
     stalled > settings["retries"] && error(stalled, " run jobs in a row found the ",
-        fidelity, " run with nothing new kept since the one before: no step done, no ",
-        "departure, round trip or flight-pattern table stored")
+        fidelity, " run with nothing new kept by the job before: no step done, no ",
+        "departure, round trip or flight-pattern column stored; their logs say how far ",
+        "each got")
+    progress("the job before kept ", stalled == 0 ? "new results" : "nothing new",
+        "; loading the paper's scripts")
     successor = submit_run_job(fidelity, steps; after=ENV["SLURM_JOB_ID"])
+    heartbeat(5)
+    include(joinpath(@__DIR__, "paper.jl"))
     global case_jobs = settings["jobs"] > 1 ? SlurmJobs(settings) : nothing
     try
-        paper(Symbol.(steps)...; fidelity=Symbol(fidelity), resume=true)
+        Base.invokelatest(paper, Symbol.(steps)...; fidelity=Symbol(fidelity),
+            resume=true)
     finally
         success(`scancel $successor`) || println("could not cancel job ", successor)
     end
+end
+
+"""
+    heartbeat(minutes)
+
+Print the time every `minutes` [min] on an interactive thread, with whatever this job
+printed since.
+"""
+heartbeat(minutes) = Threads.@spawn :interactive while true
+    sleep(60minutes)
+    progress("running")
 end
 
 """
@@ -143,6 +160,7 @@ function compute_shard(path, shard, shards)
     model = checkout_trip_model()
     path in written_by(dirname(path), model) || error("batch ", path,
         " was written by other round-trip code than this checkout's ", model)
+    heartbeat(5)
     global paper_run = batch_run(deserialize(path))
     shard_trips(path, shard, shards)
 end
@@ -158,6 +176,6 @@ elseif command == "shard"
 elseif command == "estimate"
     print_estimate(; box_cores=isempty(ARGS) ? 20 : parse(Int, only(ARGS)))
 else
-    println("usage: bin/cluster submit draft|final|smoke [step ...] | bin/cluster status | ",
-        "bin/cluster estimate [box cores]")
+    println("usage: bin/cluster submit draft|final|smoke [step ...] | bin/cluster status",
+        " | bin/cluster estimate [box cores]")
 end

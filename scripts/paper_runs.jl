@@ -551,7 +551,7 @@ function open_run(fidelity, names, resume; only=nothing)
     run = PaperRun(directory, fidelity, record, only, definitions,
         trip_model(definitions), StepTally())
     write_record(run)
-    println(resumed ? "resuming" : "new", " run ", directory)
+    progress(resumed ? "resuming" : "new", " run ", directory)
     return run
 end
 
@@ -644,7 +644,7 @@ computed them, how many are kept from older code and the list of them
 round trips carries.
 """
 function run_step!(run, name, step)
-    println("step ", name)
+    progress("step ", name)
     run.tally = StepTally()
     started, before = floor(now(), Second), file_times(run)
     seconds = round(@elapsed((_, names) = inputs_read(step)); digits=1)
@@ -672,6 +672,17 @@ function run_step!(run, name, step)
     filter!(earlier -> earlier["name"] != string(name), run.record["steps"])
     push!(run.record["steps"], entry)
     write_record(run)
+end
+
+"""
+    progress(parts...)
+
+Print `parts` after the time and flush the output, so that a job's log holds every line
+printed so far should the job be killed.
+"""
+function progress(parts...)
+    println(floor(now(), Second), " ", parts...)
+    flush(stdout)
 end
 
 """

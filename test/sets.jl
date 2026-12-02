@@ -661,8 +661,8 @@ end
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     course = deg2rad(60.0)
     winds = [6.0, 9.0]
-    flown = WindShipOpt.compute_pattern_table(model, max_force, assumptions, winds,
-        [course], [0.0])
+    flown, _ = WindShipOpt.solved_patterns(model, max_force, assumptions, winds, [course],
+        [0.0])
     thrust(force) = force.force[1] * cos(course) + force.force[2] * sin(course)
     @test isfinite(flown[1].peak_tension)
     @test thrust(flown[1]) > 0
@@ -711,14 +711,26 @@ end
     @test readdir(dirname(path)) == ["table.bin"]
 end
 
+@testset "a pattern table cut off mid-way keeps its solved columns and goes on" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    columns = joinpath(mktempdir(), "table.bin.columns")
+    kept = [WindShipOpt.PatternForce((1.0, 2.0, 3.0), 4.0, 5.0)]
+    WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
+    forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
+        deg2rad.([60.0, 90.0]), [0.0], columns)
+    @test forces[:, 1, 1] == kept
+    @test isfinite(forces[1, 2, 1].peak_tension)
+    @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
+end
+
 @testset "a kite without flight drag flies where every fixed start misses" begin
     # every fixed start misses in the light wind at which this kite starts to fly
     low_drag = with_value(assumptions, :kite_flight_drag, 0.0)
     aspect_ratio = assumptions[:kite_aspect_ratio]
     model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
     course = deg2rad(60.0)
-    flown = only(WindShipOpt.compute_pattern_table(model, max_force, low_drag, [6.0],
-        [course], [0.0]))
+    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.0],
+        [course], [0.0])))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
@@ -4243,6 +4255,23 @@ end
     @test PaperRuns.stalled_run_jobs(:draft) == 0
     older_code_file(joinpath(stores[2], "older-0123abcd.bin"))
     @test PaperRuns.stalled_run_jobs(:draft) == 1
+end
+
+@testset "each pattern column a run job stores moves its run, and none is lost once whole" begin
+    tables = mktempdir()
+    path = joinpath(tables, "table.bin")
+    columns = mkpath("$path.columns")
+    force = WindShipOpt.PatternForce((1.0, 2.0, 3.0), 4.0, 5.0)
+    @test PaperRuns.pattern_bytes(tables) == 0
+    WindShipOpt.write_pattern_table(joinpath(columns, "1-1.bin"), [force, force])
+    write("$path.pid", "4242 a-node")
+    kept = PaperRuns.pattern_bytes(tables)
+    @test kept > 0
+    WindShipOpt.write_pattern_table(joinpath(columns, "2-1.bin"), [force, force])
+    @test PaperRuns.pattern_bytes(tables) > kept
+    WindShipOpt.write_pattern_table(path, fill(force, 2, 2, 1))
+    rm(columns; recursive=true)
+    @test PaperRuns.pattern_bytes(tables) == 2kept
 end
 
 @testset "a run finds its stored round trip beside entries older code wrote" begin
