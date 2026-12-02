@@ -2340,7 +2340,8 @@ end
 
 Variants of the base kite on the ships of the area basis study as (name, changed inputs):
 the base, at aspect ratio 2.5 with the flight drag held and recalibrated, on the bounds of
-its tether length, at another reading of its canopy mass, and those of
+its tether length, with the canopy's load path fitted to the two SkySails kites at their
+own aspect ratio, with cloth kept at 6 times its peak tension once aged, and those of
 [`noise_variants`](@ref).
 """
 function base_kite_variants()
@@ -2353,7 +2354,8 @@ function base_kite_variants()
             (; kite_aspect_ratio=low_aspect_ratio, kite_flight_drag=recalibrated));
         ("tether_low", (; tether_length_ratio=tether.low));
         ("tether_high", (; tether_length_ratio=tether.high));
-        ("overhead_0.19", (; canopy_mass_overhead=0.19));
+        ("load_path_skysails", (; canopy_load_path_mass=0.015));
+        ("cloth_margin_6", (; canopy_cloth_margin=6.0));
         noise_variants(assumptions[:tether_length_ratio],
             assumptions[:kite_turn_loss_radius])]
 end

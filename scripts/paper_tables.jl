@@ -243,7 +243,7 @@ input_derivations = Dict(
     (name => "sec:cloth_check" for name in (:canopy_skin_radius_ratio,
         :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
         :canopy_cloth_margin))...,
-    :canopy_mass_overhead => "app:canopy_mass",
+    :canopy_load_path_mass => "app:canopy_mass",
     :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",

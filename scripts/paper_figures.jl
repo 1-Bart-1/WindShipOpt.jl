@@ -3620,7 +3620,7 @@ function bound_corners(names)
                 end for corner in corners])
 end
 
-"inputs with a range of the mass of a soft kite without its tether"
+"inputs with a range of the mass of a ram-air canopy with its lines"
 soft_mass_inputs = (:canopy_flat_area_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 "inputs with a range of the price of a ram-air canopy"
@@ -3628,15 +3628,13 @@ canopy_price_ranged = (:canopy_cloth_base_price, :canopy_cloth_price_per_weight,
     :canopy_cloth_series_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 """
-    soft_kite_mass(area, inputs)
+    canopy_mass(area, inputs, frame=nothing)
 
-Mass [kg] of a soft kite of projected `area` [m^2] without its tether, at `inputs`.
+Mass [kg] of the canopy with its lines of a ram-air kite of projected `area` [m^2], or of
+a kite of `frame`, without its control unit and tether, at `inputs`.
 """
-function soft_kite_mass(area, inputs)
-    aspect_ratio = inputs[:kite_aspect_ratio]
-    max_force = 1e3inputs[:kite_max_force_per_area] * area
-    return WindShipOpt.soft_kite_mass(area, aspect_ratio, max_force, inputs)
-end
+canopy_mass(area, inputs, frame=nothing) = area *
+    WindShipOpt.kite_canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
 
 """
     mass_law!(axis, sizes, per_area, low, high, largest_built, color)
@@ -3665,18 +3663,10 @@ lei_kite_mass(area, inputs) = WindShipOpt.soft_kite_mass(area, inputs[:lei_aspec
     1e3inputs[:lei_max_force_per_area] * area, inputs, WindShipOpt.TubeFrame())
 
 """
-    single_skin_mass(area, inputs)
-
-Mass [kg] of a single-skin kite of projected `area` [m^2] without its tether, at `inputs`.
-"""
-single_skin_mass(area, inputs) = WindShipOpt.soft_kite_mass(area,
-    inputs[:kite_aspect_ratio], 1e3inputs[:kite_max_force_per_area] * area, inputs,
-    WindShipOpt.SingleSkin())
-
-"""
     kite_mass_figure()
 
-(a) Mass per area against area of VTOL kites and the three soft kites without their tether:
+(a) Mass per area against area of VTOL kites, LEI kites without their tether and the
+canopies with their lines of ram-air and single-skin kites:
 each law at base inputs between its bounds where it has them, dashed beyond the largest kite
 of its kind flown and beyond MX2, which the VTOL kite's law is scaled from, and the
 published wings and kites of data/kite_masses.csv, its `kind`, `status`, `area` [m^2] and
@@ -3703,7 +3693,7 @@ function kite_mass_figure()
     mass_law!(axis, rigid_areas, rigid_per_area(assumptions), min.(bounds...),
         max.(bounds...), assumptions[:rigid_reference_area], rigid_colour)
     soft_areas = exp.(range(log(5), log(5000); length=50))
-    per_area(inputs) = soft_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
+    per_area(inputs) = canopy_mass.(soft_areas, Ref(inputs)) ./ soft_areas
     soft_bounds = per_area.(bound_corners(soft_mass_inputs))
     mass_law!(axis, soft_areas, per_area(assumptions), min.(soft_bounds...),
         max.(soft_bounds...), largest_soft, soft_colour)
@@ -3711,7 +3701,8 @@ function kite_mass_figure()
     lei_bounds = lei_per_area.(bound_corners((:lei_max_force_per_area,)))
     mass_law!(axis, soft_areas, lei_per_area(assumptions), min.(lei_bounds...),
         max.(lei_bounds...), largest_lei, lei_colour)
-    single = single_skin_mass.(soft_areas, Ref(assumptions)) ./ soft_areas
+    single = canopy_mass.(soft_areas, Ref(assumptions), Ref(WindShipOpt.SingleSkin())) ./
+             soft_areas
     lines!(axis, soft_areas, single; color=soft_colour, linestyle=:dot)
     kind_colours = Dict("soft" => soft_colour, "lei" => lei_colour,
         "propellers" => rigid_colour)
