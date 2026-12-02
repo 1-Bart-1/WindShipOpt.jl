@@ -5281,6 +5281,17 @@ end
     end
 end
 
+@testset "a class study case counts its kite's deck units without solving its pattern \
+          table" begin
+    tables = joinpath(pkgdir(WindShipOpt), "output", "pattern_tables")
+    stored() = isdir(tables) ? readdir(tables) : String[]
+    before = stored()
+    case = PaperData.class_case(ship_classes()["general cargo coaster"], :ammonia, "kite",
+        1234.5, :caribbean; paths=[])
+    @test case.units == 1
+    @test stored() == before
+end
+
 @testset "a rotor price is set against the model's price of the same unit as sold" begin
     folding = only(price for price in PaperData.rotor_prices() if price.retractable)
     fixed = (; folding..., retractable=false)

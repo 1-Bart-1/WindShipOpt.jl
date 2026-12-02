@@ -1077,7 +1077,7 @@ over `rotor_area` [m^2] of rotors for the [`pair_rig`](@ref), on `route`, tagged
 """
 function class_case(class::ShipClass, drive, rig, area, route; rotor_area=0.0, labels...)
     design = ShipDesign(drive, class; rig_size(rig, area, rotor_area)...)
-    built = Ship(design, assumptions; route).rig
+    built = Ship(design, assumptions; route, courses=Float64[]).rig
     return trip_case(design; class=class.name, route, drive, rig, area, rotor_area,
         units=WindShipOpt.deck_units(built), labels...)
 end
