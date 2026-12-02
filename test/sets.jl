@@ -4146,10 +4146,9 @@ end
 
 @testset "a Slurm job is submitted only with the account and partition set" begin
     settings = merge(PaperRuns.cluster_settings(), Dict("account" => "", "partition" => ""))
-    @test_throws "set the account" PaperRuns.slurm_command(settings, 4, "800M", "run",
-        "log", `true`)
+    @test_throws "set the account" PaperRuns.slurm_command(settings, :run, "log", `true`)
     settings = merge(settings, Dict("account" => "research-me", "partition" => "p1"))
-    command = PaperRuns.slurm_command(settings, 4, "800M", "run", "log", `true`)
+    command = PaperRuns.slurm_command(settings, :run, "log", `true`)
     @test "--account=research-me" in command.exec && "--partition=p1" in command.exec
 end
 
@@ -4228,18 +4227,22 @@ end
     @test readdir(batches) == ["0123abcd.bin"]
 end
 
-@testset "a run job counts only the batches of its own round-trip code" begin
+@testset "a run job storing only round trips or departures of its own code moves its run" begin
     @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    @eval PaperRuns cases_directory = mktempdir()
     store_run(:draft, PaperRuns.checkout_trip_model())
     PaperRuns.paper_run.directory = unfinished_run(:draft, "2026-01-01T0000"; commit="a")
-    directories = [mktempdir() for _ in handed_cases]
-    batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
-    PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
-    older_code_file(joinpath(dirname(batch), "older-0123abcd.bin"))
+    stores = [joinpath(PaperRuns.cases_directory, "store $k") for k in 1:2]
+    PaperRuns.note_stores(PaperRuns.paper_run, stores)
+    case = first(handed_cases)
     @test PaperRuns.stalled_run_jobs(:draft) == 0
-    progress = PaperRuns.TOML.parsefile(joinpath(dirname(batch), "run_jobs.toml"))
-    @test progress["progress"] == 1
-    @test PaperRuns.written_by(dirname(batch), PaperRuns.checkout_trip_model()) == [batch]
+    @test PaperRuns.stalled_run_jobs(:draft) == 1
+    PaperRuns.stored_trip(() -> 1.0, stores[1], case)
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    PaperRuns.stored_trip(() -> 1.0, PaperRuns.departure_directory(stores[2], 24.0), case)
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    older_code_file(joinpath(stores[2], "older-0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:draft) == 1
 end
 
 @testset "a run finds its stored round trip beside entries older code wrote" begin
@@ -4261,26 +4264,41 @@ end
     @test length(PaperRuns.resumable_runs(:draft)) == 1
 end
 
-@testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin
-    settings = merge(PaperRuns.cluster_settings(),
+"the value of the option `name` of the sbatch call `command`"
+sbatch_option(command, name) =
+    only(split(only(filter(startswith("--$name="), command.exec)), "=")[2:end])
+
+"seconds of the wall time of the sbatch call `command`"
+sbatch_seconds(command) =
+    sum(parse.(Int, split(sbatch_option(command, "time"), ":")) .* (3600, 60, 1))
+
+"the sbatch calls of the run's own job and of a computing job of a run at `fidelity`"
+function slurm_commands(fidelity)
+    settings = merge(PaperRuns.cluster_settings(fidelity),
         Dict("account" => "research-me", "partition" => "p2"))
-    jobs = PaperRuns.SlurmJobs(settings)
-    run = PaperRuns.slurm_command(settings, settings["run_cores"],
-        settings["run_memory_per_core"], "run", "log", `true`; after="7")
-    cases = PaperRuns.slurm_command(settings, PaperRuns.cores(jobs),
-        settings["memory_per_core"], "cases", "log", `true`)
-    option(command, name) =
-        only(split(only(filter(startswith("--$name="), command.exec)), "=")[2:end])
+    return (run=PaperRuns.slurm_command(settings, :run, "log", `true`; after="7"),
+        cases=PaperRuns.slurm_command(settings, :cases, "log", `true`))
+end
+
+@testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin
+    settings = PaperRuns.cluster_settings()
     megabytes(memory) = parse(Int, chop(memory)) * (endswith(memory, "G") ? 1024 : 1)
-    for command in (run, cases)
-        hours, minutes, seconds = parse.(Int, split(option(command, "time"), ":"))
-        @test hours * 3600 + minutes * 60 + seconds <= 2 * 3600
-        cores = parse(Int, option(command, "cpus-per-task"))
+    commands = slurm_commands(:final)
+    for command in commands
+        @test sbatch_seconds(command) <= 2 * 3600
+        cores = parse(Int, sbatch_option(command, "cpus-per-task"))
         @test cores <= 64 ÷ 4
-        @test cores * megabytes(option(command, "mem-per-cpu")) <= 250 * 1024 ÷ 4
+        @test cores * megabytes(sbatch_option(command, "mem-per-cpu")) <= 250 * 1024 ÷ 4
     end
-    @test PaperRuns.shard_count(jobs, 10^6) == settings["jobs"] - 1
-    @test option(run, "dependency") == "afterany:7"
+    @test PaperRuns.shard_count(PaperRuns.SlurmJobs(settings), 10^6) == settings["jobs"] - 1
+    @test sbatch_option(commands.run, "dependency") == "afterany:7"
+    @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
+end
+
+@testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
+    smoke, final = slurm_commands(:smoke), slurm_commands(:final)
+    @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
+    @test all(sbatch_seconds.(values(final)) .>= 3600)
 end
 
 """
@@ -4513,6 +4531,22 @@ end
     routed = JobTrips.case_trip(case, departures)
     @test all(getfield(resumed.trip, name) == getfield(whole.trip, name) ==
               getfield(routed, name) for name in fieldnames(RoundTrip))
+end
+
+@testset "a job computing round trips combines each of its cases once all departures are in" begin
+    @eval JobTrips runs_directory = joinpath(mktempdir(), "runs")
+    JobTrips.paper_run = JobTrips.PaperRun(mktempdir(), :draft,
+        Dict{String, Any}("git_commit" => "a", "git_dirty" => false), nothing,
+        Dict{Symbol, Vector{Any}}(), "code", JobTrips.StepTally())
+    case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
+    directories = [mktempdir(), mktempdir()]
+    batch = JobTrips.write_batch([case, case], directories, JobTrips.departures[1:2])
+    combined() = [!ismissing(JobTrips.stored_entry(directory, case))
+                  for directory in directories]
+    redirect_stdout(() -> JobTrips.shard_trips(batch, 1, 3), devnull)
+    @test combined() == [false, false]
+    redirect_stdout(() -> JobTrips.shard_trips(batch, 2, 3), devnull)
+    @test combined() == [true, false]
 end
 
 @testset "a run's estimate counts the cases of each data step of the draft run" begin

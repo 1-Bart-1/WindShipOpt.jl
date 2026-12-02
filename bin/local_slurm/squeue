@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Slurm's squeue on this machine, for bin/smoke: the id of each job sbatch started that has
+# not ended, of the --name given if one is, one per line.
+set -euo pipefail
+state=${LOCAL_SLURM:?set LOCAL_SLURM to the directory of the local jobs}
+names=""
+for argument; do
+    case $argument in --name=*) names=",${argument#*=}," ;; esac
+done
+for job in "$state"/jobs/*; do
+    [ -e "$job" ] || continue
+    name=$(head -n 1 "$job")
+    if [ -z "$names" ] || [[ $names == *",$name,"* ]]; then basename "$job"; fi
+done

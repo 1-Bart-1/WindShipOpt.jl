@@ -17,10 +17,13 @@ include("case_jobs.jl")
 
 """
 Settings of each fidelity of the paper: the step through `paper_departures` of the
-departures sampled and that step in the sensitivity study.
+departures sampled, that step in the sensitivity study, and the labels of the ships the
+class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
 """
-fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2),
-    :final => (departure_step=1, sensitivity_departure_step=1))
+fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
+    :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
+    :smoke => (departure_step=12, sensitivity_departure_step=12,
+        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -934,6 +937,40 @@ function note_stores(run, directories)
         end
     end
 end
+
+"""
+    run_entries(directory)
+
+Case stores the run in `directory` uses, each with the round-trip code of the entries it
+takes, as its case records ([`write_cases`](@ref)) and stores in progress
+([`note_stores`](@ref)) list them.
+"""
+function run_entries(directory)
+    records = joinpath(directory, "cases")
+    isdir(records) || return Set{Tuple{String, String}}()
+    return Set((row["store"], row["trip_model"])
+               for file in readdir(records; join=true) if endswith(file, ".csv")
+               for row in csv_rows(file))
+end
+
+"""
+    csv_rows(path)
+
+Rows of the CSV file at `path` whose fields [`csv_field`](@ref) wrote, each a dictionary
+from the names of its header to its fields.
+"""
+function csv_rows(path)
+    header, lines... = readlines(path)
+    return [Dict(zip(split(header, ','), quoted_fields(line))) for line in lines]
+end
+
+"""
+    quoted_fields(line)
+
+The fields of a CSV line whose fields [`csv_field`](@ref) wrote.
+"""
+quoted_fields(line) = [replace(field.captures[1], "\"\"" => "\"")
+                       for field in eachmatch(r"\"((?:[^\"]|\"\")*)\"", line)]
 
 """
     step_reasons(entry, code)

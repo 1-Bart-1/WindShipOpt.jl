@@ -1089,15 +1089,16 @@ deck_rig_name(::WindShipOpt.RotorRig) = "rotors"
 """
     classes_data()
 
-The standard ship classes on every route with the [`study_drives`](@ref) without a rig,
-and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
+The standard ship classes on every route with the [`study_drives`](@ref), those the
+`ships` of the run's [`fidelities`](@ref) names, without a rig, and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
 rotors on the [`pair_cases`](@ref): classes.csv, and each departure of them:
 class_departures.csv.
 """
 function classes_data()
     ships = [(class, drive, route)
              for class in values(ship_classes()), drive in study_drives,
-                 route in route_names]
+                 route in route_names
+             if in_slice((class=class.name, drive, route), run_settings().ships)]
     cases, trips = searched_sizes(vec(ships); paired=pair_cases())
     labels = (:class, :route, :drive, :rig, :area, :rotor_area, :units)
     write_trips("classes.csv", cases, trips, labels...)

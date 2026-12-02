@@ -22,13 +22,15 @@ end
     submit_run(fidelity, steps)
 
 Submit the job running `paper(steps...; fidelity, resume=true)` with jobs computing its
-round trips, unless a job of a paper run is queued or running already.
+round trips, unless a job of a paper run is queued or running already; a smoke run starts
+from no earlier one ([`clear_smoke_runs`](@ref)).
 """
 function submit_run(fidelity, steps)
     names = join(job_names, ",")
     queued = read(`squeue --me --noheader --name=$names --format=%i`, String)
     isempty(strip(queued)) || error("jobs of a paper run are queued or running already: ",
         join(split(queued), ", "))
+    fidelity == "smoke" && clear_smoke_runs()
     id = submit_run_job(fidelity, steps)
     println("submitted job ", id, "; its log is ", run_log(id))
 end
@@ -40,12 +42,25 @@ Submit a job running `paper(steps...; fidelity, resume=true)`, starting once the
 has ended where one is given; return its id.
 """
 function submit_run_job(fidelity, steps; after=nothing)
-    settings = cluster_settings()
-    cores, memory_per_core = settings["run_cores"], settings["run_memory_per_core"]
-    job = job_command(cores, "run", fidelity, steps...)
-    command = slurm_command(settings, cores, memory_per_core, job_names.run, run_log("%j"),
-        job; after)
-    return strip(read(command, String))
+    settings = cluster_settings(Symbol(fidelity))
+    job = job_command(settings["run_cores"], "run", fidelity, steps...)
+    return strip(read(slurm_command(settings, :run, run_log("%j"), job; after), String))
+end
+
+"""
+    clear_smoke_runs()
+
+Delete every smoke run with its batches and the case stores it used, which no other
+fidelity shares, so that the next smoke run routes everything again.
+"""
+function clear_smoke_runs()
+    for (directory, _) in fidelity_runs(:smoke)
+        for (store, _) in run_entries(directory)
+            rm(joinpath(cases_directory, store); recursive=true, force=true)
+        end
+        rm(jobs_directory(directory); recursive=true, force=true)
+        rm(directory; recursive=true)
+    end
 end
 
 "log file of the run job `id`"
@@ -61,10 +76,11 @@ finishes or fails. Stops before that once more run jobs in a row than the `retri
 cluster.toml found the run with nothing new done.
 """
 function run_job(fidelity, steps)
-    settings = cluster_settings()
+    settings = cluster_settings(Symbol(fidelity))
     stalled = stalled_run_jobs(Symbol(fidelity))
     stalled > settings["retries"] && error(stalled, " run jobs in a row found the ",
-        fidelity, " run with no step done and no departure stored since the one before")
+        fidelity, " run with nothing new kept since the one before: no step done, no ",
+        "departure, round trip or flight-pattern table stored")
     successor = submit_run_job(fidelity, steps; after=ENV["SLURM_JOB_ID"])
     global case_jobs = settings["jobs"] > 1 ? SlurmJobs(settings) : nothing
     try
@@ -142,6 +158,6 @@ elseif command == "shard"
 elseif command == "estimate"
     print_estimate(; box_cores=isempty(ARGS) ? 20 : parse(Int, only(ARGS)))
 else
-    println("usage: bin/cluster submit draft|final [step ...] | bin/cluster status | ",
+    println("usage: bin/cluster submit draft|final|smoke [step ...] | bin/cluster status | ",
         "bin/cluster estimate [box cores]")
 end
