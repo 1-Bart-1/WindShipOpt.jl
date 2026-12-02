@@ -3141,13 +3141,55 @@ tank_gap_text(hull) =
     join(unique(@sprintf("\\(%+.*f\\)", abs(gap) < 1 ? 1 : 0, gap)
                 for gap in extrema(tank_gaps(hull))), " to ")
 
+"design load [kN] of each SkySails kite of data/kite_masses.csv"
+skysails_forces = ("SkySails 160 kN" => 160.0, "SkySails 320 kN" => 320.0)
+
+"projected aspect ratio of the SkySails kite [@folkersma2020, Table 1]"
+skysails_aspect_ratio = 1.86
+
+"""
+    skysails_canopy_masses(aspect_ratio)
+
+Mass [kg] of the ram-air canopy with its lines, of `aspect_ratio`, at the projected area and
+design load of each of [`skysails_forces`](@ref), each with the kite's published mass [kg]
+in data/kite_masses.csv, which has its lines but not its control pod.
+"""
+function skysails_canopy_masses(aspect_ratio)
+    published = read_rows(joinpath(root, "data", "kite_masses.csv"))
+    return map(skysails_forces) do (name, force)
+        kite = only(filter(row -> row.name == name, published))
+        inputs = with_value(assumptions, :kite_max_force_per_area, force / kite.area)
+        model = WindShipOpt.Canopy(inputs, kite.area, aspect_ratio).mass_per_area * kite.area
+        return (; model, built=kite.mass_low)
+    end
+end
+
+"""
+    skysails_mass_numbers()
+
+Name and text of the [`skysails_canopy_masses`](@ref) at the base and at the SkySails
+kite's own aspect ratio [kg], their gaps to the built masses [%], signed, and how many
+times the model's and the built mass grow from the first kite to the second.
+"""
+function skysails_mass_numbers()
+    base = skysails_canopy_masses(assumptions[:kite_aspect_ratio])
+    own = skysails_canopy_masses(skysails_aspect_ratio)
+    masses(kites) = join((whole_number(kite.model) for kite in kites), " and ")
+    gaps(kites) = join((@sprintf("\\(%+.0f\\)", 100(kite.model / kite.built - 1))
+                        for kite in kites), " and ")
+    step(field) = @sprintf("%.2f", getfield(base[2], field) / getfield(base[1], field))
+    return ["SkySailsCanopyMass" => masses(base), "SkySailsCanopyGap" => gaps(base),
+        "SkySailsCanopyMassOwn" => masses(own), "SkySailsCanopyGapOwn" => gaps(own),
+        "SkySailsStepModel" => step(:model), "SkySailsStepBuilt" => step(:built)]
+end
+
 """
     validation_numbers_file()
 
 Write to paper/sections/validation_numbers.tex the ranges over the [`buoys`](@ref) of
 ERA5's shortfall in mean wind [m/s], mean square wind and strong wind [%], its largest bias
-in mean wave height [m] and its shortfall in high waves [%], and the range of
-[`tank_gaps`](@ref) of each towing-tank model.
+in mean wave height [m] and its shortfall in high waves [%], the range of
+[`tank_gaps`](@ref) of each towing-tank model and the [`skysails_mass_numbers`](@ref).
 """
 function validation_numbers_file()
     statistics = map(buoys) do (station, lat, lon, anemometer)
@@ -3169,7 +3211,8 @@ function validation_numbers_file()
         "TankGapTanker" => tank_gap_text("Panamax tanker"),
         "TankGapJbc" => tank_gap_text("Japan Bulk Carrier")]
     write_whole(joinpath(sections, "validation_numbers.tex")) do io
-        foreach(((name, text),) -> print(io, number_macro(name, text, false)), numbers)
+        foreach(((name, text),) -> print(io, number_macro(name, text, false)),
+            [numbers; skysails_mass_numbers()])
     end
 end
 
