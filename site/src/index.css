@@ -151,6 +151,7 @@ html:has(.story) {
 
 .story-section {
   scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 
 /* The ship and the kite's pattern side by side in a wide frame, the kite above the ship in a tall one. */

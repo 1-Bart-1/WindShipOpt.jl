@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useRef, useState } from "react";
-import { bestDesigns, bestRig, deckGroups, driveLabels, evaluated, outcomes, shownRigs, type ExplorerData, type Outcome } from "../explorer";
+import { bestDesigns, bestRig, deckGroups, driveLabels, evaluated, outcomes, pricedDrives, shownRigs, type ExplorerData, type Outcome } from "../explorer";
 import { formatted } from "../format";
 import { paperText } from "../paper";
 import { RIG_LABELS, rigColour, type PassageDesign } from "../passages/passages";
@@ -18,14 +18,17 @@ export function Answer({ data }: { data?: ExplorerData }) {
     <Section id="answer" step="The answer" title="The deck decides"
       caption={<>{paperText(advice[drive])} <span className="text-ink-light">If each rig reaches its development goals.</span></>}>
       <FuelSwitch drive={drive} onChange={setDrive} />
-      {data ? <WinnerMap data={data} drive={drive} /> : <Missing>The map comes with the explorer's data, which this site was built without.</Missing>}
+      {!data ? <Missing>The map comes with the explorer's data, which this site was built without.</Missing>
+        : pricedDrives(data).includes(drive as never) ? <WinnerMap data={data} drive={drive} />
+        : <Missing>The run this site is built from priced no ship on {driveLabels[drive]}; it predates the paper's fuels.</Missing>}
     </Section>
   );
 }
 
 function WinnerMap({ data, drive }: { data: ExplorerData; drive: string }) {
   const all = useMemo(() => outcomes(data, evaluated(data, {})), [data]);
-  const [picked, setPicked] = useState<[number, number]>();
+  const [chosen, setChosen] = useState<[number, number]>();
+  const picked = chosen ?? largestSaving(data, all, drive);
   const box = useRef<HTMLDivElement>(null);
   const shown = useInView(box, 0.25);
   const rigs = shownRigs(data);
@@ -53,7 +56,7 @@ function WinnerMap({ data, drive }: { data: ExplorerData; drive: string }) {
                     const isPicked = picked?.[0] === ship && picked[1] === j;
                     return (
                       <td key={route.name} className="p-0">
-                        <button onClick={() => setPicked([ship, j])} aria-pressed={isPicked}
+                        <button onClick={() => setChosen([ship, j])} aria-pressed={isPicked}
                           aria-label={`${data.classes[ship].name} to ${route.label}: ${pays ? `${RIG_LABELS[winner as PassageDesign["rig"]]} saves ${formatted(saving)} %` : "no rig pays"}`}
                           className={`h-6 w-full rounded md:h-7 md:min-w-10 font-mono text-white transition-opacity duration-500 motion-reduce:transition-none ${isPicked ? "ring-2 ring-ink ring-offset-1" : ""}`}
                           style={{
@@ -80,13 +83,25 @@ function WinnerMap({ data, drive }: { data: ExplorerData; drive: string }) {
         <p className="text-xs text-ink-light">
           Model output at the paper's inputs on {driveLabels[drive]}: the rig whose best size costs least per tonne-km, and
           its saving in %. The paper calls two rigs level where a lead does not clear its error over the {data.departures}{" "}
-          departures; this map shows the cheaper without that test. Pick a cell.
+          departures; this map shows the cheaper without that test. Pick a cell to see every rig there.
         </p>
       </div>
-      {picked ? <OneShip data={data} best={bestDesigns(all, picked[0], picked[1], drive)} ship={picked[0]} route={picked[1]} drive={drive} />
-        : <p className="self-center text-ink-light">Pick a ship and route on the map to see what every rig saves there.</p>}
+      {picked && <OneShip data={data} best={bestDesigns(all, picked[0], picked[1], drive)} ship={picked[0]} route={picked[1]} drive={drive} />}
     </div>
   );
+}
+
+/** The ship and route where the best rig saves most on `drive`, the one the map opens on. */
+function largestSaving(data: ExplorerData, all: Outcome[], drive: string): [number, number] | undefined {
+  let found: [number, number] | undefined;
+  let most = -Infinity;
+  data.classes.forEach((_, ship) => data.routes.forEach((_, route) => {
+    const best = bestDesigns(all, ship, route, drive);
+    const winner = bestRig(best);
+    const saving = winner ? best.get(winner)!.saving : NaN;
+    if (saving > most) [most, found] = [saving, [ship, route]];
+  }));
+  return found;
 }
 
 /** What every rig saves at its best size on one ship and route. */

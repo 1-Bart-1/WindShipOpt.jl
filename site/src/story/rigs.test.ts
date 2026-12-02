@@ -38,4 +38,11 @@ describe("a rig's pull against the wind angle", () => {
     expect(polars).toHaveLength(1);
     expect(polars[0].pull.every(Number.isNaN)).toBe(true);
   });
+
+  it("is drawn once per rig, for its first design, however many sizes the passages hold", () => {
+    const sizes = [...designs, { rig: "kite" as const, area: 2000, ...hull }];
+    const passages = { route: "r", legs: [leg(1, [100], [10], [90], [1]), leg(2, [800], [10], [90], [1])] };
+    const polars = rigPolars(passages, sizes);
+    expect(polars.map((polar) => polar.design.area)).toEqual([1000]);
+  });
 });

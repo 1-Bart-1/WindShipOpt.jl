@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { Commit } from "./Commit";
-import type { ExplorerData } from "./explorer";
+import { completed, type ExplorerData } from "./explorer";
 import { Guarded } from "./Guarded";
 import { loadJson } from "./load";
 import { resultsRun } from "./paper";
@@ -14,43 +14,46 @@ import { Expert } from "./story/Expert";
 import { Passage } from "./story/Passage";
 import { RestsOn } from "./story/RestsOn";
 import { Rigs } from "./story/Rigs";
-import { Stakes } from "./story/Stakes";
+import { Situation } from "./story/Situation";
+import { Title } from "./story/Title";
+import { WindRoses } from "./story/WindRoses";
+import { useOnePagePerGesture } from "./story/paging";
 import { Worth } from "./story/Worth";
 
-/** The sections of the story in order, by id, with what the side navigation calls each. */
+/** The pages of the story in order, by id, with what the side navigation calls each. */
 const sections = [
-  ["question", "The question"],
-  ["model", "The model"],
+  ["title", "The question"],
+  ["situation", "The situation"],
+  ["model", "The rigs"],
+  ["wind", "The wind on each route"],
   ["passage", "One passage"],
   ["answer", "The answer"],
   ["worth", "What it is worth"],
-  ["rests-on", "What it rests on"],
-  ["explorer", "What if"],
+  ["rests-on", "How sure"],
+  ["explorer", "Try it"],
   ["method", "For the expert"],
 ] as const;
 
-/** The companion site: the paper's story told in screens that snap from one to the next, then the explorer and the method. */
+/** The companion site: the paper's story told in pages that turn one at a time, then the explorer and the method. */
 export default function App() {
   const [data, setData] = useState<ExplorerData>();
   const index = usePassageIndex();
-  const [exploring, setExploring] = useState(false);
+  useOnePagePerGesture();
   useEffect(() => {
-    loadJson<ExplorerData>("explorer.json").then(setData).catch(() => undefined);
+    loadJson<ExplorerData>("explorer.json").then((loaded) => setData(completed(loaded))).catch(() => undefined);
   }, []);
-  const explore = () => {
-    setExploring(true);
-    document.getElementById("explorer")?.scrollIntoView();
-  };
   return (
     <main className="story">
       <Navigation />
-      <Guarded what="The opening"><Stakes data={data} /></Guarded>
+      <Title />
+      <Situation />
       <Guarded what="The rigs"><Rigs data={data} index={index} /></Guarded>
+      <Guarded what="The wind on each route"><WindRoses index={index} /></Guarded>
       <Guarded what="The passage"><Passage index={index} /></Guarded>
       <Guarded what="The answer"><Answer data={data} /></Guarded>
       <Guarded what="What the rigs are worth"><Worth /></Guarded>
-      <Guarded what="What the answer rests on"><RestsOn data={data} onExplore={explore} /></Guarded>
-      <ExplorerSection data={data} open={exploring} onOpen={() => setExploring(true)} />
+      <Guarded what="What the answer rests on"><RestsOn data={data} /></Guarded>
+      <ExplorerSection data={data} />
       <Expert routes={data?.routes ?? index?.routes ?? []} />
       <Provenance data={data} />
     </main>

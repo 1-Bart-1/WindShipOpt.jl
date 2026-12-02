@@ -9,6 +9,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { explorerPath, gridsPath, passagesDirectory } from "./data";
 import { figureColours } from "./figureStyle";
+import { paperInputs } from "./paperInputs";
 import { paperNumbers } from "./paperNumbers";
 
 /** Serves the run file `name` found at `path()` in development and emits it in a build, when there is one. */
@@ -68,6 +69,7 @@ export default defineConfig({
   define: {
     __SITE_COMMIT__: JSON.stringify(siteCommit()), __PAPER_NUMBERS__: JSON.stringify(paperNumbers()),
     __FIGURE_COLOURS__: JSON.stringify(figureColours()),
+    __PAPER_INPUTS__: JSON.stringify(paperInputs()),
   },
   build: {
     rollupOptions: {

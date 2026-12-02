@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { paperInputs } from "./paper";
 import { evaluate, type RecordedNode } from "./recording";
 
 /**
@@ -48,12 +49,28 @@ export type ExplorerData = {
   check: { changes: Record<string, number>; costs: number[] };
 };
 
+/**
+ * `data` with each input's value known today, source and estimate mark taken from the paper's
+ * inputs where its run did not export them; an input with no value known today has its own.
+ */
+export function completed(data: ExplorerData): ExplorerData {
+  const inputs = Object.fromEntries(Object.entries(data.inputs).map(([name, input]) => {
+    const paper = paperInputs[name] ?? {};
+    return [name, { ...input, today: input.today ?? paper.today ?? input.value, source: input.source ?? paper.source, estimate: input.estimate ?? paper.estimate }];
+  }));
+  return { ...data, inputs };
+}
+
 export const rigs = ["wings", "rotors", "suction", "kite", "lei", "vtol"] as const;
 
 /** The rigs of `rigs` that `data` holds a design of: those the paper compares. */
 export const shownRigs = (data: ExplorerData) =>
   rigs.filter((rig) => data.designs.some((design) => design.rig === rig));
 export const drives = ["vlsfo", "ammonia"] as const;
+
+/** The drives of `drives` that `data` prices a design on; a run older than the paper's fuels lacks some. */
+export const pricedDrives = (data: ExplorerData) =>
+  drives.filter((drive) => data.designs.some((design) => design.drive === drive));
 
 /** What each drive of `drives` burns, in words. */
 export const driveLabels: Record<string, string> = {
