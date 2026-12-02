@@ -8,7 +8,6 @@ import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
 import {
   findLeg,
   readPassages,
-  RIG_BRAND,
   RIG_LABELS,
   rigColour,
   firstPattern,
@@ -22,7 +21,6 @@ import {
   type RoutePassages,
   type RouteWinds,
 } from "./passages";
-import { brandColour } from "../brand";
 import { loadJson } from "../load";
 import { Select } from "../Select";
 
@@ -206,7 +204,7 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
   }, []);
   useEffect(() => {
     if (!leg) return;
-    scene.current?.showLeg(leg, baseline, brandColour(RIG_BRAND[rig]));
+    scene.current?.showLeg(leg, baseline, rigColour(rig));
     update();
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);

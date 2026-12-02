@@ -54,10 +54,14 @@ export interface RigPolar {
   moment: (PassageState | undefined)[];
 }
 
-/** The pull of each rig of `designs` on the passages `passages` against the apparent wind angle, rigs without one left out. */
+/**
+ * The pull of each rig of `designs` on the passages `passages` against the apparent wind angle, for the
+ * first design of each rig, the one the story's passage sails; the ship without a rig left out.
+ */
 export function rigPolars(passages: RoutePassages, designs: PassageDesign[]): RigPolar[] {
   return designs.flatMap((design, index) => {
     if (design.rig === "none" || design.area <= 0) return [];
+    if (designs.findIndex((other) => other.rig === design.rig) !== index) return [];
     const bins = binnedSamples(passages.legs.filter((leg) => leg.design === index), design);
     return [{
       design,

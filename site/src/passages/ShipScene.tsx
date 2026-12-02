@@ -6,7 +6,8 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { cyclePose, type KitePattern, type PassageDesign, type PassageState } from "./passages";
+import { figureColours } from "../paper";
+import { cyclePose, rigColour, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
 import { disposeTree, pageOrbitControls } from "./scene";
 
@@ -33,8 +34,9 @@ const STOWED_LOOP = 0.35;
 /** What the ship scene frames: the ship with its rig close by, or the kite flying its pattern. */
 export type ShipView = "ship" | "kite";
 
-const flat = (name: string, options: THREE.MeshBasicMaterialParameters = {}) =>
-  new THREE.MeshBasicMaterial({ color: brandColour(name), ...options });
+/** A flat material in the CSS colour `colour`. */
+const flat = (colour: string, options: THREE.MeshBasicMaterialParameters = {}) =>
+  new THREE.MeshBasicMaterial({ color: colour, ...options });
 
 /** Ink outlines over a mesh's edges. */
 function outlined(mesh: THREE.Mesh): THREE.Group {
@@ -59,12 +61,12 @@ function hullMesh(design: PassageDesign, freeboard: number): THREE.Group {
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, -design.draft, 0);
   const group = new THREE.Group();
-  group.add(outlined(new THREE.Mesh(geometry, flat("rust"))));
-  const deck = new THREE.Mesh(new THREE.ShapeGeometry(shape), flat("paper"));
+  group.add(outlined(new THREE.Mesh(geometry, flat(figureColours.topsides))));
+  const deck = new THREE.Mesh(new THREE.ShapeGeometry(shape), flat(brandColour("paper")));
   deck.rotation.x = -Math.PI / 2;
   deck.position.y = freeboard + 0.05;
   group.add(deck);
-  const house = new THREE.Mesh(new THREE.BoxGeometry(design.length * 0.1, design.length * 0.08, design.beam * 0.85), flat("paper"));
+  const house = new THREE.Mesh(new THREE.BoxGeometry(design.length * 0.1, design.length * 0.08, design.beam * 0.85), flat(brandColour("paper")));
   house.position.set(-halfLength * 0.82, freeboard + design.length * 0.04, 0);
   group.add(outlined(house));
   return group;
@@ -273,7 +275,7 @@ export class ShipScene {
     shape.quadraticCurveTo(0, -thickness * 1.4, -halfWidth, 0);
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: design.height!, bevelEnabled: false, curveSegments: 12 });
     geometry.rotateX(-Math.PI / 2);
-    const wing = outlined(new THREE.Mesh(geometry, flat("teal")));
+    const wing = outlined(new THREE.Mesh(geometry, flat(rigColour("wings"))));
     wing.position.set(position, design.foot_height!, offset);
     this.root.add(wing);
     this.wings.push(wing);
@@ -281,13 +283,13 @@ export class ShipScene {
 
   private addRotor(design: PassageDesign, position: number, offset: number) {
     const radius = design.diameter! / 2;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, design.height!, 32), flat("ink"));
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, design.height!, 32), flat(rigColour("rotors")));
     const rotor = new THREE.Group();
     rotor.add(outlined(body));
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), flat("rust"));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), flat(brandColour("ink")));
     cap.position.y = design.height! / 2;
     for (const side of [1, -1]) {
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.5, design.height!, radius * 0.08), flat("paper"));
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.5, design.height!, radius * 0.08), flat(brandColour("paper")));
       stripe.position.set(side * radius * 0.97, 0, 0);
       rotor.add(stripe);
     }
@@ -313,20 +315,20 @@ export class ShipScene {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
-    this.kite = outlined(new THREE.Mesh(geometry, flat("orange", { side: THREE.DoubleSide })));
+    this.kite = outlined(new THREE.Mesh(geometry, flat(rigColour("kite"), { side: THREE.DoubleSide })));
     this.root.add(this.kite);
-    const bundle = new THREE.Mesh(new THREE.SphereGeometry(design.beam * 0.22, 16, 16), flat("orange"));
+    const bundle = new THREE.Mesh(new THREE.SphereGeometry(design.beam * 0.22, 16, 16), flat(rigColour("kite")));
     bundle.scale.y = 0.5;
     bundle.position.set(design.attach_position!, design.attach_height! + 2, 0);
     this.bundle = bundle;
     this.root.add(bundle);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, design.attach_height!, 8), flat("ink"));
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, design.attach_height!, 8), flat(brandColour("ink")));
     mast.position.set(design.attach_position!, design.attach_height! / 2, 0);
     this.root.add(mast);
     const resolution = new THREE.Vector2(this.host.clientWidth, this.host.clientHeight);
     const dash = design.tether_length! * 0.015;
     this.tether = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("ink"), linewidth: 2, resolution }));
-    this.loop = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("rust"), linewidth: 3, transparent: true, dashed: true, dashSize: dash, gapSize: dash * 0.7, resolution }));
+    this.loop = new Line2(new LineGeometry(), new LineMaterial({ color: figureColours.accent, linewidth: 3, transparent: true, dashed: true, dashSize: dash, gapSize: dash * 0.7, resolution }));
     for (const line of [this.tether, this.loop]) {
       line.frustumCulled = false;
       this.root.add(line);

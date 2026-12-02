@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { expect, test } from "vitest";
-import type { ExplorerData } from "./explorer";
+import { describe, expect, it, test } from "vitest";
+import { inputOrigin, type ExplorerData } from "./explorer";
 import { changedInputs, inputRange, offeredControls, todayInputs, type InputControl } from "./inputs";
 
 test("the goals at what is known today move each goal to its value today and nothing else", () => {
@@ -35,4 +35,18 @@ test("an input the data does not hold, as in a run older than the site, has no s
   const data = { inputs: { canopy_life: { value: 3000, low: 1500, high: 4000, unit: "-", today: 1500 } } } as unknown as ExplorerData;
   const control = (name: string): InputControl => ({ name, label: name, unit: "-", scale: 1, step: 1 });
   expect(offeredControls(data, [control("canopy_life"), control("tether_price")]).map((each) => each.name)).toEqual(["canopy_life"]);
+});
+
+describe("where an input comes from, for a reader", () => {
+  const input = { value: 1, low: 1, high: 1, unit: "", today: 1 };
+  it("drops every citation key, wherever it stands in the source", () => {
+    expect(inputOrigin({ ...input, source: "@flynn2015: well-kept sails at sea" })).toBe("well-kept sails at sea");
+    expect(inputOrigin({ ...input, source: "Development goal; @flynn2015: well-kept sails at sea" }))
+      .toBe("Development goal; well-kept sails at sea");
+    expect(inputOrigin({ ...input, source: "@a2020 [p. 4]: the value" })).toBe("the value");
+  });
+
+  it("calls an estimate an estimate", () => {
+    expect(inputOrigin({ ...input, source: "@a2020: x", estimate: true })).toBe("estimate");
+  });
 });

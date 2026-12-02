@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { brandColour } from "../brand";
+import { figureColours } from "../paper";
+
 /** One rig on a passage: the ship's hull and, where carried, the rig's geometry. */
 export interface PassageDesign {
   rig: "none" | "kite" | "wings" | "rotors" | "suction" | "vtol" | "lei";
@@ -394,16 +397,5 @@ export const RIG_LABELS: Record<PassageDesign["rig"], string> = {
 /** `rig` as a noun in running text, lower case but for the name of Flettner. */
 export const rigNoun = (rig: PassageDesign["rig"]) => (rig === "rotors" ? "Flettner rotors" : RIG_LABELS[rig].toLowerCase());
 
-/** Name of the brand colour of each rig. */
-export const RIG_BRAND: Record<PassageDesign["rig"], string> = {
-  none: "ink",
-  kite: "orange",
-  wings: "teal",
-  rotors: "rust",
-  suction: "mustard",
-  vtol: "mid",
-  lei: "orange-light",
-};
-
-/** CSS value drawing `rig` in its brand colour. */
-export const rigColour = (rig: PassageDesign["rig"]) => `var(--brand-${RIG_BRAND[rig]})`;
+/** The colour `rig` is drawn in, the same as in the paper's figures; the ship without a rig in the site's ink. */
+export const rigColour = (rig: PassageDesign["rig"]) => (rig === "none" ? brandColour("ink") : figureColours[rig]);

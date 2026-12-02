@@ -119,6 +119,48 @@ export function edgesFrom(grid: Grid, node: number): Edge[] {
   return result;
 }
 
+/** The steps open from `node` to the next stage the ship reaches: forward on the way out, and on the way back, where the router sails the same grid from the port, the edges into `node` reversed. */
+export function optionsFrom(grid: Grid, node: number, direction: "out" | "back"): Edge[] {
+  if (direction === "out") return edgesFrom(grid, node);
+  const options: Edge[] = [];
+  const first = node - grid.laterals - grid.reach;
+  for (let from = Math.max(first, 0); from <= first + 2 * grid.reach && from < node; from++)
+    for (const edge of edgesFrom(grid, from))
+      if (edge.to === node) options.push({ from: node, to: from, backward: edge.backward });
+  return options;
+}
+
+/** The open node of `grid` nearest the point at `lat` and `lon` [deg]. */
+export function nearestOpenNode(grid: Grid, lat: number, lon: number): number {
+  const shrink = Math.cos((lat * Math.PI) / 180);
+  let nearest = -1;
+  let least = Infinity;
+  for (let node = 0; node < grid.kind.length; node++) {
+    if (kindOf(grid, node) !== "w") continue;
+    const distance = (grid.lat[node] / 100 - lat) ** 2 + (shrink * (grid.lon[node] / 100 - lon)) ** 2;
+    if (distance < least) [least, nearest] = [distance, node];
+  }
+  return nearest;
+}
+
+/** Where `node` lies seen from `centre` on a passage sailed `direction`: stages ahead, and rows to starboard. */
+export function seenFrom(grid: Grid, centre: number, node: number, direction: "out" | "back"): [number, number] {
+  const sign = direction === "out" ? 1 : -1;
+  const stage = (each: number) => Math.floor(each / grid.laterals);
+  const turned = (offset: number) => sign * offset || 0;
+  return [turned(stage(node) - stage(centre)), turned((node % grid.laterals) - (centre % grid.laterals))];
+}
+
+/** The nodes of `grid` from `behind` stages behind `centre` to `ahead` stages ahead of it and at most `half` rows to either side, sailed `direction`. */
+export function nodesAround(grid: Grid, centre: number, direction: "out" | "back", behind: number, ahead: number, half: number): number[] {
+  const nodes: number[] = [];
+  for (let node = 0; node < grid.kind.length; node++) {
+    const [along, across] = seenFrom(grid, centre, node, direction);
+    if (along >= -behind && along <= ahead && Math.abs(across) <= half) nodes.push(node);
+  }
+  return nodes;
+}
+
 /** Every edge of `grid`. */
 export const gridEdges = (grid: Grid): Edge[] => grid.edges.flatMap((_, node) => edgesFrom(grid, node));
 
