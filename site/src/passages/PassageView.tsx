@@ -22,7 +22,6 @@ import {
   type RouteWinds,
 } from "./passages";
 import { loadJson } from "../load";
-import type { Grid } from "../grid/grid";
 import { Select } from "../Select";
 
 const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
@@ -194,7 +193,7 @@ export function SceneFrame({ title, aspect, shown, action, children }: { title: 
 }
 
 /** The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`. */
-export function GlobeCanvas({ leg, baseline, rig, field, grid, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; grid?: Grid; timeline: Timeline }) {
+export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GlobeScene>(undefined);
   useEffect(() => {
@@ -209,7 +208,6 @@ export function GlobeCanvas({ leg, baseline, rig, field, grid, timeline }: { leg
     update();
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
-  useEffect(() => { scene.current?.showGrid(grid, leg?.direction ?? "out"); update(); }, [grid, leg?.direction]);
   useEffect(() => {
     let frame = 0;
     const loop = () => { scene.current?.render(); frame = requestAnimationFrame(loop); };

@@ -8,7 +8,10 @@ import { Missing, Section } from "./Section";
 import { PETAL, windRose, type WindRose } from "./wind";
 
 /** Apparent wind speed drawn in full ink [m/s]; weaker winds are drawn lighter. */
-const STRONG = 16;
+const STRONG = 12;
+
+/** Opacity of a petal of mean apparent wind `speed` [m/s]: faint for a calm, full from `STRONG` up. */
+const shade = (speed: number) => 0.1 + 0.9 * Math.min(speed / STRONG, 1) ** 1.5;
 
 /** Where the apparent wind comes from on each route: a rose around the ship without a rig, over all its passages. */
 export function WindRoses({ index }: { index?: PassageIndex | null }) {
@@ -64,7 +67,7 @@ function Rose({ rose }: { rose: WindRose }) {
         const half = PETAL * 0.42;
         return (
           <path key={petal} d={`M${point(angle - half, INNER)} L${point(angle - half, radius)} L${point(angle + half, radius)} L${point(angle + half, INNER)} Z`}
-            fill="var(--brand-ink)" fillOpacity={0.2 + 0.8 * Math.min(rose.speed[petal] / STRONG, 1)} />
+            fill="var(--brand-ink)" fillOpacity={shade(rose.speed[petal])} />
         );
       })}
       <path d={`M${CENTRE},${CENTRE - 16} q6,8 5,20 l-1,10 h-8 l-1,-10 q-1,-12 5,-20z`} fill="var(--brand-orange)" />
@@ -78,9 +81,9 @@ function Legend() {
   return (
     <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-ink-light">
       <span>Model output, the ship without a rig on every departure, out and back.</span>
-      {[4, 8, 16].map((speed) => (
+      {[3, 6, 9, 12].map((speed) => (
         <span key={speed} className="flex items-center gap-1">
-          <span className="inline-block h-3 w-3 rounded-sm bg-ink" style={{ opacity: 0.2 + 0.8 * Math.min(speed / STRONG, 1) }} />
+          <span className="inline-block h-3 w-3 rounded-sm bg-ink" style={{ opacity: shade(speed) }} />
           {speed} m/s
         </span>
       ))}

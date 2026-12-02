@@ -10,12 +10,13 @@ import { legEnds, REPLAY_RIGS, type ReplaySettings } from "../replay/replay";
 import { Select } from "../Select";
 import { Missing, Section, useInView, useReducedMotion } from "./Section";
 import { useGridData } from "../grid/GridView";
+import { RouterWindow } from "../passages/RouterWindow";
 
 /** One routed passage replayed, the ship beside the same ship without a rig, with the fuel each rig saves on it to pick from. */
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="passage" step="One passage" title="The router steers for the wind"
-      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of points along the route; from each it may step to a fan of points on the next line, and of all the ways it keeps the cheapest.">
+      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of points along the route, drawn around the ship in the inset: from each point it may step to a fan of points on the next line, and of all the ways through it keeps the cheapest.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
   );
@@ -46,9 +47,10 @@ function Replayed({ index }: { index: PassageIndex }) {
       {passages && !leg && <Missing>The ship could not sail this route from this departure; pick another.</Missing>}
       <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-2">
         <SceneFrame title="The passage" aspect="h-full min-h-[300px]" shown={Boolean(leg)}>
-          <GlobeCanvas leg={leg} baseline={baseline} rig={settings.rig} field={winds?.winds[departure] ?? undefined} grid={grid} timeline={timeline} />
+          <GlobeCanvas leg={leg} baseline={baseline} rig={settings.rig} field={winds?.winds[departure] ?? undefined} timeline={timeline} />
           <Clock timeline={timeline} />
-          {design && <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(winds)} grid={Boolean(grid)} className="bottom-2 left-3 text-xs" />}
+          {design && <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(winds)} className="bottom-2 left-3 text-xs" />}
+          {grid && leg && <RouterWindow grid={grid} leg={leg} colour={rigColour(settings.rig)} timeline={timeline} className="absolute bottom-2 right-2 w-[min(46%,280px)]" />}
         </SceneFrame>
         <div className="flex min-h-0 flex-col gap-3">
           <SceneFrame title="Ship and rig" aspect="h-full min-h-[220px]" shown={Boolean(leg)}>
