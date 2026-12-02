@@ -11,7 +11,7 @@ import { Missing, Section, useInView, usePhone } from "./Section";
 /** The question's model: the rigs it compares, drawn in 3D at a moment of their routed passages, and how hard each pulls against the wind angle. */
 export function Rigs({ data, index }: { data?: ExplorerData; index?: PassageIndex | null }) {
   return (
-    <Section id="model" step="The model" title="Every rig sized, every ship routed, one cost per tonne-km"
+    <Section id="model" scrolls step="The model" title="Every rig sized, every ship routed, one cost per tonne-km"
       caption="Each rig pulls hardest with the wind from its own angle, so the route decides as much as the rig. Turn the wind.">
       <ModelLine data={data} />
       {index ? <Polars index={index} /> : <Missing>{index === null ? "This run exported no routed passages to draw the rigs from." : "Loading the rigs…"}</Missing>}
@@ -65,7 +65,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
           routed passages to {route} with the wind from that angle ({weather}).
         </p>
       </div>
-      <div className="flex min-h-[320px] flex-col gap-2">
+      <div className="flex min-h-[60svh] flex-col gap-2 md:min-h-[320px]">
         {phone && (
           <div className="flex gap-2" role="radiogroup" aria-label="Rig">
             {polars.map((polar, k) => (

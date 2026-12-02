@@ -35,7 +35,7 @@ function RouteRose({ index, route }: { index: PassageIndex; route: { name: strin
     <figure className="flex min-h-0 flex-col items-center">
       <figcaption className="text-center text-xs md:text-sm">
         <span className="font-semibold">Rotterdam – {route.label}</span>
-        {rose && Number.isFinite(rose.mean) && <span className="font-mono text-ink-light"> · {rose.mean.toFixed(0)} m/s</span>}
+        {rose && Number.isFinite(rose.mean) && <span className="block font-mono text-ink-light md:inline"><span className="hidden md:inline"> · </span>{rose.mean.toFixed(0)} m/s</span>}
       </figcaption>
       {rose && Number.isFinite(rose.mean) ? <Rose rose={rose} /> : <p className="text-xs text-ink-light">{failed ? "No passages exported." : "Loading…"}</p>}
     </figure>
