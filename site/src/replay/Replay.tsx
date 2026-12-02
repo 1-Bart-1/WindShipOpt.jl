@@ -7,8 +7,8 @@ import { Guarded } from "../Guarded";
 import { Select } from "../Select";
 import { Panels } from "../passages/Panels";
 import { GlobeCanvas, SceneFrame, ShipViews, useClock, usePassageIndex, useRoutePassages } from "../passages/PassageView";
-import { findLeg, fuelSaving, RIG_LABELS, rigColour, rigNoun, stateAt, Timeline, type PassageDesign, type PassageIndex } from "../passages/passages";
-import { FRAMES, legEnds, passageCaption, RATES, readSettings, REPLAY_RIGS, settingsQuery, type Frame, type ReplaySettings } from "./replay";
+import { findLeg, fuelSaving, RIG_LABELS, rigColour, rigNoun, firstPattern, stateAt, Timeline, type PassageDesign, type PassageIndex } from "../passages/passages";
+import { FRAMES, legEnds, startHours, passageCaption, RATES, readSettings, REPLAY_RIGS, settingsQuery, type Frame, type ReplaySettings } from "./replay";
 
 /** A routed passage of a wind-assisted ship, full screen in a frame fit for a video, with its controls while paused. */
 export function Replay() {
@@ -55,8 +55,8 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
   useEffect(() => {
     timeline.duration = leg ? leg.duration : 1;
     timeline.playing = Boolean(leg) && !loading && autoplay;
-    timeline.set(0);
-  }, [leg, loading, timeline, autoplay]);
+    timeline.set(leg ? startHours(leg, settings) : 0);
+  }, [leg, loading, timeline, autoplay, settings.fromDeparture]);
   useEffect(() => {
     document.documentElement.dataset.replay = loading ? "loading" : !leg ? "unsailed" : playing ? "playing" : ended ? "ended" : "paused";
   }, [loading, leg, playing, ended]);
@@ -100,10 +100,10 @@ function Passage({ index, settings, onChange }: { index: PassageIndex; settings:
                 <Clock timeline={timeline} />
                 <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(winds)} className="bottom-2 left-3 text-[11px]" />
               </SceneFrame>
-              {square && <ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} timeline={timeline} />}
+              {square && <ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} firstPattern={firstPattern(leg)} timeline={timeline} />}
             </div>
             <div className="flex min-h-0 flex-col gap-3">
-              {!square && <div className="min-h-0 flex-1"><ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} timeline={timeline} /></div>}
+              {!square && <div className="min-h-0 flex-1"><ShipFrame design={design} stateOf={(hours) => stateAt(leg, hours)} firstPattern={firstPattern(leg)} timeline={timeline} /></div>}
               <div className="panel py-2">
                 <Panels leg={leg} baseline={baseline} colour={rigColour(settings.rig)} timeline={timeline} panelHeight={square ? 56 : 64} />
               </div>
@@ -225,6 +225,12 @@ function Controls({ index, settings, onChange, playing, disabled, onToggle }: {
         <input className="w-72 rounded-[14px] border-2 border-ink bg-paper px-3 py-1.5" value={settings.title ?? ""}
           placeholder="the passage's own" onChange={(event) => onChange({ title: event.target.value || undefined })} />
       </label>
+      {settings.rig === "kite" && (
+        <label className="flex items-center gap-2 pb-2">
+          <input type="checkbox" checked={settings.fromDeparture} onChange={(event) => onChange({ fromDeparture: event.target.checked })} />
+          <span className="label">Start at departure</span>
+        </label>
+      )}
       <label className="flex items-center gap-2 pb-2">
         <input type="checkbox" checked={settings.autoplay} onChange={(event) => onChange({ autoplay: event.target.checked })} />
         <span className="label">Play on opening</span>

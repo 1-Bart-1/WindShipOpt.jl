@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import type { PassageDesign, PassageIndex } from "../passages/passages";
-import { passageCaption, readSettings, settingsQuery } from "./replay";
+import type { Leg, PassageDesign, PassageIndex } from "../passages/passages";
+import { passageCaption, readSettings, settingsQuery, startHours } from "./replay";
 
 describe("the replay's address", () => {
   it("gives back the settings it was written from", () => {
-    const settings = { route: "caribbean", rig: "rotors", departure: 3, direction: "back", frame: "square", rate: 48, autoplay: true, title: "Kites → west" } as const;
+    const settings = { route: "caribbean", rig: "rotors", departure: 3, direction: "back", frame: "square", rate: 48, autoplay: true, fromDeparture: true, title: "Kites → west" } as const;
     expect(readSettings(settingsQuery(settings))).toEqual(settings);
   });
 
   it("falls back to the defaults for values it does not offer", () => {
     expect(readSettings("?rig=sails&departure=-1&rate=7&frame=portrait&direction=up")).toEqual({
-      route: undefined, rig: "kite", departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, title: undefined,
+      route: undefined, rig: "kite", departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, fromDeparture: false, title: undefined,
     });
   });
 });
@@ -49,5 +49,20 @@ describe("the replay's caption", () => {
     const older = { departures: index.departures } as PassageIndex;
     expect(passageCaption(older, kite, "Guadeloupe", 0, "out", undefined).caption)
       .toBe("A 140 m cargo ship with a 3,200 m² towing kite leaves Rotterdam on 2018-02-15.");
+  });
+});
+
+describe("where a replay starts", () => {
+  const leg = { columns: { t: [0, 100, 300], lat: [0, 0, 0], lon: [0, 0, 0], event: [0, 0, 1] } } as unknown as Leg;
+  const settings = readSettings("");
+
+  it("starts a kite's half a day before its first launch, or at departure where asked", () => {
+    expect(startHours(leg, settings)).toBe(18);
+    expect(startHours(leg, { ...settings, fromDeparture: true })).toBe(0);
+  });
+
+  it("starts at departure for a deck rig or a kite never launched", () => {
+    expect(startHours(leg, { ...settings, rig: "wings" })).toBe(0);
+    expect(startHours({ columns: { ...leg.columns, event: [0, 0, 0] } } as unknown as Leg, settings)).toBe(0);
   });
 });

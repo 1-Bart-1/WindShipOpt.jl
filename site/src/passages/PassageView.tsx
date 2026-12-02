@@ -11,8 +11,10 @@ import {
   RIG_BRAND,
   RIG_LABELS,
   rigColour,
+  firstPattern,
   stateAt,
   Timeline,
+  type KitePattern,
   type Leg,
   type PassageDesign,
   type PassageIndex,
@@ -136,7 +138,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
             </SceneFrame>
             <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}
 >
-              {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} timeline={timeline} />}
+              {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} firstPattern={leg && firstPattern(leg)} timeline={timeline} />}
             </SceneFrame>
           </div>
           {leg && <div className="panel"><Panels leg={leg} baseline={baseline} colour={rigColour(rig)} timeline={timeline} /></div>}
@@ -243,6 +245,8 @@ interface ShipViewsProps {
   design: PassageDesign;
   /** the rig's state at a time [h] since leaving, undefined where there is none */
   stateOf: (hours: number) => PassageState | undefined;
+  /** the first cycle the kite flies, which the kite view shows faintly until it does */
+  firstPattern?: KitePattern;
   timeline: Timeline;
 }
 
@@ -270,7 +274,7 @@ export function ShipViews(props: ShipViewsProps) {
 }
 
 /** The ship and rig of `design` framed as `view` asks, at the cursor of `timeline`. */
-function ShipCanvas({ design, view, stateOf, timeline }: ShipViewsProps & { view: ShipView }) {
+function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViewsProps & { view: ShipView }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ShipScene>(undefined);
   const state = useRef(stateOf);
@@ -283,6 +287,9 @@ function ShipCanvas({ design, view, stateOf, timeline }: ShipViewsProps & { view
     return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
   }, []);
   useEffect(() => { scene.current?.showDesign(design, view); }, [design, view]);
+  useEffect(() => { scene.current?.expectPattern(firstPattern); }, [design, view, firstPattern]);
+  const stowed = useRef<HTMLParagraphElement>(null);
+  const stowedWind = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     let frame = 0;
     const loop = () => {
@@ -290,6 +297,10 @@ function ShipCanvas({ design, view, stateOf, timeline }: ShipViewsProps & { view
       if (shown) scene.current?.update(shown, timeline.seconds);
       scene.current?.render();
       if (vane.current && scene.current) vane.current.style.transform = `rotate(${scene.current.windOnScreen()}deg)`;
+      if (stowed.current && scene.current) {
+        stowed.current.hidden = !scene.current.kiteStowed;
+        if (shown) stowedWind.current!.textContent = `apparent wind ${shown.apparentWind.toFixed(0)} m/s`;
+      }
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
@@ -298,6 +309,12 @@ function ShipCanvas({ design, view, stateOf, timeline }: ShipViewsProps & { view
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
+      {view === "kite" && (
+        <p ref={stowed} hidden className="pointer-events-none absolute left-1/2 top-1/4 -translate-x-1/2 whitespace-nowrap rounded bg-paper/85 px-1.5 text-center text-xs leading-snug">
+          <span className="block text-sm font-semibold">Kite stowed</span>
+          <span ref={stowedWind} />
+        </p>
+      )}
       {view === "ship" && (
         <p className="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-paper/80 px-1 text-[11px]">
           <span ref={vane} className="inline-block text-base leading-none text-rust">↑</span>apparent wind

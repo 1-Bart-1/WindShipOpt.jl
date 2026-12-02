@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { driveLabels } from "../explorer";
-import { rigNoun, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
+import { firstLaunch, rigNoun, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
 
 /** The frame sizes a replay is laid out in, by name. */
 export type Frame = "wide" | "square";
@@ -18,6 +18,9 @@ export const FRAMES: Record<Frame, { width: number; height: number; label: strin
 
 /** Playback speeds a replay offers [hours of passage per second]. */
 export const RATES = [8, 24, 48];
+
+/** Hours [h] of passage a kite replay shows before the kite's first launch. */
+const BEFORE_LAUNCH = 12;
 
 /** The rigs a replay can show the passage of. */
 export const REPLAY_RIGS = ["kite", "wings", "rotors"] as const;
@@ -35,6 +38,8 @@ export interface ReplaySettings {
   rate: number;
   /** whether it plays as soon as the passage is loaded */
   autoplay: boolean;
+  /** whether a kite replay starts at departure rather than shortly before the kite's first launch */
+  fromDeparture: boolean;
   /** title in place of the one the passage gives */
   title?: string;
 }
@@ -54,6 +59,7 @@ export function readSettings(search: string): ReplaySettings {
     frame: frame === "square" ? frame : "wide",
     rate: RATES.includes(rate) ? rate : 24,
     autoplay: query.get("autoplay") === "1",
+    fromDeparture: query.get("start") === "departure",
     title: query.get("title") || undefined,
   };
 }
@@ -68,8 +74,15 @@ export function settingsQuery(settings: ReplaySettings): string {
   query.set("frame", settings.frame);
   query.set("rate", String(settings.rate));
   if (settings.autoplay) query.set("autoplay", "1");
+  if (settings.fromDeparture) query.set("start", "departure");
   if (settings.title) query.set("title", settings.title);
   return query.toString();
+}
+
+/** Hours [h] after leaving that a replay of `leg` with `settings` starts at. */
+export function startHours(leg: Leg, settings: ReplaySettings): number {
+  const launch = settings.rig === "kite" && !settings.fromDeparture ? firstLaunch(leg) : undefined;
+  return launch === undefined ? 0 : Math.max(launch - BEFORE_LAUNCH, 0);
 }
 
 /** The two ends of a leg of a route labelled `label`, which leaves from Rotterdam on the way out. */

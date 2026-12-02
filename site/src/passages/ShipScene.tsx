@@ -16,11 +16,19 @@ export const CYCLE_SECONDS = 6;
 /** Points drawn along the pattern's dashed loop. */
 const LOOP_POINTS = 96;
 
-/** Lowest height of the camera above the water [m]. */
-const LOWEST_EYE = 2;
+/** Distance [m] ahead of the kite view's camera it turns about when dragged, so a drag looks round. */
+const LOOK_AHEAD = 20;
 
-/** Seconds the ship view's camera takes to settle on a new framing; the kite view's follows its pattern at once. */
+/** Lowest height of the camera above the water [m]. */
+const LOWEST_EYE = 1.5;
+
+/** Seconds the ship view takes to settle on a new framing, and the kite view, which turns with its pattern at once, to narrow its field of view; it widens faster. */
 const CAMERA_SETTLING = 0.4;
+const NARROWING = 1.5;
+const WIDENING = 0.1;
+
+/** Opacity of the loop the kite last flew, or will fly first, while it is stowed. */
+const STOWED_LOOP = 0.35;
 
 /** What the ship scene frames: the ship with its rig close by, or the kite flying its pattern. */
 export type ShipView = "ship" | "kite";
@@ -119,6 +127,16 @@ export function fitAbove(top: number, half: number): { half: number; pitch: numb
   return { half: high, pitch: pitchOf(high) };
 }
 
+/** A stand-in cycle in the middle of the wind window downwind of the ship at `state`, to frame the kite view where no flown cycle is known. */
+function windowPattern(state: PassageState): KitePattern {
+  const samples = Array.from({ length: 16 }, (_, k) => (2 * Math.PI * k) / 16);
+  return {
+    azimuth: samples.map((angle) => state.apparentAngle + 180 + 30 * Math.sin(angle)),
+    elevation: samples.map((angle) => 22 + 12 * Math.sin(2 * angle)),
+    period: 1,
+  };
+}
+
 /** Camera position, target and vertical field of view [deg]. */
 interface Framing {
   position: THREE.Vector3;
@@ -143,9 +161,12 @@ export class ShipScene {
   private view: ShipView = "ship";
   private streaks: { line: THREE.Line; offset: number }[] = [];
   private spinAngle = 0;
-  /** Direction the apparent wind blows towards, on the water. */
+  /** Direction the apparent wind blows towards, and the middle of the streaks that drift along it. */
   private wind = new THREE.Vector3(-1, 0, 0);
+  private windCentre = new THREE.Vector3();
   private seconds?: number;
+  /** The cycle the kite last flew, or before it first flies the one it will: the kite view frames it while the kite is stowed. */
+  private restingPattern?: KitePattern;
   /** Framing the camera eases towards; undefined once the viewer moves it. */
   private framing?: Framing;
   private framed = false;
@@ -176,6 +197,16 @@ export class ShipScene {
     this.framed = false;
   }
 
+  /** Whether the kite is stowed on deck; false for a ship without a kite. */
+  get kiteStowed(): boolean {
+    return Boolean(this.kite) && !this.kite!.visible;
+  }
+
+  /** Frame the kite view on `pattern`, the first cycle the kite will fly, until it flies. */
+  expectPattern(pattern: KitePattern | undefined) {
+    this.restingPattern = pattern;
+  }
+
   /** Rebuild the ship and rig of `design`, framed as `view` asks. */
   showDesign(design: PassageDesign, view: ShipView) {
     this.design = design;
@@ -200,7 +231,8 @@ export class ShipScene {
     this.addStreaks();
     this.framing = this.shipFraming(design);
     this.framed = false;
-    this.controls.maxPolarAngle = view === "ship" ? Math.PI / 2 - 0.02 : Math.PI;
+    this.updateCamera(0);
+    this.framed = view === "ship";
   }
 
   /** The deck and the rig on it, from low on the starboard quarter, backed off on a tall frame and closer on a wide one. */
@@ -229,7 +261,7 @@ export class ShipScene {
     const across = Math.max(...points.map((point) => Math.abs(Math.atan2(point.dot(side), point.dot(heading))))) + margin;
     const { half, pitch } = fitAbove(top, Math.atan(Math.tan(across) / TOP / this.camera.aspect));
     const look = heading.clone().multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
-    return { position, target: position.clone().addScaledVector(look, design.tether_length!), fov: THREE.MathUtils.radToDeg(2 * half) };
+    return { position, target: position.clone().addScaledVector(look, LOOK_AHEAD), fov: THREE.MathUtils.radToDeg(2 * half) };
   }
 
   private addWing(design: PassageDesign, position: number, offset: number) {
@@ -294,7 +326,7 @@ export class ShipScene {
     const resolution = new THREE.Vector2(this.host.clientWidth, this.host.clientHeight);
     const dash = design.tether_length! * 0.015;
     this.tether = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("ink"), linewidth: 2, resolution }));
-    this.loop = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("rust"), linewidth: 3, dashed: true, dashSize: dash, gapSize: dash * 0.7, resolution }));
+    this.loop = new Line2(new LineGeometry(), new LineMaterial({ color: brandColour("rust"), linewidth: 3, transparent: true, dashed: true, dashSize: dash, gapSize: dash * 0.7, resolution }));
     for (const line of [this.tether, this.loop]) {
       line.frustumCulled = false;
       this.root.add(line);
@@ -339,25 +371,29 @@ export class ShipScene {
     const { pattern } = state;
     const flying = Boolean(pattern) && state.flying;
     this.kite.visible = flying;
-    this.bundle!.visible = !flying;
+    this.bundle!.visible = !flying && this.view === "ship";
     this.tether!.visible = flying;
-    this.loop!.visible = flying && pattern?.period !== 0;
-    if (!pattern || !flying) {
-      this.framed = false;
-      return;
-    }
-    const pose = cyclePose(pattern, pattern.period === 0 ? 0 : seconds / CYCLE_SECONDS);
+    if (flying && pattern!.period > 0) this.restingPattern = pattern;
+    const shown = flying ? pattern! : this.view === "kite" ? this.restingPattern : undefined;
+    this.loop!.visible = Boolean(shown) && shown!.period > 0;
+    this.loop!.material.opacity = flying ? 1 : STOWED_LOOP;
+    if (this.loop!.visible) this.drawLoop(design, shown!);
+    if (this.framing && this.view === "kite") this.framing = this.kiteFraming(design, shown ?? windowPattern(state));
+    if (!flying) return;
+    const pose = cyclePose(pattern!, pattern!.period === 0 ? 0 : seconds / CYCLE_SECONDS);
     const anchor = this.tetherAnchor(design);
     const position = this.kitePosition(design, pose.azimuth, pose.elevation);
     this.kite.position.copy(position);
     this.kite.quaternion.copy(kiteAttitude(pose.azimuth, pose.elevation, pose.nose, pose.pitch));
     this.tether!.geometry.setPositions([...anchor.toArray(), ...position.toArray()]);
+  }
+
+  private drawLoop(design: PassageDesign, pattern: KitePattern) {
     this.loop!.geometry.setPositions(Array.from({ length: LOOP_POINTS + 1 }, (_, k) => {
       const point = cyclePose(pattern, k / LOOP_POINTS);
       return this.kitePosition(design, point.azimuth, point.elevation).toArray();
     }).flat());
     this.loop!.computeLineDistances();
-    if (this.framing && this.view === "kite") this.framing = this.kiteFraming(design, pattern);
   }
 
   private updateStreaks(state: PassageState, dt: number) {
@@ -370,6 +406,7 @@ export class ShipScene {
     const angle = THREE.MathUtils.degToRad(state.apparentAngle);
     const direction = new THREE.Vector3(-Math.cos(angle), 0, -Math.sin(angle));
     this.wind.copy(direction);
+    this.windCentre.copy(centre);
     const across = new THREE.Vector3(-direction.z, 0, direction.x);
     const length = reach * 0.12;
     const travel = dt * (0.3 + state.apparentWind / 40);
@@ -391,18 +428,20 @@ export class ShipScene {
   /** Ease the camera towards its framing, unless the viewer has moved it. */
   private updateCamera(dt: number) {
     if (!this.framing) return;
-    const share = this.framed && this.view === "ship" ? 1 - Math.exp(-dt / CAMERA_SETTLING) : 1;
-    this.framed = true;
+    const ease = (seconds: number) => (this.framed ? 1 - Math.exp(-dt / seconds) : 1);
+    const share = this.view === "ship" ? ease(CAMERA_SETTLING) : 1;
     this.camera.position.lerp(this.framing.position, share);
     this.controls.target.lerp(this.framing.target, share);
-    this.camera.fov += (this.framing.fov - this.camera.fov) * share;
+    const zoom = this.view === "ship" ? share : ease(this.framing.fov > this.camera.fov ? WIDENING : NARROWING);
+    this.camera.fov += (this.framing.fov - this.camera.fov) * zoom;
+    this.framed = true;
     this.camera.updateProjectionMatrix();
   }
 
-  /** Direction on screen the apparent wind blows towards at the ship [deg clockwise from up]. */
+  /** Direction on screen the apparent wind blows towards, as the streaks drift [deg clockwise from up]. */
   windOnScreen(): number {
-    const from = new THREE.Vector3(0, 0, 0).project(this.camera);
-    const to = this.wind.clone().multiplyScalar(this.design?.length ?? 1).project(this.camera);
+    const from = this.windCentre.clone().project(this.camera);
+    const to = this.windCentre.clone().addScaledVector(this.wind, (this.design?.length ?? 1) * 0.25).project(this.camera);
     return THREE.MathUtils.radToDeg(Math.atan2(to.x - from.x, (to.y - from.y) / this.camera.aspect));
   }
 

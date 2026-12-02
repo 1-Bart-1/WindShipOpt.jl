@@ -168,5 +168,5 @@ function Pulls({ polars, bin }: { polars: RigPolar[]; bin: number }) {
 function RigCanvas({ design, state, running }: { design: PassageDesign; state?: PassageState; running: boolean }) {
   const clock = useRef(new Timeline()).current;
   useClock(clock, running);
-  return <div className="absolute inset-0"><ShipViews design={design} stateOf={() => state} timeline={clock} /></div>;
+  return <div className="absolute inset-0"><ShipViews design={design} stateOf={() => state} firstPattern={state?.pattern} timeline={clock} /></div>;
 }
