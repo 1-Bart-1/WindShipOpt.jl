@@ -878,10 +878,14 @@ const FLYING_WIND_TOLERANCE = 0.05
 
 Wind speeds [m/s] and [`pattern_table`](@ref) of `wind_speeds` with a row added at the
 lowest wind at which the kite flies on any course, bisected to within
-`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies.
+`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies. A table
+without a course or side weight is empty and kept nowhere.
 """
 function flying_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights)
+    if isempty(courses) || isempty(side_weights)
+        return wind_speeds, fill(NO_PATTERN, length.((wind_speeds, courses, side_weights)))
+    end
     forces = pattern_table(model, max_force, assumptions, wind_speeds, courses, side_weights)
     first_flying = findfirst(==(lowest_flying_wind(wind_speeds, forces)), wind_speeds)
     something(first_flying, 1) == 1 && return wind_speeds, forces
