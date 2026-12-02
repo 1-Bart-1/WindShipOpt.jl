@@ -683,11 +683,12 @@ function kite_model(area, aspect_ratio, assumptions::Assumptions, frame=nothing)
            tether_mass / 2
     polar = kite_polar(aspect_ratio, frame, assumptions)
     stall = argmax(polar.lift)
+    lift_loss_radius = assumptions[:kite_turn_loss_radius] * span
     model = KiteModel(area, mass, tether_length, env.air_density, env.gravity, polar,
         flight_drag(assumptions, frame) + tether_drag,
         lift_angle(polar, 0.05),
         polar.angle_of_attack[stall] - deg2rad(assumptions[:kite_stall_margin]),
-        assumptions[:kite_min_turn_radius] * span, false)
+        lift_loss_radius, lift_loss_radius, false)
     return model, max_force, tether_diameter
 end
 
@@ -844,7 +845,7 @@ function rigid_kite_model(area, assumptions::Assumptions)
         env.air_density, env.gravity, polar, 0.0, lift_angle(polar, 0.05),
         polar.angle_of_attack[argmax(polar.lift)] -
         deg2rad(assumptions[:kite_stall_margin]),
-        assumptions[:rigid_min_turn_radius] * span, true)
+        assumptions[:rigid_min_turn_radius] * span, 0.0, true)
     airframe = RigidAirframe(mass, assumptions[:rigid_hover_power_per_mass] * mass)
     return model, max_force, tether_diameter, airframe
 end
@@ -877,10 +878,14 @@ const FLYING_WIND_TOLERANCE = 0.05
 
 Wind speeds [m/s] and [`pattern_table`](@ref) of `wind_speeds` with a row added at the
 lowest wind at which the kite flies on any course, bisected to within
-`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies.
+`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies. A table
+without a course or side weight is empty and kept nowhere.
 """
 function flying_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights)
+    if isempty(courses) || isempty(side_weights)
+        return wind_speeds, fill(NO_PATTERN, length.((wind_speeds, courses, side_weights)))
+    end
     forces = pattern_table(model, max_force, assumptions, wind_speeds, courses, side_weights)
     first_flying = findfirst(==(lowest_flying_wind(wind_speeds, forces)), wind_speeds)
     something(first_flying, 1) == 1 && return wind_speeds, forces
@@ -979,14 +984,15 @@ function lei_kite_launchable(area, assumptions::Assumptions)
 end
 
 """
-    lei_kite_rig(area, hull, assumptions)
+    lei_kite_rig(area, hull, assumptions; courses=KITE_COURSES)
 
-Leading-edge inflatable kite of projected `area` [m^2] on `hull`, launched, flown and towing
-as the ram-air kite; `nothing` where it is larger than [`largest_lei_kite_area`](@ref).
+Leading-edge inflatable kite of projected `area` [m^2] on `hull` with its pattern table over
+`courses` [rad], launched, flown and towing as the ram-air kite; `nothing` where it is
+larger than [`largest_lei_kite_area`](@ref).
 """
-function lei_kite_rig(area, hull::Hull, assumptions::Assumptions)
+function lei_kite_rig(area, hull::Hull, assumptions::Assumptions; courses=KITE_COURSES)
     area <= largest_lei_kite_area(assumptions) || return nothing
-    return KiteRig(area, assumptions[:lei_aspect_ratio], hull, assumptions;
+    return KiteRig(area, assumptions[:lei_aspect_ratio], hull, assumptions; courses,
         frame=TubeFrame())
 end
 
@@ -1096,19 +1102,20 @@ end
 
 """
     CombinedRig(kite_area, kite_aspect_ratio, standing_type, standing_area, hull,
-                assumptions; layout...)
+                assumptions; courses=KITE_COURSES, layout...)
 
-Kite of projected `kite_area` [m^2] and `kite_aspect_ratio` towing from its
-[`launch_mast_position`](@ref), over `standing_area` [m^2] of `standing_type` (`WingRig` or
-`RotorRig`) behind the [`launch_mast_reserve`](@ref) in the `layout` of its keywords
-`columns` and `in_column`, or `nothing` if those do not fit.
+Kite of projected `kite_area` [m^2] and `kite_aspect_ratio` with its pattern table over
+`courses` [rad], towing from its [`launch_mast_position`](@ref), over `standing_area`
+[m^2] of `standing_type` (`WingRig` or `RotorRig`) behind the
+[`launch_mast_reserve`](@ref) in the `layout` of its keywords `columns` and `in_column`, or
+`nothing` if those do not fit.
 """
 function CombinedRig(kite_area, kite_aspect_ratio, standing_type, standing_area,
-        hull::Hull, assumptions::Assumptions; layout...)
+        hull::Hull, assumptions::Assumptions; courses=KITE_COURSES, layout...)
     standing = standing_type(standing_area, hull, assumptions;
         forward_reserve=launch_mast_reserve(hull, assumptions), layout...)
     isnothing(standing) && return nothing
-    kite = KiteRig(kite_area, kite_aspect_ratio, hull, assumptions;
+    kite = KiteRig(kite_area, kite_aspect_ratio, hull, assumptions; courses,
         attach_position=launch_mast_position(hull, assumptions))
     return CombinedRig(kite, standing)
 end
@@ -1170,6 +1177,20 @@ function rig_force(down::DownRig, env::Environment, wind_10m, true_angle, ship_s
 end
 
 standing_rig(down::DownRig) = down
+
+"""
+    lifted(rig, rise)
+
+`rig` standing `rise` [m] higher above the water: the feet of wings and rotors and the
+tether attachment of a kite.
+"""
+lifted(rig::Union{WingRig, RotorRig}, rise) =
+    with_changed(rig; foot_height=rig.foot_height + rise)
+lifted(rig::KiteRig, rise) = with_changed(rig; attach_height=rig.attach_height + rise)
+lifted(rig::CombinedRig, rise) = CombinedRig(lifted(rig.kite, rise),
+    lifted(rig.standing, rise))
+lifted(down::DownRig, rise) = with_changed(down; rig=lifted(down.rig, rise))
+lifted(::Nothing, rise) = nothing
 
 """
     rig_height(rig)

@@ -196,7 +196,7 @@ input_header = "\\toprule\nInput & Value & Range & Unit & Source \\\\\n\\midrule
 "words of an input's name printed otherwise in the input table"
 input_words = Dict("e" => "e-", "teu" => "TEU", "ceu" => "CEU", "usd" => "USD",
     "eur" => "EUR", "ets" => "EU ETS", "vlsfo" => "VLSFO", "holtrop" => "Holtrop",
-    "froude" => "Froude")
+    "froude" => "Froude", "uv" => "UV")
 
 """
     input_label(name)
@@ -233,13 +233,16 @@ input_derivations = Dict(
         :lei_tube_surface, :lei_max_force_per_area))...,
     :single_skin_glide_factor => "sec:det_single", :single_skin_line_ratio => "sec:det_single",
     :tether_stress => "sec:det_kite", :tether_length_ratio => "sec:det_kite",
-    :kite_min_turn_radius => "sec:det_kite", :control_unit_mass_per_force => "sec:det_kite",
+    :kite_turn_loss_radius => "sec:det_kite", :control_unit_mass_per_force => "sec:det_kite",
     :kite_flight_drag => "sec:det_kite", :kite_landing_max_wind => "sec:det_kite",
     :kite_launch_sea_wind => "sec:det_kite", :kite_launch_max_wind => "sec:det_kite",
     :kite_max_wind => "sec:det_kite",
     :canopy_life => "sec:det_canopy_life",
     :canopy_rib_cloth_ratio => "app:canopy_cells",
-    :canopy_cell_width => "app:canopy_cells",
+    :canopy_chord_cells => "app:canopy_cells",
+    (name => "sec:cloth_check" for name in (:canopy_skin_radius_ratio,
+        :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
+        :canopy_cloth_margin))...,
     :canopy_mass_overhead => "app:canopy_mass",
     :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
@@ -490,6 +493,10 @@ function service_range()
     return "(" * join([common; others], "; ") * ")"
 end
 
+"share of time each rig is out of service at its goal, the same for all [-]"
+out_of_service_goal() = only(unique(assumptions[Symbol(out_of_service_inputs[rig])]
+                                    for rig in rig_names))
+
 """
     goal_rows()
 
@@ -700,7 +707,8 @@ function size_limits(table, row, bare, rival, rival_cost)
     table["cost"][row]
     design = ShipDesign(Symbol(table["drive"][row]), study_hull(ship);
         rig_size(rig, area)...)
-    built = Ship(design, assumptions; route=Symbol(table["route"][row])).rig
+    built = Ship(design, assumptions; route=Symbol(table["route"][row]),
+        courses=Float64[]).rig
     crash = WindShipOpt.crash_cost(built, assumptions)
     work, trips = yearly_trips(table, row, table["route"][row])
     return (; ship, rig, area, crash, saving=percent_saving(cost, bare), rival,
@@ -1310,12 +1318,13 @@ end
     rig_price(table, row)
 
 Price [USD] of the rig of `row` of class table `table`, the capital of its ship less that
-of the same ship without a rig, and that rig ship; `nothing` where today's model fits the
-rig of `row` on no hull of its class.
+of the same ship without a rig, and that rig ship with any kite flying no course;
+`nothing` where today's model fits the rig of `row` on no hull of its class.
 """
 function rig_price(table, row)
     class, drive = ship_classes()[table["class"][row]], Symbol(table["drive"][row])
-    ship = Ship(ShipDesign(drive, class; row_size(table, row)...), assumptions)
+    ship = Ship(ShipDesign(drive, class; row_size(table, row)...), assumptions;
+        courses=Float64[])
     isnothing(ship) && return nothing
     retractable = table["retractable"][row] == "true"
     bare = Ship(ShipDesign(drive, class), assumptions)
@@ -1367,6 +1376,56 @@ function cell_market(table, cell, rig)
     price, _ = rig_price(table, row)
     return (; ships, units=ships * table["units"][row], area=ships * table["area"][row],
         sales=ships * price, cell_saving(table, cell, rig)...)
+end
+
+"""
+    yearly_market(table, cell, rig)
+
+What the makers of `rig` sell a year [USD] to every ship of a [`fleet_cells`](@ref) cell of
+class table `table` fitted with its best size: the rig without the parts wear replaces,
+sold once per rig life (`once`), and its maintenance, lost units and the parts its flight
+hours and launches wear out (`recurring`), also on each departure's flight hours
+(`departures`).
+"""
+function yearly_market(table, cell, rig)
+    row = cell.best[rig]
+    price, ship = rig_price(table, row)
+    _, trips = yearly_trips(table, row, cell.route)
+    once = (price - WindShipOpt.worn_part_price(ship.rig, assumptions)) /
+           assumptions[lifetime_inputs[rig]]
+    standing = WindShipOpt.rig_maintenance(ship.rig, price, assumptions) +
+               WindShipOpt.yearly_crash_cost(ship.rig, assumptions) +
+               trips * table["launches"][row] *
+               WindShipOpt.cycle_wear_cost(ship.rig, assumptions)
+    flown(share) = trips * share * 24table["days"][row] *
+                   WindShipOpt.wear_cost(ship.rig, assumptions)
+    recurring(share) = cell.ships * (standing + flown(share))
+    return (; once=cell.ships * once, recurring=recurring(table["flight_share"][row]),
+        departures=recurring.(table["departure_flight_shares"][row]))
+end
+
+"""
+    rig_markets(table, margins)
+
+Per rig of the [`fleet_margins`](@ref) `margins` over cells of class table `table`, the
+[`market_sum`](@ref) of its [`yearly_market`](@ref) over the cells it is fitted to.
+"""
+rig_markets(table, margins) =
+    Dict(rig => market_sum([yearly_market(table, cell, rig) for (cell, _) in own])
+         for (rig, (; own)) in margins)
+
+"""
+    market_sum(markets)
+
+The `once` and `recurring` sales [USD a year] of [`yearly_market`](@ref)s `markets` summed,
+with the jackknife `error` over their shared departures of the recurring sales.
+"""
+function market_sum(markets)
+    recurring(departures) = sum(sum(market.departures[departures]) / length(departures)
+                                for market in markets)
+    return (; once=sum(market.once for market in markets),
+        recurring=sum(market.recurring for market in markets),
+        error=jackknife_error(recurring, length(first(markets).departures)))
 end
 
 """
@@ -1738,13 +1797,17 @@ end
     error_cell(value, standard_error; finest)
 
 LaTeX of `value` with its `standard_error`, the error to two significant digits and to
-`finest` decimals at the finest, and the value to the same place.
+`finest` decimals at the finest, and the value to the same place; no error where it rounds
+to 0 there.
 """
 function error_cell(value, standard_error; finest)
     magnitude = standard_error > 0 ?
                 floor(Int, log10(round(standard_error; sigdigits=2))) : 0
     digits = min(finest, 1 - magnitude)
-    format = Printf.Format("\\(%.$(max(digits, 0))f \\pm %.$(max(digits, 0))f\\)")
+    places = max(digits, 0)
+    iszero(round(standard_error; digits)) &&
+        return @sprintf("\\(%.*f\\)", places, round(value; digits))
+    format = Printf.Format("\\(%.$(places)f \\pm %.$(places)f\\)")
     return Printf.format(format, round(value; digits) + 0.0,
         round(standard_error; digits) + 0.0)
 end
@@ -2297,21 +2360,28 @@ end
 Name and text, per drive of the class table `table` and per rig of its
 [`fleet_margins`](@ref) there: the rig's margin over the next best with its error
 [billion USD a year] and in tank-to-wake CO2 on VLSFO, in fuel elsewhere [million t a
-year]; and the share [%] of the rigs' saving against no rig that their margins make up.
+year]; what its makers sell a year there, its [`rig_markets`](@ref) entry, with the error
+of the recurring part [billion USD a year], and the share [%] that recurs; and the share
+[%] of the rigs' saving against no rig that their margins make up.
 """
 function margin_numbers(table)
     numbers = Pair{String, String}[]
     for (drive, word) in drive_words
         margins = fleet_margins(fleet_cells(table, drive))
+        markets = rig_markets(table, margins)
         measure, measure_word, scale = drive == "vlsfo" ?
                                        (:carbon, "Carbon", 1e-12) : (:fuel, "Fuel", 1e-9)
         for (rig, (; own, margin, margin_error)) in margins
             name = word * macro_word(rig)
             kept = sum(getfield(cell_margin(table, cell, rig, next), measure)
                        for (cell, next) in own)
+            (; once, recurring, error) = markets[rig]
             push!(numbers,
                 "Margin$name" => error_cell(1e-9margin, 1e-9margin_error; finest=1),
-                "Margin$measure_word$name" => two_digits(scale * kept))
+                "Margin$measure_word$name" => two_digits(scale * kept),
+                "Makers$name" => error_cell(1e-9(once + recurring), 1e-9error; finest=1),
+                "MakersRecurringShare$name" =>
+                    whole_number(100recurring / (once + recurring)))
         end
         margin, saved = (sum(getfield(entry, measure) for entry in values(margins))
                          for measure in (:margin, :saved))
@@ -2454,9 +2524,7 @@ function recommendation_numbers(table)
 end
 
 "kinds of ship of `ship_kind_words`, rigs and drives whose cost saving the text quotes"
-recommendation_quotes = (("Container", "kite", ("vlsfo", "ammonia")),
-    ("Container", "rotors", ("ammonia",)), ("CarCarrier", "rotors", ("vlsfo", "ammonia")),
-    ("Bulk", "kite", ("vlsfo", "ammonia")), ("Bulk", "rotors", ("vlsfo", "ammonia")))
+recommendation_quotes = (("Bulk", "kite", ("vlsfo",)),)
 
 "kinds of ship the paper recommends a rig for: word in number macros, label, ship types"
 ship_types = (("Container", "Container ships", ("container",)),
@@ -2562,9 +2630,9 @@ life_limit_text(life) = isnan(life) ? "--" : @sprintf("\\num{%.0f}", 100round(li
     rig_lead_numbers(table)
 
 Name and text, from the [`rig_lead_rows`](@ref) of the class table `table`, of the
-[`verdict_text`](@ref) on container ships and on car carriers, the [`advice_text`](@ref),
-per drive the [`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO
-alone, and on container ships per drive where the kite falls behind the rotors.
+[`verdict_text`](@ref) on car carriers, the [`advice_text`](@ref), per drive the
+[`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO alone, and on
+container ships on VLSFO where the kite falls behind the rotors.
 """
 function rig_lead_numbers(table)
     rows = rig_lead_rows(table)
@@ -2576,12 +2644,10 @@ function rig_lead_numbers(table)
         drive == "ammonia" && filter!(answer -> first(answer) != "Carbon", answers)
         push!(numbers, ("Answer$name$word" => text for (name, text) in answers)...)
     end
-    for word in ("Container", "CarCarrier")
-        push!(numbers,
-            "Verdict$word" => verdict_text(filter(row -> row.word == word, rows)))
-    end
+    push!(numbers,
+        "VerdictCarCarrier" => verdict_text(filter(row -> row.word == "CarCarrier", rows)))
     for row in rows
-        row.word == "Container" || continue
+        (row.word, row.drive) == ("Container", "vlsfo") || continue
         name = row.drive_word * row.word
         push!(numbers, "KiteLifeLimit$name" => life_limit_text(row.life),
             "KiteLossLimit$name" => crash_cell(row.losses))
@@ -2802,29 +2868,41 @@ where they advise alike.
 function advice_text(rows)
     drives = sort(unique(row.drive for row in rows); by=drive -> drive != "ammonia")
     texts = [fuel_advice_text(filter(row -> row.drive == drive, rows)) for drive in drives]
-    length(drives) > 1 && allequal(texts) && return "On both fuels, fit $(first(texts))."
-    return join(["On $(fuel_names[drive]), fit $text." for (drive, text) in zip(drives, texts)],
+    length(drives) > 1 && allequal(texts) && return "On both fuels, $(first(texts))."
+    return join(["On $(fuel_names[drive]), $text." for (drive, text) in zip(drives, texts)],
         " ")
 end
+
+"`is` or `are`, as the last rig the [`advice`](@ref) of a [`rig_lead`](@ref) `lead` names"
+advice_verb(lead) = last(rig_subjects[last(advised_rigs(lead))]) == "leads" ? "is" : "are"
 
 """
     fuel_advice_text(rows; short=false)
 
-Text of the rig to fit on each ship type of rig lead `rows` of one drive by its
-[`advice`](@ref), ship types given the same rig named together, the most ship types last
-as the other ship types; `short` names the rigs without their articles and the last ship
-types "elsewhere".
+Text of the best rig on each ship type of rig lead `rows` of one drive by its
+[`advice`](@ref), rig first, ship types given the same rig named together, the most ship
+types last as the other ship types; `short` names the rigs without their articles and the
+last ship types "elsewhere", with no verb.
 """
 function fuel_advice_text(rows; short=false)
     labels = [row.label for row in rows]
-    groups = sort(grouped(advice.(rows; short), labels); by=group -> length(last(group)))
+    groups = sort(grouped(advice.(rows; short), rows); by=group -> length(last(group)))
     texts = String[]
-    for (i, (rig, names)) in enumerate(groups)
+    named = short
+    for (i, (rig, held)) in enumerate(groups)
+        names = [row.label for row in held]
         last_group = length(groups) > 1 && i == length(groups)
         where = last_group && short ? "elsewhere" :
                 last_group && length(names) > 1 ? "on the other ship types" :
                 ship_list(names, labels)
-        push!(texts, "$rig $where")
+        if !short && first(held).verdict == "none"
+            push!(texts, "no rig clearly saves $where")
+        elseif !named
+            push!(texts, "$rig $(advice_verb(first(held))) the best rig $where")
+            named = true
+        else
+            push!(texts, "$rig $where")
+        end
     end
     short && return join(texts, ", ")
     return length(texts) > 2 ? join(texts, ", ", ", and ") : join(texts, " and ")
@@ -2933,7 +3011,7 @@ end
 
 Name and text of the mean over the classes and routes of the class table `table` of how
 much more [%] the e-ammonia ship costs than the same ship on VLSFO without a rig, without
-a rig and with the rig that saves it most, and the share [%] of the premium that rig closes.
+a rig and with the rig that saves it most.
 """
 function premium_numbers(table)
     without, with = Float64[], Float64[]
@@ -2950,8 +3028,7 @@ function premium_numbers(table)
         push!(with, -percent_saving(minimum(table["cost"][rigged]), reference))
     end
     return ["PremiumNoRig" => whole_number(mean(without)),
-        "PremiumBestRig" => whole_number(mean(with)),
-        "PremiumClosed" => whole_number(100 * (1 - mean(with) / mean(without)))]
+        "PremiumBestRig" => whole_number(mean(with))]
 end
 
 """

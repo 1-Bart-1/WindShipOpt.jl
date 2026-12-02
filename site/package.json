@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "record": "node scripts/record.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.4",
@@ -17,6 +18,7 @@
     "@types/three": "^0.187.0",
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "^6.2.1",
+    "puppeteer-core": "^25.17.0",
     "tailwindcss": "^4.3.4",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",

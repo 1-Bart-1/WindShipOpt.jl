@@ -1227,7 +1227,7 @@ end
     canopy_tension_figure()
 
 From tether force to cloth tension on the reference kite: (a) the force balance at the force
-limit, (b) the strength margin of new cloth over the peak tension against the force limit,
+limit, (b) the strength margin of aged cloth over the peak tension against the kite's area,
 (c) tether force and cloth tension over one optimal cycle, with its mean and peak.
 """
 function canopy_tension_figure()
@@ -1237,10 +1237,12 @@ function canopy_tension_figure()
     times, forces = table["time"], table["tension"] ./ 1e6
     mean_force = sum(forces .* table["duration"]) / sum(table["duration"])
     peak_force = maximum(forces)
-    skin_radius = assumptions[:canopy_skin_radius]
+    chord = sqrt(area / assumptions[:kite_aspect_ratio])
+    skin_radius = assumptions[:canopy_skin_radius_ratio] * chord /
+                  assumptions[:canopy_chord_cells]
     tension(force) = 1e3force / area * skin_radius
     strength = assumptions[:canopy_cloth_specific_strength] *
-               assumptions[:canopy_cloth_weight] / 1e3
+               WindShipOpt.cloth_weight(assumptions, chord) / 1e3
     figure = Figure(size=(page_width, 330))
     balance = Axis(figure[1, 1]; autolimitaspect=1, limits=(-2.4, 7.3, -1.7, 2.2),
         title="(a) from tether force to cloth tension")
@@ -1271,38 +1273,54 @@ function canopy_tension_figure()
             estimate_text(strength / tension(peak_force))),
         fontsize=note_size, align=(:left, :bottom), color=category_colours[2],
         offset=clear_offset((:left, :bottom), pt(2)))
-    draw_cloth_margin!(Axis(figure[1, 2]; xlabel="force limit [kN/m²]",
-            ylabel="new strength / peak tension", yscale=log10,
-            title="(b) strength margin of new cloth"), strength, skin_radius)
+    draw_cloth_margin!(Axis(figure[1, 2]; xscale=log10,
+        xlabel=square_metres("projected area [", "]"),
+        ylabel="aged strength / peak tension", title="(b) strength margin of aged cloth"))
     colsize!(figure.layout, 1, Relative(0.55))
     save_figure("canopy_tension", figure)
 end
 
 """
-    draw_cloth_margin!(axis, strength, radius)
+    cloth_margin(inputs, area)
 
-Draw on `axis` the margin of cloth of `strength` [kN/m] on cells bulging to `radius` [m]
-over its peak tension against the force limit: at the canopy's mean pressure and on the top
-skin near the leading edge, with the force limits of the study and the margin of new
-paraglider cloth at 5.6 times the pressure of normal flight.
+Strength of aged cloth over the peak tension of the top skin near the leading edge of a
+ram-air kite of projected `area` [m^2] at `inputs`, on its own cloth weight.
 """
-function draw_cloth_margin!(axis, strength, radius)
+function cloth_margin(inputs, area)
+    chord = sqrt(area / inputs[:kite_aspect_ratio])
+    strength = WindShipOpt.aged_strength(inputs, WindShipOpt.cloth_weight(inputs, chord))
+    return strength / WindShipOpt.skin_tension(inputs, chord / inputs[:canopy_chord_cells])
+end
+
+"""
+    draw_cloth_margin!(axis)
+
+Draw on `axis` the [`cloth_margin`](@ref) against the kite's projected area at the low,
+base and high force limit, with the areas the class study searches and the range of the
+margin the cloth is held to, that of new paraglider cloth once aged.
+"""
+function draw_cloth_margin!(axis)
     entry = assumptions.entries[:kite_max_force_per_area]
-    leading_edge = 1 + 1 / 0.8
-    limits = range(0.3, 2.0; length=50)
-    margin = strength ./ (limits .* radius)
-    vspan!(axis, entry.low, entry.high; color=(:gray, 0.15))
-    hspan!(axis, 3.94, 6.0; color=(category_colours[2], 0.2),
-        label="new paraglider cloth")
-    lines!(axis, limits, margin; color=palette[1], label="mean pressure")
-    lines!(axis, limits, margin ./ leading_edge; color=palette[1], linestyle=:dash,
-        label="top skin, leading edge")
-    axislegend(axis; position=:rt)
-    text!(axis, (entry.low + entry.high) / 2, 2.6; text="studied", fontsize=note_size,
+    margin = assumptions.entries[:canopy_cloth_margin]
+    searched = size_bounds(first(values(ship_classes())))["kite"]
+    areas = exp.(range(log(50), log(100000); length=80))
+    vspan!(axis, searched...; color=(:gray, 0.15))
+    hspan!(axis, margin.low, margin.high; color=(category_colours[2], 0.2),
+        label="aged paraglider cloth")
+    for (limit, linestyle) in
+        ((entry.low, :dot), (entry.value, :solid), (entry.high, :dash))
+        inputs = with_value(assumptions, :kite_max_force_per_area, limit)
+        lines!(axis, areas, cloth_margin.(Ref(inputs), areas); color=palette[1], linestyle,
+            label=@sprintf("%.1f kN/m²", limit))
+    end
+    axislegend(axis; position=:rt, rowgap=0, patchsize=(pt(12), pt(6)))
+    text!(axis, sqrt(prod(searched)), 1.6; text="searched", fontsize=note_size,
         align=(:center, :bottom), color=:gray40)
-    xlims!(axis, first(limits), last(limits))
-    ylims!(axis, 2.5, 600.0)
-    axis.yticks = [3, 5, 10, 20, 50, 100, 200]
+    xlims!(axis, first(areas), last(areas))
+    ylims!(axis, 1.5, 100.0)
+    axis.yscale = log10
+    axis.yticks = [2, 3, 5, 10, 20, 50]
+    axis.xticks = ([100, 1000, 10000, 100000], ["100", "1000", "10000", "100000"])
 end
 
 "the indices of the longest unbroken run of `true` in `flags`"
@@ -2042,30 +2060,25 @@ end
 """
     fleet_margin_figure()
 
-Per drive, a bar for each rig of the [`fleet_margins`](@ref) of every rig of the class
-study: what it saves a year against no rig on the classes and routes it suits best, pale,
-and the part of that it saves over the next best rig, solid, with its error.
+Per drive, two bars for each rig of the [`fleet_margins`](@ref) of every rig of the class
+study: what it saves a year against no rig on the classes and routes it is fitted to, pale,
+and the part of that it saves over the next best rig, solid, with its error; and under it
+its [`rig_markets`](@ref) there, sold once, grey, and recurring, hatched, with its error.
 """
 function fleet_margin_figure()
     table = class_table()
-    figure = Figure(size=(column_width, 150))
+    figure = Figure(size=(column_width, 220))
     for (k, (drive, title)) in enumerate(drive_panels)
         margins = fleet_margins(fleet_cells(table, drive))
+        markets = rig_markets(table, margins)
         rigs = [rig for rig in class_rigs if haskey(margins, rig)]
         axis = Axis(figure[k, 1]; title, yticks=(eachindex(rigs), rig_label.(rigs)),
-            xlabel=k == length(drive_panels) ? "saving [billion USD a year]" : "",
+            xlabel=k == length(drive_panels) ? "billion USD a year" : "",
             ygridvisible=false, yticksize=0)
         for (i, rig) in enumerate(rigs)
-            (; saved, margin, margin_error) = margins[rig]
             j = findfirst(==(rig), class_rigs)
-            fill_rect!(axis, Rect2f(0, i - 0.35, 1e-9saved, 0.7), range_colour(j))
-            fill_rect!(axis, Rect2f(0, i - 0.35, 1e-9margin, 0.7), palette[j])
-            rangebars!(axis, [i], [1e-9(margin - margin_error)],
-                [1e-9(margin + margin_error)]; direction=:x, color=:black,
-                whiskerwidth=pt(3))
-            text!(axis, 1e-9saved, i; text=margin_label(margin, margin_error, saved),
-                align=(:left, :center), fontsize=note_size,
-                offset=clear_offset((:left, :center), pt(2.5)))
+            margin_bar!(axis, i - 0.2, margins[rig], j)
+            market_bar!(axis, i + 0.2, markets[rig])
         end
         high = 1e-9maximum(entry.saved for entry in values(margins))
         limits!(axis, 0, 1.9high, length(rigs) + 0.5, 0.5)
@@ -2075,15 +2088,73 @@ function fleet_margin_figure()
 end
 
 """
+    margin_bar!(axis, y, margin, j)
+
+Draw on `axis` at `y` the [`fleet_margins`](@ref) entry `margin` of the `j`th rig of
+[`class_rigs`](@ref): its saving against no rig, pale, and its margin over the next best,
+solid, with its error, labelled.
+"""
+function margin_bar!(axis, y, margin, j)
+    (; saved, margin, margin_error) = margin
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9saved, 0.34), range_colour(j))
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9margin, 0.34), palette[j])
+    error_bar!(axis, y, margin, margin_error)
+    text!(axis, 1e-9saved, y; text=margin_label(margin, margin_error, saved),
+        align=(:left, :center), fontsize=note_size,
+        offset=clear_offset((:left, :center), pt(2.5)))
+end
+
+"""
+    market_bar!(axis, y, market)
+
+Draw on `axis` at `y` the [`market_sum`](@ref) `market`: what the rig's makers sell a year
+once, grey, and recurring, hatched, with the error of the recurring, labelled.
+"""
+function market_bar!(axis, y, market)
+    (; once, recurring, error) = market
+    grey = style_colour("guide")
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9once, 0.34), grey)
+    fill_rect!(axis, Rect2f(1e-9once, y - 0.17, 1e-9recurring, 0.34),
+        (background=white, stripe=grey))
+    error_bar!(axis, y, once + recurring, error)
+    text!(axis, 1e-9(once + recurring + error), y; text=market_label(market),
+        align=(:left, :center), fontsize=note_size,
+        offset=clear_offset((:left, :center), pt(2.5)))
+end
+
+"draw on `axis` at `y` the error bar of `value` ± `error` [USD a year]"
+error_bar!(axis, y, value, error) =
+    rangebars!(axis, [y], [1e-9(value - error)], [1e-9(value + error)]; direction=:x,
+        color=:black, whiskerwidth=pt(3))
+
+"""
     margin_label(margin, error, saved)
 
 Label of a rig's `margin` [USD a year] over the next best, as an [`estimate_text`](@ref),
 with its `error` to the same place, of its `saved` [USD a year] against no rig.
 """
-function margin_label(margin, error, saved)
-    places = max(0, 1 - floor(Int, log10(abs(rounded_estimate(1e-9margin)))))
-    return @sprintf("USD %s ± %.*f bn of %s bn", estimate_text(1e-9margin), places,
-        1e-9error, estimate_text(1e-9saved))
+margin_label(margin, error, saved) = @sprintf("USD %s bn of %s bn",
+    error_text(margin, error), estimate_text(1e-9saved))
+
+"""
+    market_label(market)
+
+Label of a [`market_sum`](@ref) `market` [USD a year]: what the rig's makers sell, and of
+that the recurring part with its error.
+"""
+market_label((; once, recurring, error)) = @sprintf("makers USD %s bn, %s recurring",
+    estimate_text(1e-9(once + recurring)), error_text(recurring, error))
+
+"""
+    error_text(value, error)
+
+`value` [USD] in billions as an [`estimate_text`](@ref), with its `error` to the same place
+where it does not round to 0 there.
+"""
+function error_text(value, error)
+    places = max(0, 1 - floor(Int, log10(abs(rounded_estimate(1e-9value)))))
+    iszero(round(1e-9error; digits=places)) && return estimate_text(1e-9value)
+    return @sprintf("%s ± %.*f", estimate_text(1e-9value), places, 1e-9error)
 end
 
 """
@@ -3498,9 +3569,11 @@ function missed_goals_figure()
                     offset=clear_offset(align, pt(2)))
             end
             picked = rows(prices, "ship" => ship)
-            middle = picked[argmin(abs.(prices["price"][picked] .- price_high / 1.4))]
-            text!(axes[2], prices["price"][middle],
-                percent_saving(prices["cost"][middle], bare); text="kite",
+            inner = picked[sortperm(prices["price"][picked])][2:end-1]
+            savings = percent_saving.(prices["cost"][inner], bare)
+            deck_goals = [goal[rig] for (_, rig) in rigs if rig != "kite"]
+            clear = argmax([minimum(abs.(saving .- deck_goals)) for saving in savings])
+            text!(axes[2], prices["price"][inner[clear]], savings[clear]; text="kite",
                 color=palette[1], fontsize=note_size, align=(:left, :bottom),
                 offset=clear_offset((:left, :bottom), pt(3)))
         end
@@ -3508,7 +3581,7 @@ function missed_goals_figure()
             [[PolyElement(color=(:gray50, 0.15)),
                     LineElement(color=:black, linewidth=goal_width)],
                 LineElement(color=:black, linewidth=goal_width, linestyle=:dot)],
-            ["goal, its range", "estimate"]; position=(1, 0.6))
+            ["goal, its range", "estimate"]; position=(1, 0.75))
     end
     save_figure("missed_goals", figure)
 end
@@ -3535,21 +3608,24 @@ reference_line!(axis, value=0; vertical=false, linestyle=:solid) =
     (vertical ? vlines! : hlines!)(axis, value; color=style_colour("guide"),
         linewidth=rule_width, linestyle)
 
-"inputs of the mass of a soft kite without its tether, each with its bound that lightens it"
-soft_mass_inputs = (canopy_flat_area_ratio=:low, canopy_cell_width=:high)
-
 """
-    soft_mass_bound(lightest)
+    bound_corners(names)
 
-`assumptions` with every one of [`soft_mass_inputs`](@ref) at the bound that makes a soft
-kite lightest, or heaviest where `lightest` is false.
+`assumptions` at each combination of the low and high bounds of the inputs `names`.
 """
-function soft_mass_bound(lightest)
-    return foldl(pairs(soft_mass_inputs); init=assumptions) do inputs, (name, light)
-        bound = lightest ? light : (light == :low ? :high : :low)
-        with_value(inputs, name, getfield(inputs.entries[name], bound))
-    end
+function bound_corners(names)
+    corners = Iterators.product(ntuple(_ -> (:low, :high), length(names))...)
+    return vec([foldl(zip(names, corner); init=assumptions) do inputs, (name, bound)
+                    with_value(inputs, name, getfield(inputs.entries[name], bound))
+                end for corner in corners])
 end
+
+"inputs with a range of the mass of a soft kite without its tether"
+soft_mass_inputs = (:canopy_flat_area_ratio, :canopy_chord_cells, :canopy_cloth_margin)
+
+"inputs with a range of the price of a ram-air canopy"
+canopy_price_ranged = (:canopy_cloth_base_price, :canopy_cloth_price_per_weight,
+    :canopy_cloth_series_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 """
     soft_kite_mass(area, inputs)
@@ -3579,13 +3655,6 @@ end
 "marker of a published wing or kite that flew, was built, or was only designed"
 status_markers = Dict("flown" => :circle, "built" => :rect, "designed" => :utriangle)
 
-"the assumptions at each pair of bounds of the VTOL kite's mass and its exponent"
-rigid_mass_bounds() = [with_value(with_value(assumptions, :rigid_mass,
-                           getfield(assumptions.entries[:rigid_mass], mass)),
-                           :rigid_mass_exponent,
-                           getfield(assumptions.entries[:rigid_mass_exponent], exponent))
-                       for mass in (:low, :high), exponent in (:low, :high)]
-
 """
     lei_kite_mass(area, inputs)
 
@@ -3594,11 +3663,6 @@ Mass [kg] of a leading-edge inflatable kite of projected `area` [m^2] without it
 """
 lei_kite_mass(area, inputs) = WindShipOpt.soft_kite_mass(area, inputs[:lei_aspect_ratio],
     1e3inputs[:lei_max_force_per_area] * area, inputs, WindShipOpt.TubeFrame())
-
-"the assumptions at each bound of the leading-edge inflatable kite's force limit per area"
-lei_mass_bounds() = [with_value(assumptions, :lei_max_force_per_area,
-                         getfield(assumptions.entries[:lei_max_force_per_area], bound))
-                     for bound in (:low, :high)]
 
 """
     single_skin_mass(area, inputs)
@@ -3635,15 +3699,16 @@ function kite_mass_figure()
     rigid_areas = exp.(range(log(10), log(2000); length=50))
     rigid_per_area(inputs) = WindShipOpt.rigid_kite_mass.(rigid_areas, Ref(inputs)) ./
                              rigid_areas
-    bounds = rigid_per_area.(rigid_mass_bounds())
+    bounds = rigid_per_area.(bound_corners((:rigid_mass, :rigid_mass_exponent)))
     mass_law!(axis, rigid_areas, rigid_per_area(assumptions), min.(bounds...),
         max.(bounds...), assumptions[:rigid_reference_area], rigid_colour)
     soft_areas = exp.(range(log(5), log(5000); length=50))
     per_area(inputs) = soft_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
-    mass_law!(axis, soft_areas, per_area(assumptions), per_area(soft_mass_bound(true)),
-        per_area(soft_mass_bound(false)), largest_soft, soft_colour)
+    soft_bounds = per_area.(bound_corners(soft_mass_inputs))
+    mass_law!(axis, soft_areas, per_area(assumptions), min.(soft_bounds...),
+        max.(soft_bounds...), largest_soft, soft_colour)
     lei_per_area(inputs) = lei_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
-    lei_bounds = lei_per_area.(lei_mass_bounds())
+    lei_bounds = lei_per_area.(bound_corners((:lei_max_force_per_area,)))
     mass_law!(axis, soft_areas, lei_per_area(assumptions), min.(lei_bounds...),
         max.(lei_bounds...), largest_lei, lei_colour)
     single = single_skin_mass.(soft_areas, Ref(assumptions)) ./ soft_areas
@@ -3679,8 +3744,14 @@ function kite_mass_figure()
             :solid),
         (WindShipOpt.SingleSkin(), assumptions[:kite_aspect_ratio], largest_soft,
             soft_colour, :dot))
-        price = WindShipOpt.canopy_price.(Ref(assumptions), price_areas, aspect_ratio,
-            Ref(frame))
+        price_at(inputs) = WindShipOpt.canopy_price.(Ref(inputs), price_areas,
+            aspect_ratio, Ref(frame))
+        price = price_at(assumptions)
+        if isnothing(frame)
+            bounds = price_at.(bound_corners(canopy_price_ranged))
+            band!(price_axis, price_areas, min.(bounds...), max.(bounds...);
+                color=(color, 0.18))
+        end
         built = price_areas .<= largest
         lines!(price_axis, price_areas, ifelse.(built, price, NaN); color, linestyle)
         lines!(price_axis, price_areas, ifelse.(built, NaN, price); color,
@@ -3978,8 +4049,8 @@ canopy_markers = Dict("paraglider" => :circle, "kite" => :rect, "parafoil" => :u
 
 Mean chord over cell width against mean chord of the ram-air canopies of
 data/canopy_cells.csv, its `kind`, `flat_area` [m^2], `flat_span` [m] and `cells`, and the
-rule of the model, the cells of `canopy_cell_width` at every chord between its bounds, solid
-over the mean chords of the kites the class study searches.
+rule of the model, `canopy_chord_cells` at every chord between its bounds, solid over the
+mean chords of the kites the class study searches.
 """
 function canopy_cells_figure()
     published = read_table(joinpath(root, "data", "canopy_cells.csv"))
@@ -3989,16 +4060,15 @@ function canopy_cells_figure()
     axis = Axis(figure[1, 1]; xscale=log10, yscale=log10, xlabel=L"mean chord $c$ [m]",
         ylabel=L"chord over cell width $c/w$",
         xticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        yticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        limits=(nothing, (0.8, 300)))
+        yticks=([3, 10, 30], ["3", "10", "30"]), limits=(nothing, (2.5, 60)))
     kite_areas = size_bounds(first(values(ship_classes())))["kite"]
     kite_chords = sqrt.(collect(kite_areas) ./ assumptions[:kite_aspect_ratio])
     vspan!(axis, kite_chords...; color=(:gray50, 0.15))
     line_chords = sort([exp.(range(log(0.8), log(160); length=60)); kite_chords...])
-    width = assumptions.entries[:canopy_cell_width]
-    band!(axis, line_chords, line_chords ./ width.high, line_chords ./ width.low;
-        color=(palette[1], 0.18))
-    rule = line_chords ./ width.value
+    cells = assumptions.entries[:canopy_chord_cells]
+    band!(axis, line_chords, fill(cells.low, length(line_chords)),
+        fill(cells.high, length(line_chords)); color=(palette[1], 0.18))
+    rule = fill(cells.value, length(line_chords))
     searched = minimum(kite_chords) .<= line_chords .<= maximum(kite_chords)
     beyond = .!(minimum(kite_chords) .< line_chords .< maximum(kite_chords))
     lines!(axis, line_chords, ifelse.(searched, rule, NaN); color=palette[1])
@@ -4014,7 +4084,7 @@ function canopy_cells_figure()
         PolyElement(color=(:gray50, 0.15))]
     axislegend(axis, entries, [kinds..., "model", "kites searched"]; position=:lt,
         nbanks=2, rowgap=0, colgap=pt(6), patchsize=(pt(12), pt(6)))
-    save(joinpath(figures, "canopy_cells.pdf"), figure; pt_per_unit=print_scale)
+    save_figure("canopy_cells", figure)
 end
 
 """

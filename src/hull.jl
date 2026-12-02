@@ -8,13 +8,13 @@ Fluid properties shared by all force models.
 """
 Base.@kwdef struct Environment
     "sea water density [kg/m^3]"
-    water_density::Float64 = 1025.0
+    water_density::Float64
     "sea water kinematic viscosity [m^2/s]"
-    water_viscosity::Float64 = 1.19e-6
+    water_viscosity::Float64
     "air density [kg/m^3]"
-    air_density::Float64 = 1.225
+    air_density::Float64
     "exponent of the power-law wind profile over the sea [-]"
-    shear_exponent::Float64 = 0.05
+    shear_exponent::Float64
     "gravitational acceleration [m/s^2]"
     gravity::Float64 = 9.81
 end
@@ -120,6 +120,23 @@ function Hull(length, beam, draft, block, assumptions::Assumptions;
         appendage_area=assumptions[:appendage_area_ratio] * length * draft,
         appendage_form_factor=assumptions[:appendage_form_factor])
 end
+
+"""
+    Hull(hull, draft)
+
+`hull` floating at `draft` [m]: wall-sided between its own draught and `draft`, its midship
+section keeping its bilge, its bulb and appendages as built.
+"""
+function Hull(hull::Hull, draft)
+    rise = hull.draft - draft
+    return with_changed(hull; draft,
+        displacement_volume=hull.displacement_volume - waterplane_area(hull) * rise,
+        midship_coefficient=1 - (1 - hull.midship_coefficient) * hull.draft / draft)
+end
+
+"waterplane area of `hull` [m^2]"
+waterplane_area(hull::Hull) =
+    hull.waterplane_coefficient * hull.waterline_length * hull.beam
 
 block_coefficient(hull::Hull; length=hull.length) =
     hull.displacement_volume / (length * hull.beam * hull.draft)

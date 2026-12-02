@@ -138,3 +138,37 @@ h3 {
 input[type="range"] {
   accent-color: var(--brand-ink);
 }
+
+html:has(.story) {
+  scroll-snap-type: y mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.story) {
+    scroll-behavior: smooth;
+  }
+}
+
+.story-section {
+  scroll-snap-align: start;
+}
+
+/* The ship and the kite's pattern side by side in a wide frame, the kite above the ship in a tall one. */
+.ship-views {
+  container-type: size;
+}
+
+.ship-views-split > * + * {
+  border-bottom-width: 2px;
+}
+
+@container (orientation: landscape) {
+  .ship-views-split {
+    flex-direction: row;
+  }
+
+  .ship-views-split > * + * {
+    border-bottom-width: 0;
+    border-left-width: 2px;
+  }
+}

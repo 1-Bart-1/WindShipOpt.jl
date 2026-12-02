@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A smoke run of the cluster's path on this machine, its Slurm jobs run by bin/local_slurm;
+# docs/paper_runs.md says what it tries. Ends once no job is left, failing unless the
+# smoke run finished.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export LOCAL_SLURM=$repo/output/local_slurm PATH=$repo/bin/local_slurm:$PATH
+mkdir -p "$LOCAL_SLURM"
+"$repo/bin/cluster" submit smoke
+while [ -n "$(squeue --me --noheader --format=%i)" ]; do sleep 10; done
+"$repo/bin/cluster" status | tee "$LOCAL_SLURM/status"
+grep -q "^smoke run .*, finished$" "$LOCAL_SLURM/status"
