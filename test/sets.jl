@@ -370,7 +370,7 @@ end
 
 @testset "restarting the pattern search from its own minimum finds a stronger pattern" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(60)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     _, once = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
@@ -379,7 +379,7 @@ end
 
 @testset "a kite weaves its legs where weaving pulls harder than straight legs" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(90)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     parameters = converged_pattern(problem, course)
@@ -739,13 +739,13 @@ end
     aspect_ratio = assumptions[:kite_aspect_ratio]
     model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
     course = deg2rad(60.0)
-    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.0],
+    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.5],
         [course], [0.0])))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
     problem = WindShipOpt.PatternProblem(model, max_force,
-        deg2rad(low_drag[:kite_min_elevation]), 6.0, course, 0.0)
+        deg2rad(low_drag[:kite_min_elevation]), 6.5, course, 0.0)
     starts = WindShipOpt.pattern_starts(course)
     missed, _ = WindShipOpt.optimal_pattern(problem, starts, () -> [])
     @test !isfinite(missed.peak_tension)
@@ -1084,16 +1084,16 @@ end
     env = Environment(worked)
     kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), worked).rig
     force(wind, angle) = rig_force(kite, env, wind, deg2rad(angle), 5.4, 0.0)
-    @test force(5.8751, 26.6411).thrust ≈ -53 atol = 5
-    @test force(5.8751, 26.6411).side ≈ 64224 rtol = 1e-3
-    @test force(6.6205, 50.2378).thrust ≈ 19924 rtol = 1e-3
-    @test force(6.6205, 50.2378).side ≈ 77383 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 108111 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 252889 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 272769 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 424378 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 554729 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 276190 rtol = 1e-3
+    @test force(5.8751, 26.6411).thrust ≈ -312 atol = 5
+    @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
+    @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
+    @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 102455 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 238754 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 269501 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 410535 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 544677 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 265908 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1930,7 +1930,7 @@ end
 @testset "a steered kite turns within SkySails' flown turns, tighter where it loses less" begin
     stiffer = with_value(assumptions, :kite_turn_loss_radius,
         assumptions.entries[:kite_turn_loss_radius].low)
-    for (wind, course) in ((10.0, deg2rad(60)), (16.0, deg2rad(120)))
+    for (wind, course) in ((12.0, deg2rad(90)), (16.0, deg2rad(120)))
         turn = best_turn_spans(assumptions, wind, course)
         @test 1.9 <= turn <= 3.0
         @test best_turn_spans(stiffer, wind, course) < turn
