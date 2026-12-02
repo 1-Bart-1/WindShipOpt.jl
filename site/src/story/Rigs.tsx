@@ -74,7 +74,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
             ))}
           </div>
         )}
-        <div className={`grid min-h-0 flex-1 gap-3 ${phone ? "" : "grid-cols-3"}`}>
+        <div className="grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
           {shown.map((polar) => (
             <figure key={polar.design.rig} className="panel relative min-h-[260px] overflow-hidden p-0">
               <figcaption className="label absolute left-3 top-2 z-10 rounded bg-paper px-1">
