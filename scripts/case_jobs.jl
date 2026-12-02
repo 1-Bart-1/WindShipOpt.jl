@@ -45,10 +45,9 @@ end
 """
     handed_out(jobs, count)
 
-Whether `count` departures go to `jobs`: there are jobs, and more departures than the run
-has threads.
+Whether `count` departures go to `jobs`: there are jobs, and departures to route.
 """
-handed_out(jobs, count) = !isnothing(jobs) && count > Threads.nthreads()
+handed_out(jobs, count) = !isnothing(jobs) && count > 0
 
 """
     shard_count(jobs, count)

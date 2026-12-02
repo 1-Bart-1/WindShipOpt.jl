@@ -4101,6 +4101,12 @@ end
     @test jobs.launches[2] == 2
 end
 
+@testset "a run job hands even one departure to the jobs, routing none itself" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0)
+    @test PaperRuns.handed_out(jobs, 1)
+    @test !PaperRuns.handed_out(jobs, 0) && !PaperRuns.handed_out(nothing, 100)
+end
+
 @testset "a resumed run routes only the departures its stopped run did not store" begin
     store_run(:draft, "code")
     directories = [mktempdir() for _ in handed_cases]
