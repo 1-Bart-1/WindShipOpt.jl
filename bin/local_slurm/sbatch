@@ -24,7 +24,7 @@ IFS=: read -r hours minutes seconds <<< "$time"
 export id after command state wall=$((10#$hours * 3600 + 10#$minutes * 60 + 10#$seconds))
 setsid bash -c '
     while [ -n "$after" ] && [ -e "$state/jobs/$after" ]; do sleep 1; done
-    timeout --kill-after=30 "$wall" bash -c "$command"
+    SLURM_JOB_ID=$id timeout --kill-after=30 "$wall" bash -c "$command"
     rm -f "$state/jobs/$id"' > "${output//%j/$id}" 2>&1 < /dev/null 9>&- &
 printf '%s\n%s\n' "$name" "$!" > "$state/jobs/$id"
 echo "$id"
