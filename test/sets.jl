@@ -671,8 +671,8 @@ end
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     course = deg2rad(60.0)
     winds = [6.0, 9.0]
-    flown = WindShipOpt.compute_pattern_table(model, max_force, assumptions, winds,
-        [course], [0.0])
+    flown, _ = WindShipOpt.solved_patterns(model, max_force, assumptions, winds, [course],
+        [0.0])
     thrust(force) = force.force[1] * cos(course) + force.force[2] * sin(course)
     @test isfinite(flown[1].peak_tension)
     @test thrust(flown[1]) > 0
@@ -721,14 +721,26 @@ end
     @test readdir(dirname(path)) == ["table.bin"]
 end
 
+@testset "a pattern table cut off mid-way keeps its solved columns and goes on" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    columns = joinpath(mktempdir(), "table.bin.columns")
+    kept = [WindShipOpt.PatternForce((1.0, 2.0, 3.0), 4.0, 5.0)]
+    WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
+    forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
+        deg2rad.([60.0, 90.0]), [0.0], columns)
+    @test forces[:, 1, 1] == kept
+    @test isfinite(forces[1, 2, 1].peak_tension)
+    @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
+end
+
 @testset "a kite without flight drag flies where every fixed start misses" begin
     # every fixed start misses in the light wind at which this kite starts to fly
     low_drag = with_value(assumptions, :kite_flight_drag, 0.0)
     aspect_ratio = assumptions[:kite_aspect_ratio]
     model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
     course = deg2rad(60.0)
-    flown = only(WindShipOpt.compute_pattern_table(model, max_force, low_drag, [6.0],
-        [course], [0.0]))
+    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.0],
+        [course], [0.0])))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
@@ -4099,6 +4111,12 @@ end
     @test jobs.launches[2] == 2
 end
 
+@testset "a run job hands even one departure to the jobs, routing none itself" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0)
+    @test PaperRuns.handed_out(jobs, 1)
+    @test !PaperRuns.handed_out(jobs, 0) && !PaperRuns.handed_out(nothing, 100)
+end
+
 @testset "a resumed run routes only the departures its stopped run did not store" begin
     store_run(:draft, "code")
     directories = [mktempdir() for _ in handed_cases]
@@ -4156,10 +4174,9 @@ end
 
 @testset "a Slurm job is submitted only with the account and partition set" begin
     settings = merge(PaperRuns.cluster_settings(), Dict("account" => "", "partition" => ""))
-    @test_throws "set the account" PaperRuns.slurm_command(settings, 4, "800M", "run",
-        "log", `true`)
+    @test_throws "set the account" PaperRuns.slurm_command(settings, :run, "log", `true`)
     settings = merge(settings, Dict("account" => "research-me", "partition" => "p1"))
-    command = PaperRuns.slurm_command(settings, 4, "800M", "run", "log", `true`)
+    command = PaperRuns.slurm_command(settings, :run, "log", `true`)
     @test "--account=research-me" in command.exec && "--partition=p1" in command.exec
 end
 
@@ -4238,18 +4255,39 @@ end
     @test readdir(batches) == ["0123abcd.bin"]
 end
 
-@testset "a run job counts only the batches of its own round-trip code" begin
+@testset "a run job storing only round trips or departures of its own code moves its run" begin
     @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    @eval PaperRuns cases_directory = mktempdir()
     store_run(:draft, PaperRuns.checkout_trip_model())
     PaperRuns.paper_run.directory = unfinished_run(:draft, "2026-01-01T0000"; commit="a")
-    directories = [mktempdir() for _ in handed_cases]
-    batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
-    PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
-    older_code_file(joinpath(dirname(batch), "older-0123abcd.bin"))
+    stores = [joinpath(PaperRuns.cases_directory, "store $k") for k in 1:2]
+    PaperRuns.note_stores(PaperRuns.paper_run, stores)
+    case = first(handed_cases)
     @test PaperRuns.stalled_run_jobs(:draft) == 0
-    progress = PaperRuns.TOML.parsefile(joinpath(dirname(batch), "run_jobs.toml"))
-    @test progress["progress"] == 1
-    @test PaperRuns.written_by(dirname(batch), PaperRuns.checkout_trip_model()) == [batch]
+    @test PaperRuns.stalled_run_jobs(:draft) == 1
+    PaperRuns.stored_trip(() -> 1.0, stores[1], case)
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    PaperRuns.stored_trip(() -> 1.0, PaperRuns.departure_directory(stores[2], 24.0), case)
+    @test PaperRuns.stalled_run_jobs(:draft) == 0
+    older_code_file(joinpath(stores[2], "older-0123abcd.bin"))
+    @test PaperRuns.stalled_run_jobs(:draft) == 1
+end
+
+@testset "each pattern column a run job stores moves its run, and none is lost once whole" begin
+    tables = mktempdir()
+    path = joinpath(tables, "table.bin")
+    columns = mkpath("$path.columns")
+    force = WindShipOpt.PatternForce((1.0, 2.0, 3.0), 4.0, 5.0)
+    @test PaperRuns.pattern_bytes(tables) == 0
+    WindShipOpt.write_pattern_table(joinpath(columns, "1-1.bin"), [force, force])
+    write("$path.pid", "4242 a-node")
+    kept = PaperRuns.pattern_bytes(tables)
+    @test kept > 0
+    WindShipOpt.write_pattern_table(joinpath(columns, "2-1.bin"), [force, force])
+    @test PaperRuns.pattern_bytes(tables) > kept
+    WindShipOpt.write_pattern_table(path, fill(force, 2, 2, 1))
+    rm(columns; recursive=true)
+    @test PaperRuns.pattern_bytes(tables) == 2kept
 end
 
 @testset "a run finds its stored round trip beside entries older code wrote" begin
@@ -4271,26 +4309,41 @@ end
     @test length(PaperRuns.resumable_runs(:draft)) == 1
 end
 
-@testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin
-    settings = merge(PaperRuns.cluster_settings(),
+"the value of the option `name` of the sbatch call `command`"
+sbatch_option(command, name) =
+    only(split(only(filter(startswith("--$name="), command.exec)), "=")[2:end])
+
+"seconds of the wall time of the sbatch call `command`"
+sbatch_seconds(command) =
+    sum(parse.(Int, split(sbatch_option(command, "time"), ":")) .* (3600, 60, 1))
+
+"the sbatch calls of the run's own job and of a computing job of a run at `fidelity`"
+function slurm_commands(fidelity)
+    settings = merge(PaperRuns.cluster_settings(fidelity),
         Dict("account" => "research-me", "partition" => "p2"))
-    jobs = PaperRuns.SlurmJobs(settings)
-    run = PaperRuns.slurm_command(settings, settings["run_cores"],
-        settings["run_memory_per_core"], "run", "log", `true`; after="7")
-    cases = PaperRuns.slurm_command(settings, PaperRuns.cores(jobs),
-        settings["memory_per_core"], "cases", "log", `true`)
-    option(command, name) =
-        only(split(only(filter(startswith("--$name="), command.exec)), "=")[2:end])
+    return (run=PaperRuns.slurm_command(settings, :run, "log", `true`; after="7"),
+        cases=PaperRuns.slurm_command(settings, :cases, "log", `true`))
+end
+
+@testset "the jobs of a run are short and a quarter node at most, to fit the gaps" begin
+    settings = PaperRuns.cluster_settings()
     megabytes(memory) = parse(Int, chop(memory)) * (endswith(memory, "G") ? 1024 : 1)
-    for command in (run, cases)
-        hours, minutes, seconds = parse.(Int, split(option(command, "time"), ":"))
-        @test hours * 3600 + minutes * 60 + seconds <= 2 * 3600
-        cores = parse(Int, option(command, "cpus-per-task"))
+    commands = slurm_commands(:final)
+    for command in commands
+        @test sbatch_seconds(command) <= 2 * 3600
+        cores = parse(Int, sbatch_option(command, "cpus-per-task"))
         @test cores <= 64 ÷ 4
-        @test cores * megabytes(option(command, "mem-per-cpu")) <= 250 * 1024 ÷ 4
+        @test cores * megabytes(sbatch_option(command, "mem-per-cpu")) <= 250 * 1024 ÷ 4
     end
-    @test PaperRuns.shard_count(jobs, 10^6) == settings["jobs"] - 1
-    @test option(run, "dependency") == "afterany:7"
+    @test PaperRuns.shard_count(PaperRuns.SlurmJobs(settings), 10^6) == settings["jobs"] - 1
+    @test sbatch_option(commands.run, "dependency") == "afterany:7"
+    @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
+end
+
+@testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
+    smoke, final = slurm_commands(:smoke), slurm_commands(:final)
+    @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
+    @test all(sbatch_seconds.(values(final)) .>= 3600)
 end
 
 """
@@ -4523,6 +4576,22 @@ end
     routed = JobTrips.case_trip(case, departures)
     @test all(getfield(resumed.trip, name) == getfield(whole.trip, name) ==
               getfield(routed, name) for name in fieldnames(RoundTrip))
+end
+
+@testset "a job computing round trips combines each of its cases once all departures are in" begin
+    @eval JobTrips runs_directory = joinpath(mktempdir(), "runs")
+    JobTrips.paper_run = JobTrips.PaperRun(mktempdir(), :draft,
+        Dict{String, Any}("git_commit" => "a", "git_dirty" => false), nothing,
+        Dict{Symbol, Vector{Any}}(), "code", JobTrips.StepTally())
+    case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
+    directories = [mktempdir(), mktempdir()]
+    batch = JobTrips.write_batch([case, case], directories, JobTrips.departures[1:2])
+    combined() = [!ismissing(JobTrips.stored_entry(directory, case))
+                  for directory in directories]
+    redirect_stdout(() -> JobTrips.shard_trips(batch, 1, 3), devnull)
+    @test combined() == [false, false]
+    redirect_stdout(() -> JobTrips.shard_trips(batch, 2, 3), devnull)
+    @test combined() == [true, false]
 end
 
 @testset "a run's estimate counts the cases of each data step of the draft run" begin
@@ -5228,6 +5297,17 @@ end
         @test first(points[argmin(last.(points))]) ≈
               grid[PaperData.nearest_step(grid, best)]
     end
+end
+
+@testset "a class study case counts its kite's deck units without solving its pattern \
+          table" begin
+    tables = joinpath(pkgdir(WindShipOpt), "output", "pattern_tables")
+    stored() = isdir(tables) ? readdir(tables) : String[]
+    before = stored()
+    case = PaperData.class_case(ship_classes()["general cargo coaster"], :ammonia, "kite",
+        1234.5, :caribbean; paths=[])
+    @test case.units == 1
+    @test stored() == before
 end
 
 @testset "a rotor price is set against the model's price of the same unit as sold" begin

@@ -38,13 +38,19 @@ end
     sample_cost(cases, departures)
 
 Core seconds per departure of the round trips of `cases` over `departures`, the ships and
-kite pattern tables built beforehand, stored apart from the case store.
+kite pattern tables built beforehand, stored apart from the case store, and core seconds
+per case of combining each round trip again from its stored departures.
 """
 function sample_cost(cases, departures)
     foreach(case -> Ship(case.design, case.assumptions), cases)
+    directories = [mktempdir() for _ in cases]
     start = cpu_seconds()
-    compute_trips(cases, [mktempdir() for _ in cases], departures)
-    return (cpu_seconds() - start) / (length(cases) * length(departures))
+    compute_trips(cases, directories, departures)
+    routed = cpu_seconds()
+    foreach(directory -> rm.(written_by(directory, paper_run.trip_model)), directories)
+    compute_trips(cases, directories, departures)
+    return (departure=(routed - start) / (length(cases) * length(departures)),
+        combining=(cpu_seconds() - routed) / length(cases))
 end
 
 """
@@ -53,7 +59,8 @@ end
 Core seconds per departure of a sample of round trips on this machine: one case of each
 ship class with each rig at the draft's departures (`class`), the 140 m e-ammonia ship to
 Guadeloupe with each rig at the final run's departures (`development`), and that ship's
-plan sailed live (`live`).
+plan sailed live (`live`); and core seconds per case of combining a round trip of the
+class sample from its stored departures (`combining`).
 """
 function measure_trip_costs()
     global paper_run = PaperRun(mktempdir(), :draft,
@@ -74,10 +81,11 @@ function measure_trip_costs()
             class_case(class, study_drives[mod1(i, 2)], rig, sqrt(prod(bounds)),
                 route_names[mod1(i, length(route_names))])
         end
-        costs["class_$rig"] = sample_cost(cases, sampled(:draft))
-        costs["development_$rig"] = sample_cost([development(rig, area)], sampled(:final))
-        costs["live_$rig"] = sample_cost([development(rig, area; plan=:live)],
-            departures[1:1])
+        costs["class_$rig"], costs["combining_$rig"] = sample_cost(cases, sampled(:draft))
+        costs["development_$rig"] =
+            sample_cost([development(rig, area)], sampled(:final)).departure
+        costs["live_$rig"] =
+            sample_cost([development(rig, area; plan=:live)], departures[1:1]).departure
     end
     return costs
 end
@@ -182,5 +190,24 @@ function print_estimate(; box_cores=20)
             ("cluster, one job", settings["cores"]), ("$box_cores cores here", box_cores))
             @printf("  on %-32s %5.1f to %5.1f days\n", place, (hours ./ cores ./ 24)...)
         end
+        print_run_job_share(run_counts(record), cost("combining"), settings)
     end
+end
+
+"""
+    print_run_job_share(counts, combining, settings)
+
+Print the hours the run's own job of `settings` would take to combine on its cores the
+round trips of the step of `counts` ([`run_counts`](@ref)) with most cases, at `combining`
+core seconds a case, and warn where that is longer than its wall time.
+"""
+function print_run_job_share(counts, combining, settings)
+    name, cases = argmax(last, counts)
+    hours = cases * combining / settings["run_cores"] / 3600
+    @printf("  run job combining %s alone: %.1f hours on its %d cores, wall time %s\n",
+        name, hours, settings["run_cores"], settings["run_wall_time"])
+    wall = sum(parse.(Int, split(settings["run_wall_time"], ":")) .* (3600, 60, 1)) / 3600
+    hours > wall && println("  warning: longer than the run job's wall time; with jobs = ",
+        "1, or computing jobs cut before combining, it takes several run jobs, each ",
+        "keeping the round trips it combined")
 end

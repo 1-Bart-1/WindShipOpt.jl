@@ -20,3 +20,7 @@
 - BREAKING: `ShipDesign` no longer takes `kite_aspect_ratio`; a design's kite flies the aspect ratio of the assumption `kite_aspect_ratio`, which `with_value` or `with_kite_aspect_ratio` changes. `WindShipOpt.kite_aspect_ratio(design, assumptions)` is gone with it.
 - BREAKING: `form_factor`, `return_corridor`, `jonswap` and `added_resistance` are no longer exported; call them as `WindShipOpt.<name>`.
 - `with_changed` refuses a change naming a field the object does not have.
+
+### Fixed
+
+- A paper run on a cluster no longer stops while its run job makes progress: every stored departure, round trip and kite flight pattern counts, the computing jobs combine each case's round trip, the run job has a wall time of its own (`run_wall_time`), a kite's pattern table is kept column by column while it is computed, the class study's size search leaves each kite's pattern table to the computing jobs, and the run job hands every departure to them, however few, routing none itself. Jobs print timestamped, flushed progress to their logs. `bin/cluster submit smoke` and `bin/smoke` try the cluster's path with minute-long wall times before a final run.
