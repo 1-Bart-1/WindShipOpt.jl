@@ -196,7 +196,7 @@ input_header = "\\toprule\nInput & Value & Range & Unit & Source \\\\\n\\midrule
 "words of an input's name printed otherwise in the input table"
 input_words = Dict("e" => "e-", "teu" => "TEU", "ceu" => "CEU", "usd" => "USD",
     "eur" => "EUR", "ets" => "EU ETS", "vlsfo" => "VLSFO", "holtrop" => "Holtrop",
-    "froude" => "Froude")
+    "froude" => "Froude", "uv" => "UV")
 
 """
     input_label(name)
@@ -239,7 +239,10 @@ input_derivations = Dict(
     :kite_max_wind => "sec:det_kite",
     :canopy_life => "sec:det_canopy_life",
     :canopy_rib_cloth_ratio => "app:canopy_cells",
-    :canopy_cell_width => "app:canopy_cells",
+    :canopy_chord_cells => "app:canopy_cells",
+    (name => "sec:cloth_check" for name in (:canopy_skin_radius_ratio,
+        :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
+        :canopy_cloth_margin))...,
     :canopy_mass_overhead => "app:canopy_mass",
     :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
