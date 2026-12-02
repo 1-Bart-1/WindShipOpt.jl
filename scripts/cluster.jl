@@ -89,8 +89,7 @@ function run_job(fidelity, steps)
     include(joinpath(@__DIR__, "paper.jl"))
     global case_jobs = settings["jobs"] > 1 ? SlurmJobs(settings) : nothing
     try
-        Base.invokelatest(paper, Symbol.(steps)...; fidelity=Symbol(fidelity),
-            resume=true)
+        @invokelatest paper(Symbol.(steps)...; fidelity=Symbol(fidelity), resume=true)
     finally
         success(`scancel $successor`) || println("could not cancel job ", successor)
     end
