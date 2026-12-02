@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 declare const __PAPER_NUMBERS__: Record<string, string>;
+declare const __FIGURE_COLOURS__: Record<string, string>;
 
 /** The paper's result numbers as plain text, by their macro name without `Num`, from paper/sections/numbers.tex. */
 export const paperNumbers: Record<string, string> = __PAPER_NUMBERS__;
+
+/** The paper's figure colours by name, as `#RRGGBB`, from paper/figure_style.toml. */
+export const figureColours: Record<string, string> = __FIGURE_COLOURS__;
 
 /** The paper's number `name` as text, or a dash where the paper has none written. */
 export const paperText = (name: string) => paperNumbers[name] ?? "–";
