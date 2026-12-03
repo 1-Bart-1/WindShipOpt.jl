@@ -33,8 +33,8 @@ poll_seconds(::SlurmJobs) = 60.0
 """
     cluster_settings(fidelity=:final)
 
-The Slurm settings of a paper run at `fidelity` on a cluster, from scripts/cluster.toml: those of
-its `smoke` table in place of the others for a smoke run.
+The Slurm settings of a paper run at `fidelity` on a cluster, from scripts/cluster.toml:
+those of its `smoke` table in place of the others for a smoke run.
 """
 function cluster_settings(fidelity=:final)
     settings = TOML.parsefile(joinpath(@__DIR__, "cluster.toml"))
