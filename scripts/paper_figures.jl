@@ -11,6 +11,11 @@ figure_style = TOML.parsefile(joinpath(root, "paper", "figure_style.toml"))
 "the colour `name` of the `table` of [`figure_style`](@ref), its colours or its box fills"
 style_colour(name; table="colours") =
     parse(Makie.Colors.Colorant, "#" * figure_style[table][name])
+"the colour map `name` of [`figure_style`](@ref), its colours evenly spaced"
+style_colour_map(name) = Makie.cgrad([parse(Makie.Colors.Colorant, "#" * hex)
+                                     for hex in figure_style["colour_maps"][name]])
+"what a legend calls the mark `name` of [`figure_style`](@ref)"
+style_label(name) = figure_style["labels"][name]
 "white, the background of every figure"
 white = Makie.RGBf(1, 1, 1)
 "colour of each rig, in the order of `rig_names`"

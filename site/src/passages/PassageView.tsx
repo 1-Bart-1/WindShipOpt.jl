@@ -22,6 +22,10 @@ import {
   type RouteWinds,
 } from "./passages";
 import { loadJson } from "../load";
+import { position, type Grid } from "../grid/grid";
+import { excessColour, type NodeSearch } from "../grid/search";
+import { figureColours } from "../paper";
+import { NMI_PER_RADIAN, windowOutline, type WindowExtent } from "./routerView";
 import { Select } from "../Select";
 
 const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
@@ -192,10 +196,34 @@ export function SceneFrame({ title, aspect, shown, action, children }: { title: 
   );
 }
 
-/** The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`. */
-export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
+/** What the globe draws of the router: the corridor it searched on `grid`, as `search` holds it, and the frame of its window of `extent`. */
+export interface GlobeRouter {
+  grid: Grid;
+  search?: NodeSearch;
+  extent?: WindowExtent;
+}
+
+/** The nodes of `router`'s corridor the search reached, coloured as the paper's figure of the router colours them. */
+function corridorPoints({ grid, search }: GlobeRouter) {
+  if (!search) return undefined;
+  return search.level.flatMap((level, node) => {
+    if (level === "unreached") return [];
+    const [lon, lat] = position(grid, node);
+    const colour = level === "pruned" ? figureColours.pruned : level === "unestimated" ? figureColours.unestimated
+      : excessColour(search.excess[node], search.bottom, search.top);
+    return [{ lat, lon, colour }];
+  });
+}
+
+/**
+ * The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`, and where given the
+ * corridor the `router` searched and its window.
+ */
+export function GlobeCanvas({ leg, baseline, rig, field, timeline, router }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GlobeScene>(undefined);
+  const routerNow = useRef(router);
+  routerNow.current = router;
   const [moved, setMoved] = useState(false);
   useEffect(() => {
     scene.current = new GlobeScene(host.current!);
@@ -212,6 +240,10 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
   useEffect(() => {
+    scene.current?.showCorridor(router && corridorPoints(router), router ? (0.8 * router.grid.stage_spacing) / NMI_PER_RADIAN : 0);
+  }, [router?.grid, router?.search]);
+  useEffect(update, [router?.extent]);
+  useEffect(() => {
     let frame = 0;
     const loop = () => { scene.current?.render(); frame = requestAnimationFrame(loop); };
     loop();
@@ -222,6 +254,8 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
     if (!leg || !scene.current) return;
     const state = stateAt(leg, timeline.hours);
     scene.current.update(state, leg.start + state.hours);
+    const extent = routerNow.current?.extent;
+    scene.current.showWindow(extent && windowOutline(leg, timeline.hours, extent));
   }
   return (
     <div className="relative h-full w-full">

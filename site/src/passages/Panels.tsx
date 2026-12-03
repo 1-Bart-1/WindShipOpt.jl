@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useRef, useEffect } from "react";
+import { figureColours } from "../paper";
 import { passageDays, type Leg, type Timeline } from "./passages";
 
 const width = 640;
@@ -37,12 +38,26 @@ function stepPath(times: number[], values: number[], xOf: (t: number) => number,
   return parts.join("");
 }
 
+/** The spans [0.1 h] of `leg` in which the kite flies, each sample standing until the next. */
+function flights(leg: Leg): [number, number][] {
+  const { t, flying } = leg.columns;
+  const spans: [number, number][] = [];
+  for (let i = 0; i + 1 < t.length; i++) {
+    if (!flying[i]) continue;
+    if (i > 0 && flying[i - 1]) spans[spans.length - 1][1] = t[i + 1];
+    else spans.push([t[i], t[i + 1]]);
+  }
+  return spans;
+}
+
 /**
- * Speed, thrust and fuel power along a passage, with a draggable cursor; `baseline` is the
- * ship without a rig, `panelHeight` the height of each panel per 640 of width.
+ * Speed, thrust and fuel power along a passage, the kite's flights shaded, with a draggable cursor and, where
+ * `windowHours` is given, the hours ahead of it that the router's window covers marked; `baseline` is the ship without
+ * a rig, `panelHeight` the height of each panel per 640 of width, the room for the days under all but the last left out.
  */
-export function Panels({ leg, baseline, colour, timeline, panelHeight = 80 }: { leg: Leg; baseline?: Leg; colour: string; timeline: Timeline; panelHeight?: number }) {
+export function Panels({ leg, baseline, colour, timeline, panelHeight = 80, windowHours }: { leg: Leg; baseline?: Leg; colour: string; timeline: Timeline; panelHeight?: number; windowHours?: number }) {
   const cursors = useRef<SVGLineElement[]>([]);
+  const windows = useRef<SVGRectElement[]>([]);
   const days = passageDays(leg, baseline);
   const plots = useMemo(() => series.map((entry) => {
     const plotHeight = panelHeight - margin.top - margin.bottom;
@@ -51,7 +66,7 @@ export function Panels({ leg, baseline, colour, timeline, panelHeight = 80 }: { 
     const all = reference ? values.concat(reference) : values;
     const low = Math.min(0, ...all);
     const high = Math.max(...all) * 1.05 || 1;
-    const step = niceStep(high - low, Math.max(2, Math.floor(plotHeight / 16)));
+    const step = niceStep(high - low, Math.max(1, Math.floor(plotHeight / 14)));
     const ticks = Array.from({ length: Math.ceil(high / step) + 1 }, (_, i) => i * step).filter((tick) => tick <= high);
     const yOf = (value: number) => margin.top + plotHeight * (1 - (value - low) / (high - low));
     const xOf = (t: number) => margin.left + (width - margin.left - margin.right) * (t / (days * 240));
@@ -65,11 +80,17 @@ export function Panels({ leg, baseline, colour, timeline, panelHeight = 80 }: { 
         cursor.setAttribute("x1", String(x));
         cursor.setAttribute("x2", String(x));
       }
+      for (const window of windows.current) {
+        const share = (hours: number) => Math.min(hours, days * 24) / (days * 24);
+        const plotWidth = width - margin.left - margin.right;
+        window.setAttribute("x", String(margin.left + plotWidth * share(timeline.hours)));
+        window.setAttribute("width", String(plotWidth * (share(Math.min(timeline.hours + (windowHours ?? 0), leg.duration)) - share(timeline.hours))));
+      }
     };
     move();
     const stop = timeline.subscribe(move);
     return () => { stop(); };
-  }, [timeline, days]);
+  }, [timeline, days, windowHours, leg]);
 
   const scrub = (event: React.PointerEvent<SVGSVGElement>) => {
     if (event.buttons === 0) return;
@@ -84,8 +105,15 @@ export function Panels({ leg, baseline, colour, timeline, panelHeight = 80 }: { 
       {plots.map(({ entry, values, reference, yOf, xOf, ticks }, row) => (
         <figure key={entry.key}>
           <figcaption className="label">{entry.title} [{entry.unit}]</figcaption>
-          <svg viewBox={`0 0 ${width} ${panelHeight}`} className="block w-full select-none touch-pan-y"
+          <svg viewBox={`0 0 ${width} ${row === series.length - 1 ? panelHeight : panelHeight - margin.bottom + 4}`} className="block w-full select-none touch-pan-y"
             onPointerDown={scrub} onPointerMove={scrub}>
+            {flights(leg).map(([from, to]) => (
+              <rect key={from} x={xOf(from)} width={xOf(to) - xOf(from)} y={margin.top} height={panelHeight - margin.top - margin.bottom} fill={figureColours.kite} fillOpacity={0.25} />
+            ))}
+            {windowHours !== undefined && (
+              <rect ref={(node) => { if (node) windows.current[row] = node; }} y={margin.top} height={panelHeight - margin.top - margin.bottom}
+                fill="none" stroke={figureColours.accent} strokeWidth={1.5} />
+            )}
             {ticks.map((tick) => (
               <g key={tick}>
                 <line x1={margin.left} x2={width - margin.right} y1={yOf(tick)} y2={yOf(tick)} stroke="var(--brand-ink)" strokeOpacity={0.14} />

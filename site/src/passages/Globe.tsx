@@ -11,6 +11,7 @@ import { feature, mesh } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
+import { figureColours } from "../paper";
 import { disposeTree, pageOrbitControls } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
@@ -53,6 +54,17 @@ function coastlines(colour: string): THREE.LineSegments {
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
+/** A white disc on a clear square, the shape of a corridor's nodes. */
+function discTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  context.arc(16, 16, 15, 0, 2 * Math.PI);
+  context.fill();
+  return new THREE.CanvasTexture(canvas);
+}
+
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
 export class GlobeScene {
   private scene = new THREE.Scene();
@@ -70,6 +82,9 @@ export class GlobeScene {
   private dummy = new THREE.Object3D();
   /** Where the camera stands before the viewer turns the globe. */
   private home = new THREE.Vector3(0, 0, 4.2);
+  private corridor?: THREE.Points;
+  private window: Line2;
+  private windowMaterial: LineMaterial;
   /** Called when the viewer starts to turn the globe. */
   onMoved?: () => void;
 
@@ -91,6 +106,10 @@ export class GlobeScene {
     this.scene.add(sphere, coastlines(brandColour("ink")));
     this.material = new LineMaterial({ color: new THREE.Color(brandColour("orange")), linewidth: 4, resolution: new THREE.Vector2(clientWidth, clientHeight) });
     this.referenceMaterial = new LineMaterial({ color: new THREE.Color(brandColour("ink")), linewidth: 1.5, opacity: 0.5, transparent: true, dashed: true, dashSize: 0.02, gapSize: 0.015, resolution: new THREE.Vector2(clientWidth, clientHeight) });
+    this.windowMaterial = new LineMaterial({ color: new THREE.Color(figureColours.accent), linewidth: 2, resolution: new THREE.Vector2(clientWidth, clientHeight) });
+    this.window = new Line2(new LineGeometry(), this.windowMaterial);
+    this.window.visible = false;
+    this.scene.add(this.window);
     const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
     hull.rotation.x = Math.PI / 2;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
@@ -105,6 +124,32 @@ export class GlobeScene {
     this.renderer.setSize(clientWidth, clientHeight);
     this.material.resolution.set(clientWidth, clientHeight);
     this.referenceMaterial.resolution.set(clientWidth, clientHeight);
+    this.windowMaterial.resolution.set(clientWidth, clientHeight);
+  }
+
+  /** Draw the nodes of a corridor at `points`, each `size` across on the unit sphere, in their colours; none where undefined. */
+  showCorridor(points: { lat: number; lon: number; colour: string }[] | undefined, size: number) {
+    if (this.corridor) {
+      this.scene.remove(this.corridor);
+      disposeTree(this.corridor);
+    }
+    this.corridor = undefined;
+    if (!points) return;
+    const geometry = new THREE.BufferGeometry().setFromPoints(points.map(({ lat, lon }) => surfacePoint(lat, lon, 1.001)));
+    const colour = new THREE.Color();
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(points.flatMap((point) => colour.set(point.colour).toArray()), 3));
+    this.corridor = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, map: discTexture(), alphaTest: 0.5 }));
+    this.scene.add(this.corridor);
+  }
+
+  /** Draw the frame of the router's window through `outline`, longitude and latitude [deg]; none where undefined. */
+  showWindow(outline: [number, number][] | undefined) {
+    this.window.visible = Boolean(outline);
+    if (!outline) return;
+    this.window.geometry.dispose();
+    const geometry = new LineGeometry();
+    geometry.setPositions(outline.flatMap(([lon, lat]) => surfacePoint(lat, lon, 1.003).toArray()));
+    this.window.geometry = geometry;
   }
 
   private polyline(leg: Leg, material: LineMaterial): Line2 {
