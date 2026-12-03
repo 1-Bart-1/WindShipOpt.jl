@@ -728,8 +728,10 @@ end
     WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
     forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
         deg2rad.([60.0, 90.0]), [0.0], columns)
-    @test forces[:, 1, 1] == kept
-    @test isfinite(forces[1, 2, 1].peak_tension)
+    stored(name) = only(WindShipOpt.read_pattern_table(joinpath(columns, name), (1,)))
+    @test stored("1-1.bin") == only(kept)
+    @test isfinite(stored("2-1.bin").peak_tension)
+    @test all(in((stored("1-1.bin"), stored("2-1.bin"))), forces)
     @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
 end
 
@@ -1137,27 +1139,12 @@ kite_rigs_by_area() =
     end
 end
 
-"""
-    beaten(rig, model, max_force, index)
-
-Whether another pattern of the table of `rig` at the same wind speed pulls forward and meets
-the objective of entry `index` better than the entry itself.
-"""
-function beaten(rig, model, max_force, index)
-    i, j, k = Tuple(index)
-    problem = WindShipOpt.PatternProblem(model, max_force,
-        deg2rad(assumptions[:kite_min_elevation]), rig.wind_speeds[i], rig.courses[j],
-        rig.side_weights[k])
-    own = WindShipOpt.objective(problem, rig.forces[index])
-    return any(other -> WindShipOpt.objective(problem, other) < own &&
-                   first(WindShipOpt.course_force(problem, other)) > 0, rig.forces[i, :, :])
-end
-
 @testset "each pattern of a kite's table is the best its searches found at that wind" begin
     for (area, rig) in kite_rigs_by_area()
         model, max_force, _ = WindShipOpt.kite_model(area, rig.aspect_ratio, assumptions)
-        @test !any(index -> beaten(rig, model, max_force, index),
-            CartesianIndices(rig.forces))
+        found = WindShipOpt.best_found(model, max_force, assumptions, rig.wind_speeds,
+            rig.courses, rig.side_weights, rig.forces)
+        @test found == collect(CartesianIndices(rig.forces))
     end
 end
 
