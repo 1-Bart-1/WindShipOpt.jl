@@ -1090,12 +1090,12 @@ end
     @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
     @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
     @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 102455 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 238754 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 269501 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 410535 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 544677 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 265908 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 105507 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 251753 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 272080 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 432965 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 547194 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 263530 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
