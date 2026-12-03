@@ -3,7 +3,7 @@
 
 # Checks of the code that runs per edge and per leg of a route: `dynamic_calls` for type
 # stability and `allocations` for what a call allocates.
-using Test, TOML, WindShipOpt
+using Test, WindShipOpt
 
 """
     dynamic_calls(call, argument_types)
@@ -137,20 +137,15 @@ others_allocating() = @allocations(Libc.systemsleep(0.01)) > 0
 `directory`.
 """
 function gridded_weather(directory)
-    grid = (; lats=collect(0.0:1.5:75.0), lons=collect(-90.0:1.5:15.0))
-    for (group, step, names) in (("wind", 6, ("u10", "v10")),
-        ("aloft", 6, ("speed_100", "speed_1000")),
-        ("waves", 1, ("height", "period", "direction")))
-        mkpath(joinpath(directory, group))
-        open(joinpath(directory, group, "grid.toml"), "w") do io
-            TOML.print(io, Dict("lats" => grid.lats, "lons" => grid.lons,
-                "step_hours" => step, "heights" => [100, 1000],
-                "first_time" => "2017-01-01T00:00:00", "variables" => collect(names)))
-        end
-        for name in names
-            write(joinpath(directory, group, "$name.f32"),
-                fill(Float32(5), length(grid.lons), length(grid.lats), 8))
-        end
+    lats, lons = collect(0.0:1.5:75.0), collect(-90.0:1.5:15.0)
+    for (group, step_hours, names) in (("wind", 6, ["u10", "v10"]),
+        ("aloft", 6, ["speed_100", "speed_1000"]),
+        ("waves", 1, ["height", "period", "direction"]))
+        write_fields(joinpath(directory, group),
+            (name, step) -> fill(5.0f0, length(lons), length(lats)), 8,
+            Dict("lats" => lats, "lons" => lons, "step_hours" => step_hours,
+                "heights" => [100, 1000], "first_time" => "2017-01-01T00:00:00",
+                "variables" => names))
     end
     return ERA5Weather(directory)
 end
