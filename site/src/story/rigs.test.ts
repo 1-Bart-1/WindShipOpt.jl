@@ -53,6 +53,6 @@ describe("a rig's force against the wind angle on deck", () => {
   it("is not drawn from passages that predate the net force and the wind on deck", () => {
     const old = leg(1, [100, 100, 100], [10, 10, 10], [90, 90, 90], [1, 1, 1]);
     delete old.columns.net_thrust;
-    expect(rigPolars({ route: "r", legs: [old] }, designs)).toBeUndefined();
+    expect(rigPolars({ legs: [old] }, designs)).toBeUndefined();
   });
 });

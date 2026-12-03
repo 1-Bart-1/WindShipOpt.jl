@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { RIG_LABELS, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
 import { useRoutePassages } from "../passages/PassageView";
 import { Missing, Section, Switch } from "./Section";
+import { ShipFromAbove } from "./ShipDrawing";
 import { PETAL, windRose, type WindRose } from "./wind";
 
 /** Apparent wind speed drawn in full ink [m/s]; weaker winds are drawn lighter. */
@@ -77,7 +78,7 @@ function Rose({ rose }: { rose: WindRose }) {
             fill="var(--brand-ink)" fillOpacity={shade(rose.speed[petal])} />
         );
       })}
-      <path d={`M${CENTRE},${CENTRE - 16} q6,8 5,20 l-1,10 h-8 l-1,-10 q-1,-12 5,-20z`} fill="var(--brand-orange)" />
+      <ShipFromAbove centre={CENTRE} length={2 * INNER - 6} />
     </svg>
   );
 }

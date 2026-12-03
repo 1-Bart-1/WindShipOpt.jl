@@ -666,41 +666,33 @@ function surface_cost(rig::WingRig, assumptions)
                        assumptions[:suction_fan_cost_per_power]
 end
 
-rig_price_parts(rig::KiteRig, assumptions) =
-    kite_price_parts(rig.area, rig.max_force, assumptions)
+rig_price_parts(rig::KiteRig, assumptions) = installed((;
+    deck=kite_deck_price(rig.area, rig.max_force, assumptions),
+    flight_part(rig, assumptions)..., controls=assumptions[:kite_controls_cost]),
+    assumptions)
 
 """
-    kite_price_parts(area, max_force, assumptions)
+    flight_part(rig, assumptions)
 
-[`rig_price_parts`](@ref) of a soft kite of projected `area` [m^2] and tether force limit
-`max_force` [N]: its [`kite_deck_price`](@ref), its control unit at its cost per kg, and
-its ship-side controls.
+Manufacturing cost [USD] of what flies the kite of `rig`: a soft kite's control unit at its
+cost per kg, or the ship's supply for a VTOL kite's hover.
 """
-function kite_price_parts(area, max_force, assumptions)
-    control_unit_mass = 1e-3assumptions[:control_unit_mass_per_force] * max_force
-    parts = (deck=kite_deck_price(area, max_force, assumptions),
-        control_unit=assumptions[:control_unit_cost_per_mass] * control_unit_mass,
-        controls=assumptions[:kite_controls_cost])
-    return installed(parts, assumptions)
-end
-
-function rig_price_parts(rig::KiteRig{RigidAirframe}, assumptions)
-    parts = (deck=kite_deck_price(rig.area, rig.max_force, assumptions),
-        ship_power=assumptions[:rigid_ship_power_cost] * rig.airframe.hover_power,
-        controls=assumptions[:kite_controls_cost])
-    return installed(parts, assumptions)
-end
+flight_part(rig::KiteRig, assumptions) =
+    (; control_unit=assumptions[:control_unit_cost_per_mass] *
+                    (1e-3assumptions[:control_unit_mass_per_force] * rig.max_force))
+flight_part(rig::KiteRig{RigidAirframe}, assumptions) =
+    (; ship_power=assumptions[:rigid_ship_power_cost] * rig.airframe.hover_power)
 
 """
     canopy_price(assumptions, area, aspect_ratio, frame=nothing)
 
 Price of the canopy of a soft kite of projected `area` [m^2], projected `aspect_ratio` and
-`frame` per m^2 of projected area [USD/m^2]: the cost of its [`kite_canopy`](@ref) times
+`frame` per m^2 of projected area [USD/m^2]: the cost of its [`Canopy`](@ref) times
 the market price factor.
 """
 canopy_price(assumptions, area, aspect_ratio, frame=nothing) =
     assumptions[:market_price_factor] *
-    kite_canopy(assumptions, area, aspect_ratio, frame).cost_per_area
+    Canopy(assumptions, area, aspect_ratio, frame).cost_per_area
 
 "inputs that together make the canopy's cost"
 canopy_price_inputs = (:canopy_structure_cost, :canopy_cloth_base_price,

@@ -34,22 +34,21 @@ function lever(force)
 end
 
 """
-    horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+    horizontal_forces(ship, rig, speed, wind, angle)
 
 Every horizontal force on `ship` with the `rig` of that name at `speed` [m/s] in the true
-`wind` [m/s] from `angle` [rad] off the bow and the added resistance `waves` [N], at the
-rig's best trim as the model solves it: each with the symbol of the thrust equation, its
-component `along` the ship [N, forward] or `across` it [N, to leeward], the distance `at`
-[m] forward of midship where it acts and its figure-style colour; with the leeway and heel
-[rad] of that trim.
+`wind` [m/s] from `angle` [rad] off the bow in calm water, at the rig's best trim as the
+model solves it: each with the symbol of the thrust equation, its component `along` the
+ship [N, forward] or `across` it [N, to leeward], the distance `at` [m] forward of midship
+where it acts and its figure-style colour; with the leeway and heel [rad] of that trim.
 """
-function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+function horizontal_forces(ship, rig, speed, wind, angle)
     (; hull, env) = ship
-    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, waves)
+    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, 0.0)
     air = WindShipOpt.wind_force(ship.windage, env, wind, angle, speed)
     total = sail + air
     calm = WindShipOpt.resistance(hull, env, speed; coefficients=ship.wave_coefficients)
-    balance = WindShipOpt.HullBalance(ship, speed, total, calm + waves)
+    balance = WindShipOpt.HullBalance(ship, speed, total, calm)
     stern = -hull.length / 2
     centre = balance.lateral_centre
     force(symbol, along, across, at, colour) = (; symbol, along, across, at, colour)
@@ -58,7 +57,7 @@ function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
         force(raw"R_\mathrm{air}", air.thrust, 0.0, lever(air), "wind"),
         force(raw"Y", 0.0, air.side, lever(air), "wind"),
         force(raw"R_\mathrm{cw}", -calm, 0.0, 0.0, "water"),
-        force(raw"R_\mathrm{aw}", -waves, 0.0, 0.0, "water"),
+        force(raw"R_\mathrm{aw}", -0.0, 0.0, 0.0, "water"),
         force(raw"R_\beta", -balance.leeway_drag, 0.0, centre, "water"),
         force(raw"Y_\mathrm{h}", 0.0, balance.hull_side_force, centre, "water"),
         force(raw"R_r", -balance.rudder_drag, 0.0, stern, "water"),
@@ -576,8 +575,9 @@ end
 """
     draw_ship!(axis, faces, offset)
 
-The ship whose faces [`projected`](@ref) returns as `faces`, shifted by `offset` [m], each
-face in its shade with a seam of the same colour.
+The ship whose faces [`projected`](@ref) returns as `faces`, shifted by `offset` [m]: each
+face in its shade with a seam of the same colour, under the same faces shaded smoothly
+across the corners they share by [`corner_brightness`](@ref).
 """
 function draw_ship!(axis, faces, offset)
     polygons = [[Point2f(corner .+ offset) for corner in corners]
@@ -585,6 +585,31 @@ function draw_ship!(axis, faces, offset)
     colours = [shaded(colour, brightness) for (_, colour, brightness) in faces]
     poly!(axis, polygons; color=colours, strokecolor=colours,
         strokewidth=pt(figure_style["sizes"]["seam"]))
+    smooth = corner_brightness(faces)
+    for (polygon, (corners, colour, brightness)) in zip(polygons, faces)
+        triangles = [Makie.GLTriangleFace(1, i, i + 1) for i in 2:length(polygon)-1]
+        blended = [shaded(colour, smooth(colour, corner, brightness)) for corner in corners]
+        mesh!(axis, polygon, triangles; color=blended, shading=Makie.NoShading)
+    end
+end
+
+"""
+    corner_brightness(faces)
+
+A function of a face's colour, one of its corners and its brightness giving the mean
+brightness of the faces of `faces` in that colour at that corner within 0.15 of it, so that
+shading blends over a rounded hull and stays sharp at an edge.
+"""
+function corner_brightness(faces)
+    at = Dict{Tuple{String,NTuple{2,Float64}},Vector{Float64}}()
+    for (corners, colour, brightness) in faces, corner in corners
+        push!(get!(at, (colour, round.(corner; digits=2)), Float64[]), brightness)
+    end
+    return function (colour, corner, brightness)
+        near = filter(other -> abs(other - brightness) <= 0.15,
+            at[(colour, round.(corner; digits=2))])
+        return sum(near) / length(near)
+    end
 end
 
 """
@@ -643,22 +668,23 @@ function draw_side_kite!(axis, area, hull, offset)
     mast_foot = Point2f(offset) +
                 Point2f(WindShipOpt.launch_mast_position(hull, assumptions), deck)
     mast = mast_foot + Point2f(0, mast_top - deck)
-    lines!(axis, [mast_foot, mast]; color=:black, linewidth=1)
+    lines!(axis, [mast_foot, mast]; color=style_colour("keel"), linewidth=1)
     kite_foot = Point2f(mast_foot[1], offset[2] + foot)
     lines!(axis, [mast, kite_foot]; color=:gray50, linewidth=0.6, linestyle=:dash)
     draw_kite!(axis, kite_foot, span)
 end
 
 """
-    draw_kite!(axis, foot, span; colour=style_colour("kite"))
+    draw_kite!(axis, foot, span)
 
 Draw on `axis` the kite of [`kite_parts`](@ref) seen from ahead, `span` across in the
-axis's units, the foot of its control unit at `foot`, in `colour`.
+axis's units, the foot of its control unit at `foot`.
 """
-function draw_kite!(axis, foot, span; colour=style_colour("kite"))
+function draw_kite!(axis, foot, span)
     for (class, subpaths) in kite_parts
         name, share, size = kite_part_styles[class]
-        base = name == "rig" ? colour : name == "white" ? white : style_colour(name)
+        base = name == "rig" ? style_colour("kite") :
+               name == "white" ? white : style_colour(name)
         tint = Makie.Colors.weighted_color_mean(share, base, white)
         for subpath in subpaths
             points = [Point2f(foot) + Point2f(x, -y) * span / 100
@@ -816,6 +842,112 @@ function draw_height(hull, faces, kite_area, rigs)
     append!(tops, rig.foot_height + rig.height for rig in rigs if !isnothing(rig))
     isfinite(kite_area) && push!(tops, side_kite(kite_area, hull).top)
     return maximum(tops; init=0.0)
+end
+
+"""
+    site_ship_files()
+
+Write the companion site's drawings of the 140 m passage ship to site/src/ship/, drawn as
+[`ship_classes_figure`](@ref) draws ships, as images of [`site_pixels`](@ref) to the metre:
+side-<rig>.png afloat, bare and with each rig of [`site_rigs`](@ref) at its reference size,
+those with a rig in one frame, above.png seen from above with the bow up, and hull.json,
+the colour names of its faces above the waterline and their corners [m], forward, to port
+and up.
+"""
+function site_ship_files()
+    folder = mkpath(joinpath(root, "site", "src", "ship"))
+    rigs = filter(((rig, _),) -> rig in site_rigs, reference_rigs_and_none)
+    ships = [Ship(passage_ship_design(rig, area), assumptions) for (rig, area) in rigs]
+    hull = first(ships).hull
+    form = HullForm(hull, assumptions)
+    check_drawn_hull(form, hull)
+    faces = ship_faces(form, hull, "general cargo")
+    side = [(above_water(corners), colour, brightness)
+            for (corners, colour, brightness) in projected(faces, :side)
+            if maximum(last, corners) > 0]
+    drawings = map(zip(rigs, ships)) do ((rig, area), ship)
+        site_drawing() do axis
+            draw_sea!(axis, hull)
+            draw_ship!(axis, side, (0.0, 0.0))
+            rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
+            rig in ("wings", "rotors") &&
+                draw_side_rig!(axis, ship.rig, hull, form, (0.0, 0.0))
+        end
+    end
+    rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]
+    for ((rig, _), (figure, frame)) in zip(rigs, drawings)
+        save_site_drawing(joinpath(folder, "side-$rig.png"), figure,
+            rig == "none" ? frame : reduce(union, rigged))
+    end
+    above = [([(-y, x) for (x, y) in corners], colour, brightness)
+             for (corners, colour, brightness) in projected(faces, :above)]
+    figure, frame = site_drawing(axis -> draw_ship!(axis, above, (0.0, 0.0)))
+    save_site_drawing(joinpath(folder, "above.png"), figure, frame)
+    open(joinpath(folder, "hull.json"), "w") do io
+        write_json(io, (; hull.length, hull.beam, hull.draft, faces=site_faces(faces)))
+    end
+end
+
+"""
+    above_water(corners)
+
+The part at or above the waterline of the polygon of `corners`, across and up [m].
+"""
+function above_water(corners)
+    clipped = NTuple{2,Float64}[]
+    for (i, corner) in enumerate(corners)
+        next = corners[mod1(i + 1, length(corners))]
+        corner[2] >= 0 && push!(clipped, corner)
+        if (corner[2] < 0) != (next[2] < 0)
+            share = corner[2] / (corner[2] - next[2])
+            push!(clipped, (corner[1] + share * (next[1] - corner[1]), 0.0))
+        end
+    end
+    return clipped
+end
+
+"the sea seen from the side under `hull`, midship at the origin: a band half its draft deep"
+draw_sea!(axis, hull) = poly!(axis, Rect2f(-0.55hull.length, -hull.draft / 2,
+        1.1hull.length, hull.draft / 2); color=style_colour("sea"), strokewidth=0)
+
+"""
+    site_drawing(draw!)
+
+A figure with no margins whose axis `draw!` draws on, and the frame [m] of what it drew.
+"""
+function site_drawing(draw!)
+    figure = Figure(; backgroundcolor=:transparent, figure_padding=0)
+    axis = Axis(figure[1, 1]; backgroundcolor=:transparent, xautolimitmargin=(0, 0),
+        yautolimitmargin=(0, 0))
+    hidedecorations!(axis)
+    hidespines!(axis)
+    draw!(axis)
+    reset_limits!(axis)
+    return figure, axis.finallimits[]
+end
+
+"pixels to the metre of the companion site's drawings, sharp at twice the widest it shows"
+site_pixels = 8
+
+"save the [`site_drawing`](@ref) `figure` at `path` with `frame` [m] filling it"
+function save_site_drawing(path, figure, frame)
+    limits!(content(figure[1, 1]), frame)
+    resize!(figure, round.(Int, widths(frame))...)
+    save(path, figure; px_per_unit=site_pixels)
+end
+
+"""
+    site_faces(faces)
+
+The corners of each of `faces` above the waterline, as one array of forward, port and up
+[m] to the centimetre, by colour name.
+"""
+function site_faces(faces)
+    seen = filter(face -> maximum(last, face.corners) > 0, faces)
+    return Dict(colour => [[round(coordinate; digits=2) for corner in face.corners
+                            for coordinate in corner]
+                           for face in seen if face.colour == colour]
+                for colour in unique(face.colour for face in seen))
 end
 
 """

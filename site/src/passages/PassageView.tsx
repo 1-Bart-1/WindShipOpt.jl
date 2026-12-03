@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeScene } from "./Globe";
 import { Panels } from "./Panels";
 import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
+import type { OrbitScene } from "./scene";
 import {
   findLeg,
   readPassages,
@@ -139,8 +140,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
             <SceneFrame title="Passage" aspect="aspect-square" shown={leg !== undefined}>
               <GlobeCanvas leg={leg} baseline={baseline} rig={rig} field={field} timeline={timeline} />
             </SceneFrame>
-            <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}
->
+            <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}>
               {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} firstPattern={leg && firstPattern(leg)} timeline={timeline} />}
             </SceneFrame>
           </div>
@@ -184,14 +184,11 @@ function Transport({ timeline, leg }: { timeline: Timeline; leg: Leg | undefined
   );
 }
 
-/** A framed scene titled `title`, of the size `aspect` gives, hidden until `shown`, with an `action` beside its title. */
-export function SceneFrame({ title, aspect, shown, action, children }: { title: string; aspect: string; shown: boolean; action?: React.ReactNode; children: React.ReactNode }) {
+/** A framed scene titled `title`, of the size `aspect` gives, hidden until `shown`. */
+export function SceneFrame({ title, aspect, shown, children }: { title: string; aspect: string; shown: boolean; children: React.ReactNode }) {
   return (
     <div className="panel relative h-full overflow-hidden p-0">
-      <div className="absolute left-3 top-2 z-10 flex items-center gap-3">
-        <span className="label rounded bg-paper px-1">{title}</span>
-        {action}
-      </div>
+      <span className="label absolute left-3 top-2 z-10 rounded bg-paper px-1">{title}</span>
       <div className={`${aspect} w-full ${shown ? "" : "invisible"}`}>{children}</div>
     </div>
   );
@@ -229,23 +226,14 @@ interface SceneRecording {
 export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recording = false, cameras }: SceneRecording & {
   leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<GlobeScene>(undefined);
+  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host, recording), "right-3 top-10");
   const routerNow = useRef(router);
   routerNow.current = router;
-  const [moved, setMoved] = useState(false);
-  useEffect(() => {
-    scene.current = new GlobeScene(host.current!, recording);
-    scene.current.onMoved = () => setMoved(true);
-    const observer = new ResizeObserver(() => scene.current?.resize());
-    observer.observe(host.current!);
-    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
-  }, []);
   useEffect(() => {
     if (!leg) return;
     scene.current?.showLeg(leg, baseline, rigColour(rig));
     if (recording && cameras?.globe && scene.current) scene.current.cameraView = cameras.globe;
-    setMoved(false);
+    settle();
     update();
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
@@ -271,21 +259,36 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recor
     const extent = routerNow.current?.extent;
     scene.current.showWindow(extent && windowOutline(leg, timeline.hours, extent));
   }
-  return (
-    <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full" />
-      {moved && <ResetView className="right-3 top-10" onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
-    </div>
-  );
+  return <div className="relative h-full w-full">{canvas}</div>;
 }
 
-/** A button over a 3D view the viewer has turned, putting its camera back; at the top right unless `className` places it. */
-function ResetView({ onClick, className = "right-3 top-2" }: { onClick: () => void; className?: string }) {
-  return (
-    <button className={`absolute z-10 ${className} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`} onClick={onClick}>
-      Reset view
-    </button>
+/**
+ * The 3D view `create` builds, kept to its host's size and freed on unmount: its `canvas`, with a button putting the
+ * camera back once the viewer turns it, at the top right unless `place` puts it elsewhere; `settle` hides that button.
+ */
+function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene, place = "right-3 top-2") {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<Scene>(undefined);
+  const [moved, setMoved] = useState(false);
+  useEffect(() => {
+    scene.current = create(host.current!);
+    scene.current.onMoved = () => setMoved(true);
+    const observer = new ResizeObserver(() => scene.current?.resize());
+    observer.observe(host.current!);
+    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
+  }, []);
+  const canvas = (
+    <>
+      <div ref={host} className="h-full w-full" />
+      {moved && (
+        <button className={`absolute z-10 ${place} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`}
+          onClick={() => { scene.current?.resetView(); setMoved(false); }}>
+          Reset view
+        </button>
+      )}
+    </>
   );
+  return { scene, canvas, settle: () => setMoved(false) };
 }
 
 /** Advances `timeline` with the animation frames while it is shown and `running`. */
@@ -338,22 +341,13 @@ export function ShipViews(props: ShipViewsProps) {
 
 /** The ship and rig of `design` framed as `view` asks, at the cursor of `timeline`. */
 function ShipCanvas({ design, view, stateOf, firstPattern, timeline, recording = false, cameras }: ShipViewsProps & { view: ShipView }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<ShipScene>(undefined);
+  const { scene, canvas, settle } = useScene((host) => new ShipScene(host, recording));
   const state = useRef(stateOf);
   state.current = stateOf;
-  const [moved, setMoved] = useState(false);
-  useEffect(() => {
-    scene.current = new ShipScene(host.current!, recording);
-    scene.current.onMoved = () => setMoved(true);
-    const observer = new ResizeObserver(() => scene.current?.resize());
-    observer.observe(host.current!);
-    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
-  }, []);
   useEffect(() => {
     scene.current?.showDesign(design, view);
     if (recording && cameras?.[view] && scene.current) scene.current.cameraView = cameras[view];
-    setMoved(false);
+    settle();
   }, [design, view]);
   useEffect(() => { scene.current?.expectPattern(firstPattern); }, [design, view, firstPattern]);
   const stowed = useRef<HTMLParagraphElement>(null);
@@ -376,8 +370,7 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline, recording =
   }, [timeline]);
   return (
     <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full" />
-      {moved && <ResetView onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
+      {canvas}
       {view === "kite" && (
         <p ref={stowed} hidden className="pointer-events-none absolute left-1/2 top-1/4 -translate-x-1/2 whitespace-nowrap rounded bg-paper/85 px-1.5 text-center text-xs leading-snug">
           <span className="block text-sm font-semibold">Kite stowed</span>

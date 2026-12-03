@@ -382,17 +382,17 @@ function router_legend_entries(drawn)
 end
 
 """
-    search_limits(case; pad=1)
+    search_limits(case)
 
 Longitude and latitude limits (west, east, south, north) [deg] around the nodes of the
-corridor of `case` its search reached, `pad` [deg] wider on each side.
+corridor of `case` its search reached, 1° wider on each side.
 """
-function search_limits(case; pad=1)
+function search_limits(case)
     (; corridor, level) = case
     reached = findall(level .> 0)
     lons, lats = corridor.lon[reached], corridor.lat[reached]
-    return (floor(minimum(lons)) - pad, ceil(maximum(lons)) + pad,
-        floor(minimum(lats)) - pad, ceil(maximum(lats)) + pad)
+    return (floor(minimum(lons)) - 1, ceil(maximum(lons)) + 1,
+        floor(minimum(lats)) - 1, ceil(maximum(lats)) + 1)
 end
 
 """
@@ -414,13 +414,14 @@ within(window, lon, lat) = window[1] <= lon <= window[2] && window[3] <= lat <= 
 map_height(limits) = (limits[4] - limits[3]) / (limits[2] - limits[1])
 
 """
-    router_figure(; window=(-59, -41, 24, 31))
+    router_figure()
 
 The [`router_panels!`](@ref) of the [`router_case`](@ref): the overview of its search beside
-the legend, the key of the wind arrows and the colour bar, the zoom into `window` (west,
-east, south, north) [deg] across the page, and speed and wind beneath them on one time axis.
+the legend, the key of the wind arrows and the colour bar, the zoom into 59–41° W,
+24–31° N across the page, and speed and wind beneath them on one time axis.
 """
-function router_figure(; window=(-59, -41, 24, 31))
+function router_figure()
+    window = (-59, -41, 24, 31)
     case = router_case()
     colorrange = excess_range(case)
     figure = Figure(size=(page_width, 605))
