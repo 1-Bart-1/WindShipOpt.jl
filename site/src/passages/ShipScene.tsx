@@ -7,6 +7,7 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { figureColours } from "../paper";
+import hull from "../ship/hull.json";
 import { cyclePose, rigColour, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
 import { disposeTree, pageOrbitControls } from "./scene";
@@ -34,42 +35,53 @@ const STOWED_LOOP = 0.35;
 /** What the ship scene frames: the ship with its rig close by, or the kite flying its pattern. */
 export type ShipView = "ship" | "kite";
 
-/** A flat material in the CSS colour `colour`. */
-const flat = (colour: string, options: THREE.MeshBasicMaterialParameters = {}) =>
-  new THREE.MeshBasicMaterial({ color: colour, ...options });
+/** Direction the sunlight comes from: high, ahead and to starboard, so the side the ship view looks at is lit. */
+const SUN = new THREE.Vector3(0.4, 0.7, 0.6).normalize();
 
-/** Ink outlines over a mesh's edges. */
-function outlined(mesh: THREE.Mesh): THREE.Group {
+/** A matte material in the CSS colour `colour`, shaded by the scene's light. */
+const matte = (colour: string, options: THREE.MeshLambertMaterialParameters = {}) =>
+  new THREE.MeshLambertMaterial({ color: colour, ...options });
+
+/** A mesh of `geometry` in `material` that casts shadows and takes them. */
+function solid(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * The paper's hull and deck of the passage ship, as triangles by colour name of the figure theme, scaled to the length,
+ * beam and draft of `design`: x ahead, y up and z to starboard [m].
+ */
+export function hullGeometries(design: PassageDesign): Record<string, THREE.BufferGeometry> {
+  const scale = [design.length / hull.length, design.beam / hull.beam, design.draft / hull.draft];
+  return Object.fromEntries(Object.entries(hull.faces).map(([colour, faces]) => {
+    const positions: number[] = [];
+    for (const face of faces) {
+      const corner = (k: number) => [face[3 * k] * scale[0], face[3 * k + 2] * scale[2], -face[3 * k + 1] * scale[1]];
+      for (let k = 1; k + 1 < face.length / 3; k++) positions.push(...corner(0), ...corner(k), ...corner(k + 1));
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    return [colour, geometry];
+  }));
+}
+
+/** The hull and deck of `design`, each face shaded by the scene's light. */
+function hullMesh(design: PassageDesign): THREE.Group {
   const group = new THREE.Group();
-  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), new THREE.LineBasicMaterial({ color: brandColour("ink") }));
-  group.add(mesh, lines);
+  for (const [colour, geometry] of Object.entries(hullGeometries(design))) group.add(solid(geometry, matte(figureColours[colour])));
   return group;
 }
 
-/** A hull with a pointed bow, its deck at `freeboard` above the water line. */
-function hullMesh(design: PassageDesign, freeboard: number): THREE.Group {
-  const halfLength = design.length / 2;
-  const halfBeam = design.beam / 2;
-  const shape = new THREE.Shape();
-  shape.moveTo(-halfLength, -halfBeam);
-  shape.lineTo(halfLength * 0.55, -halfBeam);
-  shape.quadraticCurveTo(halfLength * 0.9, -halfBeam * 0.6, halfLength, 0);
-  shape.quadraticCurveTo(halfLength * 0.9, halfBeam * 0.6, halfLength * 0.55, halfBeam);
-  shape.lineTo(-halfLength, halfBeam);
-  shape.closePath();
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth: freeboard + design.draft, bevelEnabled: false, curveSegments: 16 });
-  geometry.rotateX(-Math.PI / 2);
-  geometry.translate(0, -design.draft, 0);
-  const group = new THREE.Group();
-  group.add(outlined(new THREE.Mesh(geometry, flat(figureColours.topsides))));
-  const deck = new THREE.Mesh(new THREE.ShapeGeometry(shape), flat(brandColour("paper")));
-  deck.rotation.x = -Math.PI / 2;
-  deck.position.y = freeboard + 0.05;
-  group.add(deck);
-  const house = new THREE.Mesh(new THREE.BoxGeometry(design.length * 0.1, design.length * 0.08, design.beam * 0.85), flat(brandColour("paper")));
-  house.position.set(-halfLength * 0.82, freeboard + design.length * 0.04, 0);
-  group.add(outlined(house));
-  return group;
+/** A foundation of `geometry` in the figure theme's ship colour, from the water line up to `height` [m] at `position` and `offset`. */
+function foundation(geometry: THREE.BufferGeometry, height: number, position: number, offset: number): THREE.Mesh {
+  geometry.translate(0, height / 2, 0);
+  const mesh = solid(geometry, matte(figureColours.ship));
+  mesh.position.set(position, 0, offset);
+  return mesh;
 }
 
 /** Unit position at `azimuth` [deg from the bow, positive to starboard] and `elevation` [deg]: x ahead, y up, z to starboard. */
@@ -153,6 +165,7 @@ export class ShipScene {
   private renderer: THREE.WebGLRenderer;
   private controls: OrbitControls;
   private root = new THREE.Group();
+  private sun = new THREE.DirectionalLight(0xffffff, 2);
   private wings: THREE.Object3D[] = [];
   private rotors: THREE.Object3D[] = [];
   private kite?: THREE.Group;
@@ -184,11 +197,28 @@ export class ShipScene {
     this.camera = new THREE.PerspectiveCamera(36, clientWidth / clientHeight, 1, 40000);
     this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("start", () => { this.framing = undefined; this.onMoved?.(); });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(30000, 64),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.15) }));
     water.rotation.x = -Math.PI / 2;
-    this.scene.add(water, this.root);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.scene.add(water, new THREE.HemisphereLight(brandColour("sky"), brandColour("teal-light"), 3), this.sun, this.sun.target, this.root);
+  }
+
+  /** Aim the sun's shadows at a ship `length` [m] long and its rig `height` [m] tall, on the water around it. */
+  private shadeShip(length: number, height: number) {
+    const reach = Math.max(length, height) * 0.75;
+    this.sun.position.copy(SUN).multiplyScalar(reach * 3);
+    Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach, far: reach * 5 });
+    this.sun.shadow.camera.updateProjectionMatrix();
+    const shadows = new THREE.Mesh(new THREE.PlaneGeometry(4 * reach, 4 * reach), new THREE.ShadowMaterial({ opacity: 0.25 }));
+    shadows.rotation.x = -Math.PI / 2;
+    shadows.position.y = 0.05;
+    shadows.receiveShadow = true;
+    this.root.add(shadows);
   }
 
   resize() {
@@ -223,8 +253,8 @@ export class ShipScene {
     this.bundle = undefined;
     this.tether = undefined;
     this.loop = undefined;
-    const freeboard = Math.max(design.depth - design.draft, 1);
-    this.root.add(hullMesh(design, freeboard));
+    this.root.add(hullMesh(design));
+    this.shadeShip(design.length, (design.foot_height ?? 0) + (design.height ?? 0));
     if (design.rig === "wings") {
       design.positions!.forEach((position, i) => this.addWing(design, position, design.offsets?.[i] ?? 0));
     } else if (design.rig === "rotors") {
@@ -277,27 +307,26 @@ export class ShipScene {
     shape.quadraticCurveTo(0, -thickness * 1.4, -halfWidth, 0);
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: design.height!, bevelEnabled: false, curveSegments: 12 });
     geometry.rotateX(-Math.PI / 2);
-    const wing = outlined(new THREE.Mesh(geometry, flat(rigColour("wings"))));
+    const wing = solid(geometry, matte(rigColour("wings")));
     wing.position.set(position, design.foot_height!, offset);
-    this.root.add(wing);
+    this.root.add(wing, foundation(new THREE.BoxGeometry(design.width!, design.foot_height!, thickness * 1.4), design.foot_height!, position, offset));
     this.wings.push(wing);
   }
 
   private addRotor(design: PassageDesign, position: number, offset: number) {
     const radius = design.diameter! / 2;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, design.height!, 32), flat(rigColour("rotors")));
     const rotor = new THREE.Group();
-    rotor.add(outlined(body));
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), flat(brandColour("ink")));
+    rotor.add(solid(new THREE.CylinderGeometry(radius, radius, design.height!, 32), matte(rigColour("rotors"))));
+    const cap = solid(new THREE.CylinderGeometry(radius * 1.25, radius * 1.25, design.height! * 0.012, 32), matte(brandColour("ink")));
     cap.position.y = design.height! / 2;
     for (const side of [1, -1]) {
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.5, design.height!, radius * 0.08), flat(brandColour("paper")));
+      const stripe = solid(new THREE.BoxGeometry(radius * 0.5, design.height!, radius * 0.08), matte(brandColour("paper")));
       stripe.position.set(side * radius * 0.97, 0, 0);
       rotor.add(stripe);
     }
     rotor.add(cap);
     rotor.position.set(position, design.foot_height! + design.height! / 2, offset);
-    this.root.add(rotor);
+    this.root.add(rotor, foundation(new THREE.CylinderGeometry(radius, radius, design.foot_height!, 32), design.foot_height!, position, offset));
     this.rotors.push(rotor);
   }
 
@@ -317,14 +346,15 @@ export class ShipScene {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
-    this.kite = outlined(new THREE.Mesh(geometry, flat(rigColour("kite"), { side: THREE.DoubleSide })));
+    geometry.computeVertexNormals();
+    this.kite = new THREE.Group().add(solid(geometry, matte(rigColour("kite"), { side: THREE.DoubleSide })));
     this.root.add(this.kite);
-    const bundle = new THREE.Mesh(new THREE.SphereGeometry(design.beam * 0.22, 16, 16), flat(rigColour("kite")));
+    const bundle = solid(new THREE.SphereGeometry(design.beam * 0.22, 16, 16), matte(rigColour("kite")));
     bundle.scale.y = 0.5;
     bundle.position.set(design.attach_position!, design.attach_height! + 2, 0);
     this.bundle = bundle;
     this.root.add(bundle);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, design.attach_height!, 8), flat(brandColour("ink")));
+    const mast = solid(new THREE.CylinderGeometry(0.4, 0.6, design.attach_height!, 8), matte(brandColour("ink")));
     mast.position.set(design.attach_position!, design.attach_height! / 2, 0);
     this.root.add(mast);
     const resolution = new THREE.Vector2(this.host.clientWidth, this.host.clientHeight);

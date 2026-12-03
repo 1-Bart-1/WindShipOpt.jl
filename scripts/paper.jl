@@ -133,7 +133,8 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     :numbers => numbers_file,
     :today_numbers => today_numbers_file,
     :recosting_numbers => recosting_numbers_file,
-    :figure_style => figure_style_file, :ship_pictures => ship_pictures_file]
+    :figure_style => figure_style_file, :ship_pictures => ship_pictures_file,
+    :site_ship => site_ship_files]
 
 """
     paper(names...; fidelity, resume=nothing, only=nothing, source=nothing)

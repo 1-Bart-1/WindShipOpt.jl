@@ -797,6 +797,82 @@ function draw_height(hull, faces, kite_area, rigs)
 end
 
 """
+    site_ship_files()
+
+Write the companion site's drawings of the 140 m passage ship to site/src/ship/, drawn as
+[`ship_classes_figure`](@ref) draws ships, one figure unit to the metre: side-<rig>.svg
+bare and with each rig of [`site_rigs`](@ref) at its reference size, those with a rig in
+one frame, above.svg seen from above with the bow up, and hull.json, the colour names of
+its faces above the waterline and their corners [m], forward, to port and up.
+"""
+function site_ship_files()
+    folder = mkpath(joinpath(root, "site", "src", "ship"))
+    rigs = filter(((rig, _),) -> rig in site_rigs, reference_rigs_and_none)
+    ships = [Ship(passage_ship_design(rig, area), assumptions) for (rig, area) in rigs]
+    hull = first(ships).hull
+    form = HullForm(hull, assumptions)
+    check_drawn_hull(form, hull)
+    faces = ship_faces(form, hull, "general cargo")
+    side = projected(faces, :side)
+    drawings = map(zip(rigs, ships)) do ((rig, area), ship)
+        site_drawing() do axis
+            draw_ship!(axis, side, (0.0, 0.0))
+            rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
+            rig in ("wings", "rotors") && draw_side_rig!(axis, ship.rig, hull, form, (0.0, 0.0))
+        end
+    end
+    rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]
+    for ((rig, _), (figure, frame)) in zip(rigs, drawings)
+        save_site_drawing(joinpath(folder, "side-$rig.svg"), figure,
+            rig == "none" ? frame : reduce(union, rigged))
+    end
+    above = [([(-y, x) for (x, y) in corners], colour, brightness)
+             for (corners, colour, brightness) in projected(faces, :above)]
+    figure, frame = site_drawing(axis -> draw_ship!(axis, above, (0.0, 0.0)))
+    save_site_drawing(joinpath(folder, "above.svg"), figure, frame)
+    open(joinpath(folder, "hull.json"), "w") do io
+        write_json(io, (; hull.length, hull.beam, hull.draft, faces=site_faces(faces)))
+    end
+end
+
+"""
+    site_drawing(draw!)
+
+A figure with no margins whose axis `draw!` draws on, and the frame [m] of what it drew.
+"""
+function site_drawing(draw!)
+    figure = Figure(; backgroundcolor=:transparent, figure_padding=0)
+    axis = Axis(figure[1, 1]; backgroundcolor=:transparent, xautolimitmargin=(0, 0),
+        yautolimitmargin=(0, 0))
+    hidedecorations!(axis)
+    hidespines!(axis)
+    draw!(axis)
+    reset_limits!(axis)
+    return figure, axis.finallimits[]
+end
+
+"save the [`site_drawing`](@ref) `figure` at `path` with `frame` [m] filling it"
+function save_site_drawing(path, figure, frame)
+    limits!(content(figure[1, 1]), frame)
+    resize!(figure, round.(Int, widths(frame))...)
+    save(path, figure)
+end
+
+"""
+    site_faces(faces)
+
+The corners of each of `faces` above the waterline, as one array of forward, port and up
+[m] to the centimetre, by colour name.
+"""
+function site_faces(faces)
+    seen = filter(face -> maximum(last, face.corners) > 0, faces)
+    return Dict(colour => [[round(coordinate; digits=2) for corner in face.corners
+                            for coordinate in corner]
+                           for face in seen if face.colour == colour]
+                for colour in unique(face.colour for face in seen))
+end
+
+"""
     kite_frames_figure()
 
 (a) The wind window seen looking downwind: the kite at its roll angle and its angle off

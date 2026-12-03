@@ -7,6 +7,7 @@ import { RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type Pass
 import { ShipViews, useClock, useRoutePassages } from "../passages/PassageView";
 import { ANGLES, angleBin, rigPolars, strongestPull, type RigPolar } from "./rigs";
 import { Missing, Section, useInView, usePhone } from "./Section";
+import { ShipFromAbove } from "./ShipDrawing";
 
 /** The question's model: the rigs it compares, drawn in 3D at a moment of their routed passages, and how hard each pulls against the wind angle. */
 export function Rigs({ data, index }: { data?: ExplorerData; index?: PassageIndex | null }) {
@@ -128,7 +129,7 @@ function Dial({ polars, angle, onChange }: { polars: RigPolar[]; angle: number; 
           <polygon key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
             points={outline(polar, top)} />
         ))}
-        <path d={`M${CENTRE},${CENTRE - 34} q10,14 9,40 l-1,28 h-16 l-1,-28 q-1,-26 9,-40z`} fill="var(--brand-ink)" />
+        <ShipFromAbove centre={CENTRE} length={72} />
         <line x1={tailX} y1={tailY} x2={tipX} y2={tipY} stroke="var(--brand-rust)" strokeWidth={4} />
         <polygon points={`${tailX},${tailY} ${dialPoint(angle - 7, 0.84)} ${dialPoint(angle + 7, 0.84)}`} fill="var(--brand-rust)" />
         <text x={CENTRE} y={14} textAnchor="middle" className="fill-ink font-mono text-[11px]">ahead</text>
