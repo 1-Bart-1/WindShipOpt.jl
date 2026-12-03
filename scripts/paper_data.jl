@@ -694,8 +694,9 @@ function out_and_back(route_tables, name, departure, hourly; searched=false)
     isnothing(back) && return nothing
     searched || return (; out, back, back_departure)
     return (; out, back, back_departure,
-        out_search=leg_search(out_record, out_corridor, out, departure, out_corridor),
-        back_search=leg_search(back_record, back_corridor, back, back_departure,
+        out_search=leg_search(out_record, out_corridor, out, weather, departure,
+            out_corridor),
+        back_search=leg_search(back_record, back_corridor, back, weather, back_departure,
             out_corridor))
 end
 

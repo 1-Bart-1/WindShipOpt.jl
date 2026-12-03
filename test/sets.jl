@@ -6345,7 +6345,7 @@ end
     leg = route(outbound, routing, weather, 24.0 * 31; time_cost=300.0)
     trace = LegTrace(table, leg, weather, 24.0 * 31)
     case = (; index=0, ship, patterns=nothing)
-    exported = PaperData.recorded_leg(case, leg, trace, "out", 0, 24.0 * 31)
+    exported = PaperData.recorded_leg(case, leg, trace, (;), "out", 0, 24.0 * 31)
     @test exported.columns.lat == round.(Int, trace.lat .* 100)
     @test exported.columns.lon == round.(Int, trace.lon .* 100)
     port_of_north = PaperData.wind_side.(trace.wind_east, trace.wind_north, trace.course)
@@ -6362,19 +6362,27 @@ end
     outbound, inbound = corridors
     weather = SyntheticWeather()
     departure = 24.0 * 31
-    out = route(outbound, routing, weather, departure; time_cost=300.0)
+    out_record, back_record = SearchRecord(), SearchRecord()
+    out = route(outbound, routing, weather, departure; time_cost=300.0, record=out_record)
     back_departure = departure +
                      WindShipOpt.turnaround_hours(routing.table.ship, outbound, assumptions)
-    back = route(inbound, routing, weather, back_departure; time_cost=300.0)
+    back = route(inbound, routing, weather, back_departure; time_cost=300.0,
+        record=back_record)
     trip = (; out, back, departure, back_departure,
         out_trace=LegTrace(routing.table, out, weather, departure),
-        back_trace=LegTrace(routing.table, back, weather, back_departure))
+        back_trace=LegTrace(routing.table, back, weather, back_departure),
+        out_search=PaperData.leg_search(out_record, outbound, out, weather, departure,
+            outbound),
+        back_search=PaperData.leg_search(back_record, inbound, back, weather,
+            back_departure, outbound))
     case = (; index=2, ship=Ship(design, assumptions), patterns=nothing)
     recorded = PaperData.recorded_round_trip(case, trip, 3)
     @test [leg.direction for leg in recorded.legs] == ["out", "back"]
     @test all(leg.design == 2 && leg.departure == 2 for leg in recorded.legs)
     @test [leg.start for leg in recorded.legs] == [departure, back_departure]
     @test recorded.span == (departure, back_departure + back.duration)
+    nodes = length(PaperData.water_nodes(outbound.water))
+    @test all(length(leg.search) == 2 * nodes for leg in recorded.legs)
 end
 
 @testset "a kite's recorded pattern flies on the lee side in the ship's frame" begin

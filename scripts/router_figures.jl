@@ -97,36 +97,6 @@ path_laterals(corridor, path) =
     [WindShipOpt.nearest_lateral(corridor, stage, point.lat, point.lon)
      for (stage, point) in enumerate(path)]
 
-"""
-    node_excess(record)
-
-Least objective of a passage through each node of the search of `record`, as it estimated
-it, in percent above the objective of the path it found, stage × lateral; `NaN` where no
-state was reached or none has an estimate onward.
-"""
-function node_excess(record)
-    through = through_node(record)
-    excess = 100 .* (through ./ record.found.objective .- 1)
-    excess[.!isfinite.(through)] .= NaN
-    return excess
-end
-
-"limit of a search in percent above the objective of the path it found"
-limit_excess(record) = 100 * (record.limit / record.found.objective - 1)
-
-"""
-    node_map(record)
-
-Whether the states of `record` at each node held none (0), only states the search pruned
-(1) or a state it searched on (2), stage × lateral.
-"""
-function node_map(record)
-    dims = (2, 3)
-    kept = any(kept_states(record); dims)
-    reached = any(isfinite.(record.cost); dims)
-    return permutedims(dropdims(reached .+ kept; dims))
-end
-
 "longitude and latitude [deg] of the nodes of `corridor` at `indices`, as points"
 node_points(corridor, indices) = Point2f.(corridor.lon[indices], corridor.lat[indices])
 

@@ -29,6 +29,36 @@ wind_field = (spacing=5.0, hours=12.0)
 within `reach` [nmi] of the passage at each stage"
 node_wind = (spacing=45.0, reach=270.0)
 
+"""
+    node_excess(record)
+
+Least objective of a passage through each node of the search of `record`, as it estimated
+it, in percent above the objective of the path it found, stage × lateral; `NaN` where no
+state was reached or none has an estimate onward.
+"""
+function node_excess(record)
+    through = through_node(record)
+    excess = 100 .* (through ./ record.found.objective .- 1)
+    excess[.!isfinite.(through)] .= NaN
+    return excess
+end
+
+"limit of a search in percent above the objective of the path it found"
+limit_excess(record) = 100 * (record.limit / record.found.objective - 1)
+
+"""
+    node_map(record)
+
+Whether the states of `record` at each node held none (0), only states the search pruned
+(1) or a state it searched on (2), stage × lateral.
+"""
+function node_map(record)
+    dims = (2, 3)
+    kept = any(kept_states(record); dims)
+    reached = any(isfinite.(record.cost); dims)
+    return permutedims(dropdims(reached .+ kept; dims))
+end
+
 "digits of the two-character codes of [`search_code`](@ref)"
 search_digits = ['A':'Z'; 'a':'z'; '0':'9'; '-'; '_']
 
@@ -52,33 +82,33 @@ water_nodes(water) = [CartesianIndex(stage, lateral)
                       if water[stage, lateral]]
 
 """
-    leg_search(record, corridor, leg, departure, outbound)
+    leg_search(record, corridor, leg, weather, departure, outbound)
 
-What the router's search in `record` saw on `corridor`, routing `leg` from `departure` [h]:
-the [`search_code`](@ref) of each water node of the `outbound` corridor, whose stages
-`corridor` holds in this or the reverse order, stage after stage and lateral after
-lateral; the [`limit_excess`](@ref) [%] of the search, `nothing` for a search over all
+What the router's search in `record` saw on `corridor`, routing `leg` in `weather` from
+`departure` [h]: the [`search_code`](@ref) of each water node of the `outbound` corridor,
+whose stages `corridor` holds in this or the reverse order, stage after stage and lateral
+after lateral; the [`limit_excess`](@ref) [%] of the search, `nothing` for a search over all
 states; and the [`node_winds`](@ref) the passage met.
 """
-function leg_search(record, corridor, leg, departure, outbound)
+function leg_search(record, corridor, leg, weather, departure, outbound)
     oriented(matrix) = corridor === outbound ? matrix : reverse(matrix; dims=1)
     level, excess = oriented(node_map(record)), oriented(node_excess(record))
     limit = limit_excess(record)
     return (; search=join(search_code(level[node], excess[node])
                           for node in water_nodes(outbound.water)),
         limit_excess=isfinite(limit) ? round(limit; digits=1) : nothing,
-        wind=node_winds(corridor, leg, departure, outbound))
+        wind=node_winds(corridor, leg, weather, departure, outbound))
 end
 
 """
-    node_winds(corridor, leg, departure, outbound)
+    node_winds(corridor, leg, weather, departure, outbound)
 
-The 10 m wind [0.1 m/s] `leg`, routed on `corridor` from `departure` [h], met at the nodes
-of [`node_wind`](@ref), each stage at the hour the passage reached it: the `rows` between
-two nodes, and for each stage of the `outbound` corridor the first lateral counted from 0
-and the east and north wind at it and every `rows` laterals onward.
+The 10 m wind [0.1 m/s] of `weather` that `leg`, routed on `corridor` from `departure`
+[h], met at the nodes of [`node_wind`](@ref), each stage at the hour the passage reached
+it: the `rows` between two nodes, and for each stage of the `outbound` corridor the first
+lateral counted from 0 and the east and north wind at it and every `rows` laterals onward.
 """
-function node_winds(corridor, leg, departure, outbound)
+function node_winds(corridor, leg, weather, departure, outbound)
     stage_count, lateral_count = size(corridor.lat)
     length(leg.path) == stage_count || error("the passage does not stop at every stage")
     rows = max(1, round(Int, node_wind.spacing * NAUTICAL_MILE / corridor.lateral_spacing))
