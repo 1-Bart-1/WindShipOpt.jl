@@ -67,7 +67,7 @@ function Explorer({ data }: { data: ExplorerData }) {
   const cargo = data.inputs[cargoInput(data.classes[ship].name)];
 
   return (
-    <div className="scroller grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:overflow-hidden">
+    <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:overflow-hidden">
       <div className="space-y-4 lg:overflow-y-auto">
         <div className="flex flex-wrap gap-3">
           <Choice label="Ship" value={ship} onChange={setShip}
