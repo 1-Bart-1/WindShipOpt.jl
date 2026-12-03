@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useState } from "react";
-import type { Leg, PassageIndex } from "../passages/passages";
+import { RIG_LABELS, type Leg, type PassageDesign, type PassageIndex } from "../passages/passages";
 import { useRoutePassages } from "../passages/PassageView";
-import { Missing, Section } from "./Section";
+import { Missing, Section, Switch } from "./Section";
 import { PETAL, windRose, type WindRose } from "./wind";
 
 /** Apparent wind speed drawn in full ink [m/s]; weaker winds are drawn lighter. */
@@ -13,16 +13,21 @@ const STRONG = 12;
 /** Opacity of a petal of mean apparent wind `speed` [m/s]: faint for a calm, full from `STRONG` up. */
 const shade = (speed: number) => 0.1 + 0.9 * Math.min(speed / STRONG, 1) ** 1.5;
 
-/** Where the apparent wind comes from on each route: a rose around the ship without a rig, over all its passages. */
+/** Where the apparent wind comes from on each route: a rose around the ship, without a rig or with one, over all its passages. */
 export function WindRoses({ index }: { index?: PassageIndex | null }) {
   const [direction, setDirection] = useState<Leg["direction"]>();
+  const [rig, setRig] = useState<PassageDesign["rig"]>("none");
+  const rigs = index ? [...new Set(index.designs.map((design) => design.rig))] : [];
   return (
     <Section id="wind" step="The wind on each route" title="Each route brings the wind from its own side"
-      caption="Around the ship, where the wind it feels on deck comes from over every routed passage: the longer a petal, the more of the time it blows from there, the darker, the stronger. A rig earns most on a route that brings the wind from the angles it likes.">
-      <DirectionSwitch direction={direction} onChange={setDirection} />
+      caption="Around the ship, where the wind it feels on deck comes from over every routed passage: the longer a petal, the more of the time it blows from there, the darker, the stronger. A rig earns most on a route that brings the wind from the angles it likes, and the router steers each rig's ship towards them.">
+      <div className="flex flex-wrap gap-2">
+        <Switch label="Rig" choices={rigs.map((name) => [name, RIG_LABELS[name]] as const)} chosen={rig} onChange={setRig} />
+        <Switch label="Passages" choices={[["out", "Outbound"], ["back", "Return"], [undefined, "Round trip"]] as const} chosen={direction} onChange={setDirection} />
+      </div>
       {index ? (
         <div className="grid min-h-0 flex-1 grid-cols-2 content-center gap-x-4 gap-y-2 md:grid-cols-3 md:gap-x-10">
-          {index.routes.map((route) => <RouteRose key={route.name} index={index} route={route} direction={direction} />)}
+          {index.routes.map((route) => <RouteRose key={route.name} index={index} route={route} direction={direction} rig={rig} />)}
         </div>
       ) : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passages…"}</Missing>}
       <Legend />
@@ -30,23 +35,9 @@ export function WindRoses({ index }: { index?: PassageIndex | null }) {
   );
 }
 
-/** A three-way switch between the outbound passages, the return passages and both. */
-function DirectionSwitch({ direction, onChange }: { direction?: Leg["direction"]; onChange: (direction?: Leg["direction"]) => void }) {
-  const choices = [["out", "Outbound"], ["back", "Return"], [undefined, "Round trip"]] as const;
-  return (
-    <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label="Passages">
-      {choices.map(([name, text]) => (
-        <button key={text} role="radio" aria-checked={direction === name}
-          className={`rounded-full px-4 py-1 font-mono text-sm ${direction === name ? "bg-ink text-paper" : ""}`}
-          onClick={() => onChange(name)}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
-function RouteRose({ index, route, direction }: { index: PassageIndex; route: { name: string; label: string }; direction?: Leg["direction"] }) {
+function RouteRose({ index, route, direction, rig }: { index: PassageIndex; route: { name: string; label: string }; direction?: Leg["direction"]; rig: PassageDesign["rig"] }) {
   const { passages, failed } = useRoutePassages(route.name, index.pattern_samples);
-  const rose = useMemo(() => (passages ? windRose(passages, index.designs, direction) : undefined), [passages, index, direction]);
+  const rose = useMemo(() => (passages ? windRose(passages, index.designs, direction, rig) : undefined), [passages, index, direction, rig]);
   return (
     <figure className="flex min-h-0 flex-col items-center">
       <figcaption className="text-center text-xs md:text-sm">
@@ -95,7 +86,7 @@ function Rose({ rose }: { rose: WindRose }) {
 function Legend() {
   return (
     <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-ink-light">
-      <span>Model output, the ship without a rig on every departure.</span>
+      <span>Model output, the ship on every departure.</span>
       {[3, 6, 9, 12].map((speed) => (
         <span key={speed} className="flex items-center gap-1">
           <span className="inline-block h-3 w-3 rounded-sm bg-ink" style={{ opacity: shade(speed) }} />
