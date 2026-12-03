@@ -12,7 +12,7 @@ import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
 import { figureColours } from "../paper";
-import { disposeTree, pageOrbitControls } from "./scene";
+import { cameraView, disposeTree, pageOrbitControls, sceneRenderer, setCameraView, type CameraView } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
 export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector3 {
@@ -88,16 +88,19 @@ export class GlobeScene {
   /** Called when the viewer starts to turn the globe. */
   onMoved?: () => void;
 
-  constructor(private host: HTMLElement) {
+  /** Whether the viewer has turned the globe since it was last put back. */
+  private moved = false;
+
+  /** A globe drawn in `host`, at a video's pixels while `recording`. */
+  constructor(private host: HTMLElement, recording = false) {
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = sceneRenderer(recording, true);
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(30, clientWidth / clientHeight, 0.1, 20);
     this.camera.position.copy(this.home);
     this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
-    this.controls.addEventListener("start", () => this.onMoved?.());
+    this.controls.addEventListener("start", () => { this.moved = true; this.onMoved?.(); });
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
@@ -197,6 +200,17 @@ export class GlobeScene {
   resetView() {
     this.camera.position.copy(this.home);
     this.controls.update();
+    this.moved = false;
+  }
+
+  /** The view as the viewer turned it, undefined where they have not. */
+  get cameraView(): CameraView | undefined {
+    return this.moved ? cameraView(this.camera, this.controls) : undefined;
+  }
+
+  set cameraView(view: CameraView) {
+    setCameraView(this.camera, this.controls, view);
+    this.moved = true;
   }
 
   showWinds(field: WindField | undefined) {

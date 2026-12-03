@@ -9,7 +9,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { figureColours } from "../paper";
 import { cyclePose, rigColour, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree, pageOrbitControls } from "./scene";
+import { cameraView, disposeTree, pageOrbitControls, sceneRenderer, setCameraView, type CameraView } from "./scene";
 
 /** Seconds of animation one recorded kite cycle is shown in. */
 export const CYCLE_SECONDS = 6;
@@ -175,10 +175,10 @@ export class ShipScene {
   /** Called when the viewer starts to move the camera. */
   onMoved?: () => void;
 
-  constructor(private host: HTMLElement) {
+  /** A ship drawn in `host`, at a video's pixels while `recording`. */
+  constructor(private host: HTMLElement, recording = false) {
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = sceneRenderer(recording);
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(36, clientWidth / clientHeight, 1, 40000);
@@ -432,6 +432,16 @@ export class ShipScene {
   /** Ease the camera back to the framing of the view shown, as it was before the viewer moved it. */
   resetView() {
     if (this.design) this.framing = this.shipFraming(this.design);
+  }
+
+  /** The view as the viewer moved it, undefined where they have not. */
+  get cameraView(): CameraView | undefined {
+    return this.framing || !this.design ? undefined : cameraView(this.camera, this.controls);
+  }
+
+  set cameraView(view: CameraView) {
+    this.framing = undefined;
+    setCameraView(this.camera, this.controls, view);
   }
 
   /** Ease the camera towards its framing, unless the viewer has moved it. */

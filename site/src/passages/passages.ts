@@ -243,8 +243,6 @@ export function readPassages(passages: RoutePassages, samples: number): RoutePas
 export const firstPattern = (leg: Leg) =>
   leg.columns.trim.pattern?.find((pattern, i) => pattern && pattern.period > 0 && leg.columns.flying[i] > 0) ?? undefined;
 
-/** Hours [h] after leaving at which the kite is first launched on `leg`, or undefined where it never is. */
-export const firstLaunch = (leg: Leg) => legEvents(leg).find((event) => event.kind === 1)?.hours;
 
 function blendAngles(from: number[] | undefined, to: number[] | undefined, share: number) {
   return from && to && from.map((angle, i) => interpolateAngle(angle, to[i], share));

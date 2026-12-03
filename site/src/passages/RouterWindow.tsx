@@ -290,7 +290,7 @@ function ExcessBar({ search }: { search: NodeSearch }) {
 /** What the search found at the picked `node`, and how many passages the grid allows through it, or how to pick one. */
 function PickedNode({ grid, search, node, count, playing, ends }: { grid: Grid; search?: NodeSearch; node?: number; count?: number; playing: boolean; ends: [string, string] }) {
   if (node === undefined)
-    return <p className="text-ink-light">{playing ? "Pause to pick a node." : "Click a node to see every passage the router allowed through it."}</p>;
+    return <p className="screen-only text-ink-light">{playing ? "Pause to pick a node." : "Click a node to see every passage the router allowed through it."}</p>;
   const [lon, lat] = position(grid, node);
   const where = `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
   const excess = search?.excess[node] ?? NaN;
