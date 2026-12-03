@@ -55,14 +55,14 @@ STUDY = Dict("base" => planner_fidelity(),
      for margin in (10, 20))...)
 
 """
-    run_study(out_dir, names=keys(STUDY); drive=:ammonia)
+    run_study(out_dir, names=keys(STUDY))
 
-Route the development cases on `drive` of each entry of `STUDY` in `names` into
+Route the e-ammonia development cases of each entry of `STUDY` in `names` into
 `out_dir`/<name>.
 """
-function run_study(out_dir, names=keys(STUDY); drive=:ammonia)
+function run_study(out_dir, names=keys(STUDY))
     for name in names
-        gate_trips(joinpath(out_dir, name), development_cases(drive), STUDY[name])
+        gate_trips(joinpath(out_dir, name), development_cases(:ammonia), STUDY[name])
         empty!(WindShipOpt.FREE_WORKSPACES)
         GC.gc()
         println(name, " done")

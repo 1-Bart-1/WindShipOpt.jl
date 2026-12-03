@@ -1057,17 +1057,17 @@ function split_table()
 end
 
 """
-    shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+    shaded_cell(value, scale; shown=value, format="%.1f")
 
 Table cell of `shown` in `format`, a dash where it is not finite, on a background of the
-paper's gain colour where `value` is positive and its loss colour where negative, from
-`lightest` to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
+paper's gain colour where `value` is positive and its loss colour where negative, up
+to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
 or not finite.
 """
-function shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+function shaded_cell(value, scale; shown=value, format="%.1f")
     text = dash_cell(shown, format)
     isfinite(value) && value != 0 || return text
-    depth = round(Int, lightest + (40 - lightest) * min(abs(value) / scale, 1))
+    depth = round(Int, 40 * min(abs(value) / scale, 1))
     return @sprintf("\\cellcolor{%s!%d}%s", value > 0 ? "gain" : "loss", depth, text)
 end
 
