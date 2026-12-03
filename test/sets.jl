@@ -2393,7 +2393,7 @@ WindShipOpt.waves(::FollowingSeaWeather, lat, lon, time) = (16.0, 14.0, 1.25π)
 @testset "a leg's trace shows the trim the router priced and the leeway it sails at" begin
     ship = Ship(ShipDesign(:vlsfo, 140.0; rotor_area=400.0), assumptions)
     table = RouteTable(PerformanceTable(ship, assumptions))
-    trace = WindShipOpt.LegTrace((Float64[] for _ in 1:15)..., (Bool[] for _ in 1:4)...,
+    trace = WindShipOpt.LegTrace((Float64[] for _ in 1:16)..., (Bool[] for _ in 1:4)...,
         Any[])
     calm_sea = WindShipOpt.SeaCondition(table.table, 0.0, 0.0, 0.0, 8.0, 0.0)
     point = WindShipOpt.SailedPoint(0.0, 0.0, calm_sea,
@@ -2404,6 +2404,18 @@ WindShipOpt.waves(::FollowingSeaWeather, lat, lon, time) = (16.0, 14.0, 1.25π)
     priced = WindShipOpt.best_trim(ship, ship.rig, only(trace.speed), 14.0,
         only(trace.true_wind_angle), first_knot).force
     @test only(trace.rig_thrust) == priced.thrust
+    sample = WindShipOpt.EdgeSample(table.table, FollowingSeaWeather(), 30.0, -30.0,
+        24.0 * 31, π / 2, 0.0)
+    slice = WindShipOpt.SpeedSlice(table.table, only(trace.speed))
+    waves = WindShipOpt.sea_resistance(slice, sample.condition)
+    added = WindShipOpt.trim_resistance(table.table, waves)
+    required = max(WindShipOpt.best_trim(ship, ship.rig, only(trace.speed), 14.0,
+        only(trace.true_wind_angle), added).thrust, 0.0)
+    drawn = only(trace.rig_thrust) - only(trace.rig_net_thrust)
+    @test priced.power > 0 && drawn > 0
+    @test delivered_power(ship.propeller, ship.env, only(trace.speed), required + drawn) ≈
+          delivered_power(ship.propeller, ship.env, only(trace.speed), required) +
+          ship.powertrain.transmission_efficiency * priced.power
     windage = WindShipOpt.wind_force(ship.windage, ship.env, 14.0,
         only(trace.true_wind_angle), only(trace.speed))
     @test only(trace.leeway) ==
@@ -6303,6 +6315,18 @@ end
           round.(Int, rad2deg.(port_of_north .* trace.apparent_angle))
     @test any(<(0), exported.columns.apparent_angle) &&
           any(>(0), exported.columns.apparent_angle)
+    (; thrust, net_thrust, deck_wind, deck_angle, apparent_wind, apparent_angle) =
+        exported.columns
+    @test all(net_thrust .<= thrust) && any(net_thrust .< thrust)
+    @test sign.(deck_angle) == sign.(apparent_angle)
+    bare = ShipDesign(:methanol, 85.0)
+    bare_routing = shared_route_table(bare)
+    bare_leg = route(outbound, bare_routing, weather, 24.0 * 31; time_cost=300.0)
+    bare_trace = LegTrace(bare_routing.table, bare_leg, weather, 24.0 * 31)
+    on_deck = PaperData.recorded_leg((; index=0, ship=Ship(bare, assumptions),
+            patterns=nothing), bare_leg, bare_trace, "out", 0, 24.0 * 31).columns
+    @test on_deck.deck_wind == on_deck.apparent_wind &&
+          on_deck.deck_angle == on_deck.apparent_angle
     @test all(abs(spin) <= 400 for spin in exported.columns.trim.spin)
 end
 
