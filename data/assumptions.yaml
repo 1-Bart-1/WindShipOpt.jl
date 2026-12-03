@@ -987,7 +987,7 @@ single_skin_line_ratio:
   unit: "-"
   estimate: true
   source: "Authors' estimate from @niviuk_skin3; @niviuk_ikumap: line length per area"
-  reason: "Bridle line, tapes and attachment tabs of a single-skin canopy per projected m^2 over those of a ram-air canopy, applied to canopy_mass_overhead: with no ribs to spread the load, the single-skin Niviuk Skin 3 carries 251-282 m of line on 16-20 m^2 flat, 14.1-15.7 m/m^2 [@niviuk_skin3, p. 2], where the double-skin Niviuk Ikuma P carries 220-247 m on 21-26.5 m^2, 9.3-10.5 m/m^2 [@niviuk_ikumap, p. 2]."
+  reason: "Bridle line, tapes and attachment tabs of a single-skin canopy per projected m^2 over those of a ram-air canopy, applied to canopy_load_path_mass: with no ribs to spread the load, the single-skin Niviuk Skin 3 carries 251-282 m of line on 16-20 m^2 flat, 14.1-15.7 m/m^2 [@niviuk_skin3, p. 2], where the double-skin Niviuk Ikuma P carries 220-247 m on 21-26.5 m^2, 9.3-10.5 m/m^2 [@niviuk_ikumap, p. 2]."
 
 tether_drag_coefficient:
   value: 1.1
@@ -1034,11 +1034,6 @@ canopy_cloth_weight:
   unit: g/m^2
   source: "@paulig2013 [p. 561]: the cloth SkySails flew at its design load"
   reason: "What SkySails flew: the polyester ripstop of its 160 kN ship kite, fabric of slightly above 100 g/m^2 at its design load [@paulig2013, p. 561]. Every kite keeps it until its strength would fall below canopy_cloth_margin: UV, flexing and flogging wear canopy cloth out rather than its tension [@northsails_durability; @maslanka2023], and woven polyester sailcloth of 177-415 g/m^2 loses a like share of its strength to the same UV [@ceylan2023, Table 3], so canopy_life holds for this cloth at any weight. Kite and paraglider cloth weighs 27-55 g/m^2 (Porcher 2006), woven Dacron sailcloth 130-400 g/m^2."
-canopy_cloth_reference_force:
-  value: 0.9
-  unit: kN/m^2
-  source: "Set to the base force limit per area"
-  reason: "Force limit at which canopy_mass_overhead is stated: the design load per projected m^2 of the SkySails kite whose cloth canopy_cloth_weight is, the base kite_max_force_per_area."
 canopy_cloth_specific_strength:
   value: 170.0
   unit: N/m per g/m^2
@@ -1101,11 +1096,11 @@ canopy_chord_cells:
   unit: "-"
   source: "@folkersma2020 [Table 1 and sec. 2.2]: the SkySails kite"
   reason: "Mean chord over cell width of a ram-air canopy, which every kite keeps, scaled from the SkySails kite: 38 cells on 160 m^2 flat, 125 m^2 projected, 15.2 m projected span and 9.26 m largest chord [@folkersma2020, Table 1 and sec. 2.2]. Its mean chord is 8.2 m and its flat span the flat area over that chord, 19.5 m, so 0.51 m a cell and 16 cells to the chord; over the largest chord, 0.46 m a cell and 18. The low bound is the SkySails ship kite of 225 m^2 flat with 22 cells at a projected aspect ratio below 2 [@paulig2013], about 1.05 m a cell on a chord of about 9.6 m."
-canopy_mass_overhead:
-  value: 0.09
-  unit: kg/m^2
-  source: "Authors' fit to paragliders [@ozone_ultralite3; @nova_mentor6]"
-  reason: "Canopy mass per m^2 of projected area besides its cloth, at the reference force limit and in proportion to the force limit, as they carry the load at the bridle attachments: seams, tapes, reinforcements, line attachments and the bridle lines. Paragliders of 0.12-0.24 kg/m^2 projected [@ozone_ultralite3; @ozone_ultralite4; @nova_mentor6] carry 0-20 g/m^2 per flat m^2 besides their cloth, the authors' fit of 0.05 kg/m^2 at 0.5 kN/m^2 taking their stated weights to include lines and risers."
+canopy_load_path_mass:
+  value: 0.011
+  unit: kg/(kN m)
+  source: "Authors' fit to paragliders [@ozone_ultralite3; @nova_mentor6; @niviuk_ikumap]"
+  reason: "Canopy mass per projected m^2 besides its cloth, per kN/m^2 of force limit and per m of projected span: what carries the load from the cloth to the tether, the bridle lines, line attachments, load tapes and reinforcements, each a tension member whose mass is its load times its length over its specific strength, the bridle as long as the span and the reinforcement as long as the spacing of the attachments, which grows with the span at one count of lines. Paragliders of 0.12-0.24 kg/m^2 projected [@ozone_ultralite3; @ozone_ultralite4; @nova_mentor6] carry 0-20 g/m^2 per flat m^2 besides their cloth, the authors' fit of 0.05 kg/m^2 at 0.5 kN/m^2 taking their stated weights to include lines and risers, on a projected span of about 9 m, 8.7-9.8 m on the 21-27 m^2 Ikuma P [@niviuk_ikumap, p. 2]."
 canopy_structure_cost:
   value: 53.0
   unit: EUR/m^2

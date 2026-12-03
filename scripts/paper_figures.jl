@@ -309,12 +309,12 @@ function tikz_path(subpaths)
 end
 
 """
-    polyline(subpath; samples=16)
+    polyline(subpath)
 
-The points along an [`svg_paths`](@ref) `subpath`, each curve at `samples` points, back to
+The points along an [`svg_paths`](@ref) `subpath`, each curve at 16 points, back to
 its start where it is closed.
 """
-function polyline(subpath; samples=16)
+function polyline(subpath)
     points = [subpath.start]
     for segment in subpath.segments
         if length(segment) == 1
@@ -322,7 +322,7 @@ function polyline(subpath; samples=16)
         else
             from = last(points)
             c1, c2, to = segment
-            for s in range(0, 1; length=samples)[2:end]
+            for s in range(0, 1; length=16)[2:end]
                 push!(points, (1 - s)^3 .* from .+ 3(1 - s)^2 * s .* c1 .+
                               3(1 - s) * s^2 .* c2 .+ s^3 .* to)
             end
@@ -3608,7 +3608,7 @@ function bound_corners(names)
                 end for corner in corners])
 end
 
-"inputs with a range of the mass of a soft kite without its tether"
+"inputs with a range of the mass of a ram-air canopy with its lines"
 soft_mass_inputs = (:canopy_flat_area_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 "inputs with a range of the price of a ram-air canopy"
@@ -3616,15 +3616,13 @@ canopy_price_ranged = (:canopy_cloth_base_price, :canopy_cloth_price_per_weight,
     :canopy_cloth_series_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 """
-    soft_kite_mass(area, inputs)
+    canopy_mass(area, inputs, frame=nothing)
 
-Mass [kg] of a soft kite of projected `area` [m^2] without its tether, at `inputs`.
+Mass [kg] of the canopy with its lines of a ram-air kite of projected `area` [m^2], or of
+a kite of `frame`, without its control unit and tether, at `inputs`.
 """
-function soft_kite_mass(area, inputs)
-    aspect_ratio = inputs[:kite_aspect_ratio]
-    max_force = 1e3inputs[:kite_max_force_per_area] * area
-    return WindShipOpt.soft_kite_mass(area, aspect_ratio, max_force, inputs)
-end
+canopy_mass(area, inputs, frame=nothing) = area *
+    WindShipOpt.kite_canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
 
 """
     mass_law!(axis, sizes, per_area, low, high, largest_built, color)
@@ -3653,18 +3651,10 @@ lei_kite_mass(area, inputs) = WindShipOpt.soft_kite_mass(area, inputs[:lei_aspec
     1e3inputs[:lei_max_force_per_area] * area, inputs, WindShipOpt.TubeFrame())
 
 """
-    single_skin_mass(area, inputs)
-
-Mass [kg] of a single-skin kite of projected `area` [m^2] without its tether, at `inputs`.
-"""
-single_skin_mass(area, inputs) = WindShipOpt.soft_kite_mass(area,
-    inputs[:kite_aspect_ratio], 1e3inputs[:kite_max_force_per_area] * area, inputs,
-    WindShipOpt.SingleSkin())
-
-"""
     kite_mass_figure()
 
-(a) Mass per area against area of VTOL kites and the three soft kites without their tether:
+(a) Mass per area against area of VTOL kites, LEI kites without their tether and the
+canopies with their lines of ram-air and single-skin kites:
 each law at base inputs between its bounds where it has them, dashed beyond the largest kite
 of its kind flown and beyond MX2, which the VTOL kite's law is scaled from, and the
 published wings and kites of data/kite_masses.csv, its `kind`, `status`, `area` [m^2] and
@@ -3691,7 +3681,7 @@ function kite_mass_figure()
     mass_law!(axis, rigid_areas, rigid_per_area(assumptions), min.(bounds...),
         max.(bounds...), assumptions[:rigid_reference_area], rigid_colour)
     soft_areas = exp.(range(log(5), log(5000); length=50))
-    per_area(inputs) = soft_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
+    per_area(inputs) = canopy_mass.(soft_areas, Ref(inputs)) ./ soft_areas
     soft_bounds = per_area.(bound_corners(soft_mass_inputs))
     mass_law!(axis, soft_areas, per_area(assumptions), min.(soft_bounds...),
         max.(soft_bounds...), largest_soft, soft_colour)
@@ -3699,7 +3689,8 @@ function kite_mass_figure()
     lei_bounds = lei_per_area.(bound_corners((:lei_max_force_per_area,)))
     mass_law!(axis, soft_areas, lei_per_area(assumptions), min.(lei_bounds...),
         max.(lei_bounds...), largest_lei, lei_colour)
-    single = single_skin_mass.(soft_areas, Ref(assumptions)) ./ soft_areas
+    single = canopy_mass.(soft_areas, Ref(assumptions), Ref(WindShipOpt.SingleSkin())) ./
+             soft_areas
     lines!(axis, soft_areas, single; color=soft_colour, linestyle=:dot)
     kind_colours = Dict("soft" => soft_colour, "lei" => lei_colour,
         "propellers" => rigid_colour)
@@ -4162,6 +4153,163 @@ function input_sources_figure()
     end
     resize_to_layout!(figure)
     save_figure("input_sources", figure)
+end
+
+"""
+    large_effect
+
+Change [points] of a rig's cost saving from which the evidence map outlines a part whose
+evidence is weak.
+"""
+large_effect = 2.0
+
+"fill of evidence `level` in the evidence map: the gain colour, paler the weaker the level"
+level_colour(level) = Makie.Colors.weighted_color_mean(
+    [1.0, 0.68, 0.42, 0.18][level], style_colour("gain"), white)
+
+"""
+    evidence_cell!(axis, columns, row, checks, rigs, used, sensitivity)
+
+Draw the cell of the evidence map over `columns` in `row` for the rows `checks` of
+data/checks.csv of one part and its `rigs`: the span of their [`check_levels`](@ref) at the
+sizes `used`, shaded by the weakest, g and e for the goals and estimates among them, and
+their [`cell_effect`](@ref) in the sensitivity.csv `sensitivity`, outlined where a weak
+level, goal or estimate meets a [`large_effect`](@ref).
+"""
+function evidence_cell!(axis, columns, row, checks, rigs, used, sensitivity)
+    isempty(checks) && return
+    levels = check_levels(checks, used)
+    effect = cell_effect(sensitivity, checks, rigs)
+    kinds = sort(unique(evidence_kind(input) for check in checks if isnothing(check.level)
+                        for input in check.inputs))
+    weak = !isempty(kinds) || maximum(levels) >= 3
+    flagged = weak && isfinite(effect) && effect >= large_effect
+    gap = 0.04
+    poly!(axis, Rect2f(first(columns) - 0.5 + gap, row - 0.5 + gap,
+            length(columns) - 2gap, 1 - 2gap);
+        color=isempty(levels) ? white : level_colour(maximum(levels)),
+        strokecolor=flagged ? style_colour("loss") : :gray55,
+        strokewidth=flagged ? 2line_width : rule_width)
+    span = isempty(levels) ? "" : join(unique(extrema(levels)), "–")
+    marks = join(first.(kinds))
+    label = isempty(span) ? marks : rich(span, superscript(marks))
+    centre = (first(columns) + last(columns)) / 2
+    if isfinite(effect)
+        text!(axis, centre - 0.04, row; text=label, align=(:right, :center))
+        text!(axis, centre + 0.04, row; text=@sprintf("±%.0f", effect),
+            align=(:left, :center), fontsize=note_size)
+    else
+        text!(axis, centre, row; text=label, align=(:center, :center))
+    end
+end
+
+"""
+    evidence_grid!(position, checks, used, sensitivity)
+
+Panel (a) of [`evidence_figure`](@ref) at the grid `position`: a row per part of
+[`evidence_parts`](@ref) and a column per rig, one cell across the rigs for a part every
+rig shares.
+"""
+function evidence_grid!(position, checks, used, sensitivity)
+    parts = first.(evidence_parts)
+    axis = Axis(position; title="(a) evidence by part and rig", yreversed=true,
+        xaxisposition=:top,
+        xticks=(collect(eachindex(rig_names)), rig_short_label.(collect(rig_names))),
+        yticks=(eachindex(parts), last.(last.(evidence_parts))),
+        limits=((0.5, length(rig_names) + 0.5), (0.5, length(parts) + 0.5)),
+        xticksvisible=false, yticksvisible=false, height=length(parts) * pt(15))
+    hidespines!(axis)
+    for (row, part) in enumerate(parts)
+        members = filter(check -> check.part == part, checks)
+        if all(check -> check.rigs == ["all"], members)
+            evidence_cell!(axis, eachindex(rig_names), row, members, rig_names, Float64[],
+                sensitivity)
+            continue
+        end
+        for (column, rig) in enumerate(rig_names)
+            own = filter(check -> rig in check.rigs || check.rigs == ["all"], members)
+            evidence_cell!(axis, column:column, row, own, (rig,), used[rig], sensitivity)
+        end
+    end
+end
+
+"`rig` as a column heading of the evidence map, its name broken over two lines"
+rig_short_label(rig) = replace(rig_name(rig, true), " " => "\n")
+
+"""
+    size_ranges!(position, checks, used)
+
+Panel (b) of [`evidence_figure`](@ref) at the grid `position`: per rig, the sizes [m^2
+per unit] the results use, their median marked, above the sizes each of its checks with
+sizes covers.
+"""
+function size_ranges!(position, checks, used)
+    names, lows, highs, colours, medians = String[], Float64[], Float64[], [], Float64[]
+    starts = Int[]
+    for rig in rig_names
+        sized = filter(check -> rig in check.rigs && !isnothing(check.sizes), checks)
+        isempty(sized) && continue
+        push!(starts, length(names) + 1)
+        colour = style_colour(rig)
+        sizes = used[rig]
+        push!(names, string(rig_name(rig, true), isempty(sizes) ? ", not in the run" :
+                                                  ", used"))
+        push!(lows, isempty(sizes) ? NaN : minimum(sizes))
+        push!(highs, isempty(sizes) ? NaN : maximum(sizes))
+        push!(medians, isempty(sizes) ? NaN : median(sizes))
+        push!(colours, Makie.Colors.weighted_color_mean(0.35, colour, white))
+        for check in sized
+            push!(names, check.compared); push!(lows, first(check.sizes))
+            push!(highs, last(check.sizes)); push!(medians, NaN); push!(colours, colour)
+        end
+    end
+    rows_drawn = eachindex(names)
+    axis = Axis(position; title="(b) sizes checked and used", xscale=log10,
+        xlabel=square_metres("area per unit [", "]"), yreversed=true,
+        xticks=([1, 10, 100, 1000, 1e4, 1e5], ["1", "10", "100", "1000", "10⁴", "10⁵"]),
+        yticks=(rows_drawn, names), limits=((1, 1e5), (0.4, length(names) + 0.6)),
+        height=length(names) * pt(8.5))
+    hlines!(axis, starts[2:end] .- 0.5; color=:gray70, linewidth=rule_width)
+    known = isfinite.(lows)
+    linesegments!(axis, [Point2f(x, y) for (low, high, row) in
+                         zip(lows[known], highs[known], rows_drawn[known])
+                         for (x, y) in ((low, row), (high, row))];
+        color=colours[known], linewidth=3line_width)
+    point = known .& (lows .== highs)
+    scatter!(axis, lows[point], rows_drawn[point]; color=colours[point])
+    centre = isfinite.(medians)
+    scatter!(axis, medians[centre], rows_drawn[centre]; color=:black, marker=:vline,
+        markersize=2marker_size)
+end
+
+"""
+    evidence_figure()
+
+The evidence map of data/checks.csv: (a) each part of the model for each rig shaded by its
+best evidence level at the sizes the results use, with goals and estimates marked and the
+largest change of the cost saving its inputs make; (b) the sizes each check covers beside
+those the results use.
+"""
+function evidence_figure()
+    checks = evidence_rows()
+    classes = read_table(data_file("classes.csv"))
+    sensitivity = read_table(data_file("sensitivity.csv"))
+    used = Dict(rig => used_unit_sizes(classes, rig) for rig in rig_names)
+    figure = Figure(size=(page_width, 300))
+    evidence_grid!(figure[1, 1], checks, used, sensitivity)
+    size_ranges!(figure[1, 2], checks, used)
+    colsize!(figure.layout, 1, Relative(0.62))
+    entries = [[PolyElement(color=level_colour(level), strokecolor=:gray55,
+                    strokewidth=rule_width) for level in eachindex(evidence_levels)];
+        PolyElement(color=white, strokecolor=:gray55, strokewidth=rule_width);
+        PolyElement(color=white, strokecolor=style_colour("loss"), strokewidth=2line_width)]
+    labels = [["$level $name" for (level, name) in enumerate(evidence_levels)];
+        "g goal or e estimate stands in";
+        "weak, moves the saving ≥ $(round(Int, large_effect)) points"]
+    Legend(figure[2, 1:2], entries, labels; orientation=:horizontal, tellwidth=false,
+        nbanks=2)
+    resize_to_layout!(figure)
+    save_figure("evidence", figure)
 end
 
 """

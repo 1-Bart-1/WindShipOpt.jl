@@ -63,38 +63,21 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
     ],
   },
   {
-    title: "Kite canopy, tether and launch",
+    title: "Goals development can reach",
     controls: [
       control("canopy_life", "Canopy life", "flight h", 250),
-      control("canopy_structure_cost", "Canopy fabric and bridle cost per flat m², as surveyed", "EUR/m²", 1),
-      control("canopy_cloth_price_per_weight", "Cloth price per weight", "USD/g", 0.001),
-      control("tether_price", "Tether price", "USD/kg", 5),
-      control("tether_lifetime", "Tether life", "flight h", 500),
-      control("kite_cycle_crew_cost", "Crew cost per launch", "USD", 10),
       percent("kite_launch_loss_probability", "Kite lost per launch", 0.001),
-      control("kite_lifetime", "Kite hardware life", "years", 1),
-    ],
-  },
-  {
-    title: "Rig service and price",
-    controls: [
       percent("kite_out_of_service", "Kite out of service", 0.5),
       percent("wing_out_of_service", "Wing out of service", 0.5),
       percent("rotor_out_of_service", "Rotor out of service", 0.5),
-      percent("suction_out_of_service", "Suction sail out of service", 0.5),
-      control("wing_loss_rate", "Wings or suction sails lost", "per unit·year", 0.02, 1, { max: 1 }),
-      control("rotor_loss_rate", "Rotors lost", "per rotor·year", 0.02, 1, { max: 1 }),
-      control("market_price_factor", "Market price over cost", "×", 0.05),
-      control("wing_lifetime", "Wing life", "years", 1),
-      control("rotor_lifetime", "Rotor life", "years", 1),
-      control("suction_lifetime", "Suction sail life", "years", 1),
     ],
   },
   {
-    title: "Money and time",
+    title: "Price and money",
     controls: [
+      control("canopy_structure_cost", "Canopy fabric and bridle", "EUR/m²", 1),
+      control("market_price_factor", "Market price over cost", "×", 0.05),
       percent("discount_rate", "Discount rate", 0.5),
-      percent("availability", "Share of the year in trade", 1),
     ],
   },
 ];
@@ -106,13 +89,6 @@ export const differs = (value: number, base: number) =>
 /** Names in `changes` whose value differs from the paper's, in the order of `changes`. */
 export const changedInputs = (data: ExplorerData, changes: Record<string, number>) =>
   Object.keys(changes).filter((name) => differs(changes[name], data.inputs[name].value));
-
-/** The factor on each ship's cargo value that the paper uses. */
-export const paperCargoFactor = 1;
-
-/** How many inputs, the cargo value's factor among them, differ from the paper's. */
-export const changedCount = (data: ExplorerData, changes: Record<string, number>, cargoFactor: number) =>
-  changedInputs(data, changes).length + (differs(cargoFactor, paperCargoFactor) ? 1 : 0);
 
 /** Each goal at its value known today, by name: the changes that show what a rig saves today. */
 export const todayInputs = (data: ExplorerData) =>
