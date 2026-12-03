@@ -17,10 +17,13 @@ include("case_jobs.jl")
 
 """
 Settings of each fidelity of the paper: the step through `paper_departures` of the
-departures sampled and that step in the sensitivity study.
+departures sampled, that step in the sensitivity study, and the labels of the ships the
+class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
 """
-fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2),
-    :final => (departure_step=1, sensitivity_departure_step=1))
+fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
+    :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
+    :smoke => (departure_step=12, sensitivity_departure_step=12,
+        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -428,6 +431,9 @@ Hash in hex of the code of a round trip: the [`model_hash`](@ref) and the defini
 trip_model(definitions) = string(hash((model_hash(),
     sort(collect(code_hashes(definitions, [:trip_case, :case_trip]))))); base=16)
 
+"hash in hex of the code of a round trip in this checkout ([`trip_model`](@ref))"
+checkout_trip_model() = trip_model(script_definitions(script_files()))
+
 """
     git_output(arguments...)
 
@@ -520,7 +526,7 @@ end
 """
     open_run(fidelity, names, resume; only=nothing)
 
-The run to make steps `names` in: the latest unfinished run at `fidelity` on this git branch
+The run to make steps `names` in: the latest of the [`resumable_runs`](@ref) at `fidelity`
 if `resume` is true, or nothing and confirmed on stdin; otherwise, or without one, a new
 run. A final run needs a clean tree on a pushed commit and computes every case; a draft
 computes with its code only the cases whose labels match `only`, where given.
@@ -530,9 +536,7 @@ function open_run(fidelity, names, resume; only=nothing)
         isnothing(only) || throw(ArgumentError("a final run computes every case"))
         check_final_commit()
     end
-    branch = git_output("rev-parse", "--abbrev-ref", "HEAD")
-    runs = filter(run -> !is_finished(last(run)) && last(run)["git_branch"] == branch,
-        fidelity_runs(fidelity))
+    runs = resumable_runs(fidelity)
     resumed = !isempty(runs) && resume != false &&
               (resume == true || confirm_resume(first(runs)...))
     code = code_hash()
@@ -540,15 +544,30 @@ function open_run(fidelity, names, resume; only=nothing)
     record["code_hash"] = code
     record["julia"] = string(VERSION)
     record["git_commit"] = git_output("rev-parse", "HEAD")
-    record["git_branch"] = branch
+    record["git_branch"] = git_output("rev-parse", "--abbrev-ref", "HEAD")
     record["git_dirty"] = !isempty(changed_files())
     record["requested"] = union(record["requested"], string.(names))
     definitions = script_definitions(script_files())
     run = PaperRun(directory, fidelity, record, only, definitions,
         trip_model(definitions), StepTally())
     write_record(run)
-    println(resumed ? "resuming" : "new", " run ", directory)
+    progress(resumed ? "resuming" : "new", " run ", directory)
     return run
+end
+
+"""
+    resumable_runs(fidelity)
+
+Directory and record of each unfinished run at `fidelity` on this git branch, latest first;
+at the final fidelity only those of this commit.
+"""
+function resumable_runs(fidelity)
+    branch = git_output("rev-parse", "--abbrev-ref", "HEAD")
+    commit = git_output("rev-parse", "HEAD")
+    return filter(fidelity_runs(fidelity)) do (_, record)
+        !is_finished(record) && record["git_branch"] == branch &&
+            (fidelity != :final || record["git_commit"] == commit)
+    end
 end
 
 """
@@ -625,7 +644,7 @@ computed them, how many are kept from older code and the list of them
 round trips carries.
 """
 function run_step!(run, name, step)
-    println("step ", name)
+    progress("step ", name)
     run.tally = StepTally()
     started, before = floor(now(), Second), file_times(run)
     seconds = round(@elapsed((_, names) = inputs_read(step)); digits=1)
@@ -653,6 +672,17 @@ function run_step!(run, name, step)
     filter!(earlier -> earlier["name"] != string(name), run.record["steps"])
     push!(run.record["steps"], entry)
     write_record(run)
+end
+
+"""
+    progress(parts...)
+
+Print `parts` after the time and flush the output, so that a job's log holds every line
+printed so far should the job be killed.
+"""
+function progress(parts...)
+    println(floor(now(), Second), " ", parts...)
+    flush(stdout)
 end
 
 """
@@ -728,22 +758,22 @@ Entry of the case store `directory` the run in use takes for `case`, or `missing
 code computed under the values of `case.assumptions` in every input it read and from the
 data files it read as they are now, and of its commit, a clean tree and this processor in a
 final run. In a draft, a case outside its `only` takes the latest such entry of any code
-where none is.
+where none is; only then are entries of other code read.
 """
 function stored_entry(directory, case)
     isdir(directory) || return missing
-    entries = [deserialize(file) for file in readdir(directory; join=true)
-               if endswith(file, ".bin")]
-    filter!(entry -> reads_unchanged(entry, case), entries)
-    current = filter(entry -> entry.model == paper_run.trip_model, entries)
+    own = written_by(directory, paper_run.trip_model)
+    current = filter(entry -> reads_unchanged(entry, case), deserialize.(own))
     if paper_run.fidelity == :final
         filter!(entry -> entry.commit == paper_run.record["git_commit"] && !entry.dirty &&
                          entry.processor == processor(), current)
     end
     isempty(current) || return first(current)
     (paper_run.fidelity == :final || in_slice(case, paper_run.only)) && return missing
-    isempty(entries) && return missing
-    return entries[argmax([entry.made for entry in entries])]
+    others = setdiff(filter(endswith(".bin"), readdir(directory; join=true)), own)
+    older = filter(entry -> reads_unchanged(entry, case), deserialize.(others))
+    isempty(older) && return missing
+    return older[argmax([entry.made for entry in older])]
 end
 
 """
@@ -813,6 +843,17 @@ inputs and data files it read, its commit, dirty flag and processor.
 entry_file(directory, entry) = joinpath(directory, string(entry.model, "-",
     content_hash((entry.inputs, entry.files, entry.commit, entry.dirty, entry.processor)),
     ".bin"))
+
+"""
+    written_by(directory, model)
+
+The files in `directory` that round-trip code `model` wrote and names itself by, as it does
+the entries of a case store ([`entry_file`](@ref)) and batch files ([`write_batch`](@ref)):
+the only ones code of that model can read.
+"""
+written_by(directory, model) = filter(readdir(directory; join=true)) do file
+    startswith(basename(file), model * "-") && endswith(file, ".bin")
+end
 
 "model name of the processor this process runs on"
 processor() = strip(Sys.cpu_info()[1].model)
@@ -907,6 +948,40 @@ function note_stores(run, directories)
         end
     end
 end
+
+"""
+    run_entries(directory)
+
+Case stores the run in `directory` uses, each with the round-trip code of the entries it
+takes, as its case records ([`write_cases`](@ref)) and stores in progress
+([`note_stores`](@ref)) list them.
+"""
+function run_entries(directory)
+    records = joinpath(directory, "cases")
+    isdir(records) || return Set{Tuple{String, String}}()
+    return Set((row["store"], row["trip_model"])
+               for file in readdir(records; join=true) if endswith(file, ".csv")
+               for row in csv_rows(file))
+end
+
+"""
+    csv_rows(path)
+
+Rows of the CSV file at `path` whose fields [`csv_field`](@ref) wrote, each a dictionary
+from the names of its header to its fields.
+"""
+function csv_rows(path)
+    header, lines... = readlines(path)
+    return [Dict(zip(split(header, ','), quoted_fields(line))) for line in lines]
+end
+
+"""
+    quoted_fields(line)
+
+The fields of a CSV line whose fields [`csv_field`](@ref) wrote.
+"""
+quoted_fields(line) = [replace(field.captures[1], "\"\"" => "\"")
+                       for field in eachmatch(r"\"((?:[^\"]|\"\")*)\"", line)]
 
 """
     step_reasons(entry, code)

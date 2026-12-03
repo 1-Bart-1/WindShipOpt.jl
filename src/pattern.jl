@@ -51,8 +51,10 @@ polar_value(polar::KitePolar, values, angle) =
 A kite on a fixed-length tether as the quasi-steady model sees it: projected area
 [m^2], flying mass [kg], tether length [m], air density [kg/m^3], gravity [m/s^2], its
 polar, the flight and tether drag added to the polar, the angles of attack it depowers
-down to and stalls at [rad], the smallest radius it can turn on through the air [m], and
-whether it flies loops ([`LoopPattern`](@ref)) rather than steered sweeps.
+down to and stalls at [rad], the smallest radius it can turn on through the air [m], the
+turn radius at which steering would take all its lift [m], zero where turning costs none
+(see [`KiteAero`](@ref)), and whether it flies loops ([`LoopPattern`](@ref)) rather than
+steered sweeps.
 """
 struct KiteModel
     area::Float64
@@ -65,6 +67,7 @@ struct KiteModel
     lowest_angle::Float64
     stall_angle::Float64
     min_turn_radius::Float64
+    lift_loss_radius::Float64
     flies_loops::Bool
 end
 
@@ -83,17 +86,20 @@ struct KiteAero
     gravity::Float64
 end
 
-"""
-    KiteAero(model, angle)
+const NO_ACCELERATION = (0.0, 0.0, 0.0)
 
-`model` flying at angle of attack `angle` [rad].
 """
-KiteAero(model::KiteModel, angle) = KiteAero(model.area,
-    polar_value(model.polar, model.polar.lift, angle),
+    KiteAero(model, angle, turn=NO_ACCELERATION)
+
+`model` flying at angle of attack `angle` [rad] while turning with curvature vector `turn`
+[1/m], its polar's lift times 1 - (R_L/R)^4 for the turn radius R and the radius
+`lift_loss_radius` R_L of `model`.
+"""
+KiteAero(model::KiteModel, angle, turn=NO_ACCELERATION) = KiteAero(model.area,
+    polar_value(model.polar, model.polar.lift, angle) *
+    (1 - (model.lift_loss_radius * norm3(turn))^4),
     polar_value(model.polar, model.polar.drag, angle) + model.extra_drag, model.mass,
     model.air_density, model.gravity)
-
-const NO_ACCELERATION = (0.0, 0.0, 0.0)
 
 """
     balance_residual(kite, airflow, radial, acceleration)
@@ -237,7 +243,7 @@ end
 
 function (excess::TensionExcess)(angle)
     (; model) = excess
-    point = steering_point(KiteAero(model, angle), excess.wind, excess.radial,
+    point = steering_point(KiteAero(model, angle, excess.turn), excess.wind, excess.radial,
         excess.heading, excess.turn, model.tether_length, excess.along_path)
     isnothing(point) && return -excess.max_tension, point
     return point[2] - excess.max_tension, (point..., angle)
@@ -291,13 +297,13 @@ end
 
 Kite steered by its heading through the air, as the SkySails autopilot flies it (Erhard
 and Strauch 2013): it holds `heading` [rad] to one side of the direction towards the edge
-of the wind window, turns on its smallest radius through the edge direction to the same
-heading on the other side when its roll angle about the apparent wind axis leaves
-`centre` ± `half_width` [rad] (zero is horizontal towards positive crosswind, π/2 straight
-up), and flies at `angle_of_attack` [rad] before depowering. A small heading sweeps the
-kite slowly along the edge of the window, a large one flies figure eights through it. With
-a `weave` [rad] each leg, once at its heading, swings between its heading ± `weave` on the
-smallest radius.
+of the wind window, turns on `turn_radius` [m] through the air through the edge direction
+to the same heading on the other side when its roll angle about the apparent wind axis
+leaves `centre` ± `half_width` [rad] (zero is horizontal towards positive crosswind, π/2
+straight up), and flies at `angle_of_attack` [rad] before depowering. A small heading
+sweeps the kite slowly along the edge of the window, a large one flies figure eights
+through it. With a `weave` [rad] each leg, once at its heading, swings between its heading
+± `weave` on the same radius.
 """
 struct SteeringPattern
     centre::Float64
@@ -305,6 +311,7 @@ struct SteeringPattern
     heading::Float64
     angle_of_attack::Float64
     weave::Float64
+    turn_radius::Float64
 end
 
 """
@@ -362,14 +369,14 @@ Fly `pattern` quasi-steadily in a uniform apparent wind of `wind_speed` [m/s] fr
 centre until a full sweep cycle returns to within `CYCLE_TOLERANCE` of where it began,
 and average over that closed cycle, depowering by [`limited_point`](@ref) wherever the
 tension would exceed `max_tension` [N]; `NO_PATTERN` if it never settles. Steps are a
-third of the smallest turn radius through the air. Each [`PatternStep`](@ref) of the
+third of the pattern's turn radius. Each [`PatternStep`](@ref) of the
 averaged cycle is pushed to `path` when given.
 """
 function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, max_tension;
         path=nothing)
     wind = (wind_speed, 0.0, 0.0)
     radius = model.tether_length
-    step = model.min_turn_radius / 3
+    step = pattern.turn_radius / 3
     off_wind = clamp(atan(4cos(pattern.heading)), 0.3, 1.4)
     roll = pattern.centre
     heading = target = aim = pattern.heading
@@ -386,7 +393,7 @@ function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, ma
         around = (0.0, -sin(roll), cos(roll))
         direction = cos(heading) .* edge .+ sin(heading) .* around
         left = cos(heading) .* around .- sin(heading) .* edge
-        turn = (sign(aim - heading) / model.min_turn_radius) .* left
+        turn = (sign(aim - heading) / pattern.turn_radius) .* left
         point = limited_point(model, pattern.angle_of_attack, wind, radial, direction,
             turn, max_tension)
         isnothing(point) && return NO_PATTERN
@@ -398,7 +405,7 @@ function PatternForce(model::KiteModel, pattern::SteeringPattern, wind_speed, ma
         lowest = min(lowest, asin(radial[3]))
         isnothing(path) || push!(cycle, (; radial, apparent_wind=wind .- ground,
             angle_of_attack=angle, tension, time))
-        turned = step / model.min_turn_radius
+        turned = step / pattern.turn_radius
         heading = clamp(aim, heading - turned, heading + turned)
         heading == aim && (swing = next_swing(swing, target))
         aim = target + swing * pattern.weave
@@ -572,13 +579,15 @@ struct PatternProblem
 end
 
 """
-    pattern_of(parameters)
+    pattern_of(model, parameters)
 
-[`SteeringPattern`](@ref) from the optimisation `parameters`: centre and half width of
-the roll angle, heading, angle of attack and weave [rad].
+[`SteeringPattern`](@ref) of `model` from the optimisation `parameters`: centre and half
+width of the roll angle, heading, angle of attack and weave [rad], and turn radius over
+the smallest `model` can turn on.
 """
-pattern_of(parameters) = SteeringPattern(parameters[1], abs(parameters[2]),
-    abs(parameters[3]), parameters[4], abs(parameters[5]))
+pattern_of(model::KiteModel, parameters) = SteeringPattern(parameters[1],
+    abs(parameters[2]), abs(parameters[3]), parameters[4], abs(parameters[5]),
+    parameters[6] * model.min_turn_radius)
 
 """
     flight_pattern(model, parameters)
@@ -586,7 +595,7 @@ pattern_of(parameters) = SteeringPattern(parameters[1], abs(parameters[2]),
 Pattern of the kind `model` flies from its optimisation `parameters`.
 """
 flight_pattern(model::KiteModel, parameters) =
-    model.flies_loops ? LoopPattern(parameters...) : pattern_of(parameters)
+    model.flies_loops ? LoopPattern(parameters...) : pattern_of(model, parameters)
 
 """
     outside_limits(model, pattern)
@@ -597,7 +606,8 @@ function outside_limits(model::KiteModel, pattern::SteeringPattern)
     return max(model.lowest_angle - pattern.angle_of_attack,
         pattern.angle_of_attack - model.stall_angle, 0.0) +
            max(MIN_HALF_WIDTH - pattern.half_width, pattern.heading - MAX_HEADING, 0.0) +
-           max(pattern.weave - MAX_WEAVE, 0.0)
+           max(pattern.weave - MAX_WEAVE, 0.0) +
+           max(1 - pattern.turn_radius / model.min_turn_radius, 0.0)
 end
 
 function outside_limits(model::KiteModel, still::StillKite)
@@ -662,6 +672,8 @@ const MIN_HALF_WIDTH = deg2rad(2)
 const MAX_HEADING = deg2rad(170)
 "largest swing of a weaving leg about its heading [rad]"
 const MAX_WEAVE = deg2rad(45)
+"turn radius over the smallest a kite can turn on that a steered search starts from"
+const START_TURN_RADIUS = 2.0
 "largest half angle of a loop's cone [rad]"
 const MAX_CONE = deg2rad(40)
 
@@ -684,7 +696,7 @@ sweeps a steered kite can fly; none for a kite that flies loops.
 function flyable_patterns(problem::PatternProblem)
     (; model) = problem
     model.flies_loops && return Vector{Float64}[]
-    grid = ([centre, half_width, heading, angle, 0.0]
+    grid = ([centre, half_width, heading, angle, 0.0, START_TURN_RADIUS]
             for centre in range(0.1, 3.0; length=10),
                 half_width in (0.05, 0.1, 0.2, 0.4, 0.7, 1.0),
                 heading in range(0.15, 2.9; length=8),
@@ -710,20 +722,39 @@ function optimal_pattern(problem::PatternProblem, starts,
     return best_search(problem, candidates[best])
 end
 
+"most Nelder-Mead runs of 200 iterations one pattern search makes from a start"
+const SEARCH_RUNS = ScopedValue(1)
+
+"""
+    restarted_search(problem, start)
+
+Minimum and minimiser of Nelder-Mead runs of 200 iterations from `start`, each run after
+the first started afresh at the last one's minimum, until a run finds nothing lower or
+after [`SEARCH_RUNS`](@ref) runs.
+"""
+function restarted_search(problem::PatternProblem, start)
+    value, parameters = Inf, start
+    for _ in 1:SEARCH_RUNS[]
+        result = Optim.optimize(problem, parameters, Optim.NelderMead(),
+            Optim.Options(iterations=200))
+        Optim.minimum(result) < value || break
+        value, parameters = Optim.minimum(result), Optim.minimizer(result)
+    end
+    return value, parameters
+end
+
 """
     best_search(problem, starts)
 
-[`PatternForce`](@ref) and parameters of the best Nelder-Mead run from `starts`, with
-`NO_PATTERN` and the first start where none flies.
+[`PatternForce`](@ref) and parameters of the best [`restarted_search`](@ref) from
+`starts`, with `NO_PATTERN` and the first start where none flies.
 """
 function best_search(problem::PatternProblem, starts)
     (; model) = problem
     best_force, best_value, best_parameters = NO_PATTERN, Inf, first(starts)
     for start in search_starts(problem, starts)
-        result = Optim.optimize(problem, start, Optim.NelderMead(),
-            Optim.Options(iterations=200))
-        Optim.minimum(result) < min(best_value, UNFLYABLE) || continue
-        parameters = Optim.minimizer(result)
+        found, parameters = restarted_search(problem, start)
+        found < min(best_value, UNFLYABLE) || continue
         force = PatternForce(model, flight_pattern(model, parameters), problem.wind_speed,
             problem.max_tension)
         value = objective(problem, force)
@@ -778,7 +809,7 @@ sweep along the edge of the window facing the course, each with straight and wea
 function pattern_starts(course)
     facing = max(π / 2 - course, 0.5)
     halfway = max(π / 2 - course / 2, 0.5)
-    return [[roll, half_width, heading, deg2rad(15), weave]
+    return [[roll, half_width, heading, deg2rad(15), weave, START_TURN_RADIUS]
             for weave in (0.0, deg2rad(20))
             for (roll, half_width, heading) in
                 ((facing, 0.4, 1.3), (halfway, 0.1, 1.5), (facing, 0.3, 0.3))]
@@ -809,15 +840,16 @@ end
 Best pattern force for each apparent wind speed, course and side weight, warm-starting
 each speed from the next stronger one. A kite seen before reuses its table: from this
 session, or from the disk cache in output/pattern_tables/, keyed by every field of the
-kite model and the source of this file, so that a change to either computes the tables
-afresh. Threads and processes asking for the same table together wait for one computation
-of it.
+kite model, the [`SEARCH_RUNS`](@ref) and the source of this file, so that a change to any
+of them computes the tables afresh. Threads and processes asking for the same table
+together wait for one computation of it.
 """
 function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
     key = ((getfield(model, name) for name in fieldnames(KiteModel) if name != :polar)...,
         model.polar.angle_of_attack, model.polar.lift, model.polar.drag, max_force,
-        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights)
+        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights,
+        SEARCH_RUNS[])
     table = lock(PATTERN_LOCK) do
         get!(() -> Threads.@spawn(load_pattern_table(model, max_force, assumptions,
                 wind_speeds, courses, side_weights, pattern_table_path(key))),
@@ -831,17 +863,21 @@ end
                        path)
 
 The [`pattern_table`](@ref) read from the disk cache file `path`, or computed and stored
-there by the one process holding the lock file beside it while the others wait for it. A
-lock not refreshed for [`PATTERN_LOCK_AGE`](@ref), as one its process left on dying, is
-taken over.
+there by the one process holding the lock file beside it while the others wait for it,
+from columns kept in a directory beside it until the table is whole. A lock not refreshed
+for [`PATTERN_LOCK_AGE`](@ref), as one its process left on dying, is taken over, with the
+columns that process kept.
 """
 function load_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights, path)
     mkpath(dirname(path))
     while !isfile(path)
         locked = trymkpidlock("$path.pid"; stale_age=PATTERN_LOCK_AGE) do
-            isfile(path) || write_pattern_table(path, compute_pattern_table(model,
-                max_force, assumptions, wind_speeds, courses, side_weights))
+            isfile(path) && return
+            columns = "$path.columns"
+            write_pattern_table(path, compute_pattern_table(model, max_force, assumptions,
+                wind_speeds, courses, side_weights, columns))
+            rm(columns; recursive=true)
         end
         locked === false && sleep(2.0)
     end
@@ -856,42 +892,81 @@ const PATTERN_LOCK_AGE = 60.0
     solved_patterns(model, max_force, assumptions, wind_speeds, courses, side_weights)
 
 The [`PatternForce`](@ref) and the pattern or still kite of the [`kite_state`](@ref) at
-each wind speed, course and side weight, threaded over the courses and side weights and
-warm-starting each speed's pattern search from the next stronger one.
+each wind speed, course and side weight, threaded over the courses and side weights
+([`solved_column`](@ref)).
 """
 function solved_patterns(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
     shape = (length(wind_speeds), length(courses), length(side_weights))
     forces = fill(NO_PATTERN, shape)
     states = Array{Union{SteeringPattern, LoopPattern, StillKite}}(undef, shape)
-    min_elevation = deg2rad(assumptions[:kite_min_elevation])
-    cases = vec(collect(Iterators.product(eachindex(courses), eachindex(side_weights))))
-    flyable = [OncePerProcess(() -> flyable_patterns(PatternProblem(model, max_force,
-                   min_elevation, wind, 0.0, 0.0))) for wind in wind_speeds]
-    Threads.@threads :greedy for (j, k) in cases
-        starts = pattern_starts(model, courses[j])
-        for i in reverse(eachindex(wind_speeds))
-            problem = PatternProblem(model, max_force, min_elevation, wind_speeds[i],
-                courses[j], side_weights[k])
-            force, parameters = optimal_pattern(problem, starts, flyable[i])
-            forces[i, j, k], states[i, j, k] = kite_state(problem, force, parameters)
-            starts = vcat([parameters], pattern_starts(model, courses[j]))
-        end
+    flyable = flyable_by_wind(model, max_force, assumptions, wind_speeds)
+    Threads.@threads :greedy for (j, k) in table_columns(courses, side_weights)
+        forces[:, j, k], states[:, j, k] = solved_column(model, max_force, assumptions,
+            wind_speeds, courses[j], side_weights[k], flyable)
     end
     return forces, states
 end
 
 """
     compute_pattern_table(model, max_force, assumptions, wind_speeds, courses,
-                          side_weights)
+                          side_weights, columns)
 
-The [`PatternForce`](@ref) table of [`pattern_table`](@ref): the forces of
-[`solved_patterns`](@ref).
+The [`PatternForce`](@ref) table of [`pattern_table`](@ref), threaded over its courses and
+side weights: each column of wind speeds read from the directory `columns` where it is
+stored, else solved ([`solved_column`](@ref)) and stored there.
 """
 function compute_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
-        wind_speeds, courses, side_weights)
-    return first(solved_patterns(model, max_force, assumptions, wind_speeds, courses,
-        side_weights))
+        wind_speeds, courses, side_weights, columns)
+    mkpath(columns)
+    forces = fill(NO_PATTERN, length(wind_speeds), length(courses), length(side_weights))
+    flyable = flyable_by_wind(model, max_force, assumptions, wind_speeds)
+    Threads.@threads :greedy for (j, k) in table_columns(courses, side_weights)
+        path = joinpath(columns, "$j-$k.bin")
+        isfile(path) || write_pattern_table(path, first(solved_column(model, max_force,
+            assumptions, wind_speeds, courses[j], side_weights[k], flyable)))
+        forces[:, j, k] = read_pattern_table(path, (length(wind_speeds),))
+    end
+    return forces
+end
+
+"each pair of a course index and a side-weight index of a pattern table"
+table_columns(courses, side_weights) =
+    vec(collect(Iterators.product(eachindex(courses), eachindex(side_weights))))
+
+"""
+    flyable_by_wind(model, max_force, assumptions, wind_speeds)
+
+The [`flyable_patterns`](@ref) of the kite at each wind speed, each found once per process
+on first use.
+"""
+flyable_by_wind(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds) =
+    [OncePerProcess(() -> flyable_patterns(PatternProblem(model, max_force,
+         deg2rad(assumptions[:kite_min_elevation]), wind, 0.0, 0.0)))
+     for wind in wind_speeds]
+
+"""
+    solved_column(model, max_force, assumptions, wind_speeds, course, side_weight, flyable)
+
+The [`PatternForce`](@ref) and the [`kite_state`](@ref) at each wind speed on `course` with
+`side_weight`, warm-starting each speed's pattern search from the next stronger one;
+`flyable` is the [`flyable_by_wind`](@ref) of the wind speeds.
+"""
+function solved_column(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
+        course, side_weight, flyable)
+    min_elevation = deg2rad(assumptions[:kite_min_elevation])
+    forces = fill(NO_PATTERN, length(wind_speeds))
+    states = Vector{Union{SteeringPattern, LoopPattern, StillKite}}(undef,
+        length(wind_speeds))
+    starts = pattern_starts(model, course)
+    for i in reverse(eachindex(wind_speeds))
+        problem = PatternProblem(model, max_force, min_elevation, wind_speeds[i], course,
+            side_weight)
+        force, parameters = optimal_pattern(problem, starts, flyable[i])
+        forces[i], states[i] = kite_state(problem, force, parameters)
+        starts = vcat([parameters], pattern_starts(model, course))
+    end
+    return forces, states
 end
 
 """

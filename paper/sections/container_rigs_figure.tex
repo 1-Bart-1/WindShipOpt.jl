@@ -1,7 +1,7 @@
 % SPDX-FileCopyrightText: 2026 Bart van de Lint
 % SPDX-License-Identifier: AGPL-3.0-or-later
 \begin{tikzpicture}[x=1mm, y=1mm,
-  stack/.pic={\foreach \tier in {0,...,3} \fill[ship, draw=white, line width=0.3pt]
+  stack/.pic={\foreach \tier in {0,...,3} \fill[ship, hull face, draw=white]
     (0,2.6*\tier) rectangle ++(#1,2.6);},
   raised rotor/.pic={\fill[rotors] (-1.4,0) rectangle (1.4,16);
     \fill[rotors] (0,16) ellipse (2.2 and 0.45); \fill[rotors] (0,0.3) ellipse (2.2 and 0.45);},
@@ -50,7 +50,7 @@
 % ---- (c) the column's box section, from above, bow to the right
 \begin{scope}[shift={(145,0)}]
   \node[panel] at (-2,40) {(c) Section};
-  \draw[slate, line width=1.2pt] (0,8) rectangle (6,24);
+  \draw[slate, icon line] (0,8) rectangle (6,24);
   \draw[dimension] (0,5.2) -- (6,5.2);
   \node[label, anchor=north] at (3,4.8) {$b$};
   \draw[dimension] (-2.6,8) -- (-2.6,24);

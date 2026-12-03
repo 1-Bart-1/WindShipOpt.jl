@@ -5,8 +5,15 @@ account = "research-ae-fpt" # Slurm account to charge: research-<faculty>-<depar
 partition = "compute-p2" # the one partition every job of a run uses: compute-p1 or compute-p2
 run_cores = 8 # [-] cores of the run's own job
 run_memory_per_core = "3000M" # memory per core of the run's own job, as Slurm's --mem-per-cpu
+run_wall_time = "02:00:00" # wall time of the run's own job, hours:minutes:seconds
 cores = 16 # [-] cores of each job computing round trips
 memory_per_core = "800M" # memory per core of each job computing round trips, as --mem-per-cpu
-wall_time = "01:00:00" # wall time of every job, hours:minutes:seconds
+wall_time = "01:00:00" # wall time of each job computing round trips, hours:minutes:seconds
 jobs = 256 # [-] jobs running at once, the run's own included
-retries = 2 # [-] launches in a row of a job that stored nothing new, before the run stops
+retries = 2 # [-] launches in a row of a job that kept nothing new, before the run stops
+
+[smoke] # settings a smoke run takes in place of those above
+run_wall_time = "00:05:00"
+cores = 2
+wall_time = "00:03:00"
+jobs = 4

@@ -40,10 +40,15 @@ export function inputRange(input: Input, control: InputControl): [number, number
   return [low, high];
 }
 
-/** The controls of `controls` whose slider spans more than one value; an input the paper gives one value is not offered. */
+/**
+ * The controls of `controls` whose input `data` holds and whose slider spans more than one
+ * value; an input the paper gives one value is not offered.
+ */
 export const offeredControls = (data: ExplorerData, controls: InputControl[]): InputControl[] =>
   controls.filter((control) => {
-    const [low, high] = inputRange(data.inputs[control.name], control);
+    const input = data.inputs[control.name];
+    if (!input) return false;
+    const [low, high] = inputRange(input, control);
     return high > low;
   });
 
@@ -58,7 +63,7 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
     ],
   },
   {
-    title: "Kite goals",
+    title: "Kite canopy, tether and launch",
     controls: [
       control("canopy_life", "Canopy life", "flight h", 250),
       control("canopy_structure_cost", "Canopy fabric and bridle cost per flat m², as surveyed", "EUR/m²", 1),

@@ -21,12 +21,18 @@ const degrees = (angle: number, positive: string, negative: string) =>
 
 const kindLabels = { w: "open water", x: "unusable" };
 
-/** The router's corridor grid of `route` on a globe or a flat map, from grids.json; a note where it has none for `route`. */
-export function GridView({ route }: { route: string }) {
+/** grids.json once loaded; undefined before and where the run exported none. */
+export function useGridData() {
   const [data, setData] = useState<GridData>();
   useEffect(() => {
     loadJson<GridData>("grids.json").then(setData).catch(() => undefined);
   }, []);
+  return data;
+}
+
+/** The router's corridor grid of `route` on a globe or a flat map, from grids.json; a note where it has none for `route`. */
+export function GridView({ route }: { route: string }) {
+  const data = useGridData();
   if (!data) return null;
   if (!data.routes.some((entry) => entry.name === route))
     return <p className="text-ink-light">No router grid was exported for this route.</p>;

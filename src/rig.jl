@@ -683,11 +683,12 @@ function kite_model(area, aspect_ratio, assumptions::Assumptions, frame=nothing)
            tether_mass / 2
     polar = kite_polar(aspect_ratio, frame, assumptions)
     stall = argmax(polar.lift)
+    lift_loss_radius = assumptions[:kite_turn_loss_radius] * span
     model = KiteModel(area, mass, tether_length, env.air_density, env.gravity, polar,
         flight_drag(assumptions, frame) + tether_drag,
         lift_angle(polar, 0.05),
         polar.angle_of_attack[stall] - deg2rad(assumptions[:kite_stall_margin]),
-        assumptions[:kite_min_turn_radius] * span, false)
+        lift_loss_radius, lift_loss_radius, false)
     return model, max_force, tether_diameter
 end
 
@@ -844,7 +845,7 @@ function rigid_kite_model(area, assumptions::Assumptions)
         env.air_density, env.gravity, polar, 0.0, lift_angle(polar, 0.05),
         polar.angle_of_attack[argmax(polar.lift)] -
         deg2rad(assumptions[:kite_stall_margin]),
-        assumptions[:rigid_min_turn_radius] * span, true)
+        assumptions[:rigid_min_turn_radius] * span, 0.0, true)
     airframe = RigidAirframe(mass, assumptions[:rigid_hover_power_per_mass] * mass)
     return model, max_force, tether_diameter, airframe
 end
@@ -877,10 +878,14 @@ const FLYING_WIND_TOLERANCE = 0.05
 
 Wind speeds [m/s] and [`pattern_table`](@ref) of `wind_speeds` with a row added at the
 lowest wind at which the kite flies on any course, bisected to within
-`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies.
+`FLYING_WIND_TOLERANCE` below the lowest of `wind_speeds` at which it flies. A table
+without a course or side weight is empty and kept nowhere.
 """
 function flying_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights)
+    if isempty(courses) || isempty(side_weights)
+        return wind_speeds, fill(NO_PATTERN, length.((wind_speeds, courses, side_weights)))
+    end
     forces = pattern_table(model, max_force, assumptions, wind_speeds, courses, side_weights)
     first_flying = findfirst(==(lowest_flying_wind(wind_speeds, forces)), wind_speeds)
     something(first_flying, 1) == 1 && return wind_speeds, forces

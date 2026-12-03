@@ -13,6 +13,10 @@ import {
   gridCounts,
   gridEdges,
   horizon,
+  nearestOpenNode,
+  nodesAround,
+  seenFrom,
+  optionsFrom,
   routesThrough,
   screenPoints,
   unitVectors,
@@ -36,6 +40,24 @@ const grid: Grid = {
 };
 
 describe("the grid page", () => {
+  it("opens the edges forward on the way out, and the edges into a node reversed on the way back", () => {
+    expect(optionsFrom(grid, 1, "out").map((edge) => edge.to)).toEqual([3, 4, 5]);
+    expect(optionsFrom(grid, 4, "back").map((edge) => [edge.from, edge.to])).toEqual([[4, 1]]);
+    expect(optionsFrom(grid, 7, "back").map((edge) => edge.to)).toEqual([3, 4, 5]);
+    expect(optionsFrom(grid, 1, "back")).toEqual([]);
+  });
+
+  it("finds the open node nearest a point, and frames the nodes around one as the ship sees them", () => {
+    expect(nearestOpenNode(grid, 0.1, -0.9)).toBe(1);
+    expect(nearestOpenNode(grid, 2.1, 0.9)).toBe(7);
+    expect(seenFrom(grid, 4, 7, "out")).toEqual([1, 0]);
+    expect(seenFrom(grid, 4, 3, "out")).toEqual([0, -1]);
+    expect(seenFrom(grid, 4, 1, "back")).toEqual([1, 0]);
+    expect(seenFrom(grid, 4, 3, "back")).toEqual([0, 1]);
+    expect(nodesAround(grid, 4, "out", 0, 1, 0)).toEqual([4, 7]);
+    expect(nodesAround(grid, 4, "back", 0, 1, 1)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
   it("reads each edge bit as a step of rows to the next stage", () => {
     expect(edgesFrom(grid, 1).map((edge) => edge.to)).toEqual([3, 4, 5]);
     expect(edgesFrom(grid, 3)).toEqual([{ from: 3, to: 7, backward: false }]);

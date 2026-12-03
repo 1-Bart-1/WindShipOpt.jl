@@ -14,7 +14,8 @@
 #
 # A paper run computes the results. Method studies, which choose or check a method, run
 # only by name: paper/study_runs.toml records the run each comes from, which its figures
-# read and the paper names with its commit, and its tables are written only then.
+# read and the paper names with its commit, its tables are written only then, and the run
+# goes to its commit's GitHub release.
 # Data steps write CSV files to a run directory output/runs/<start time>/ with the record
 # run.toml and the finished round trips, so that a run cut short resumes; without `resume`
 # paper() asks whether to continue an unfinished run. A final run needs a clean tree on a
@@ -41,6 +42,8 @@ include("paper_drawings.jl")
 include("hull_drawing.jl")
 include("router_figures.jl")
 include("paper_tables.jl")
+include("run_releases.jl")
+include("github_releases.jl")
 
 "data steps of the results in the order they run, each writing one or two data files"
 data_steps = [:patterns => patterns_data, :designs => designs_data,
@@ -67,12 +70,13 @@ study_steps = [:base_kite => base_kite_data,
     :published_terms => published_terms_data, :model_parts => model_parts_data,
     :router_decisions => router_decisions_data,
     :routing_value => routing_value_data, :today_routing => today_routing_data,
-    :measured_savings => measured_savings_data]
+    :fuel_method => fuel_method_data, :measured_savings => measured_savings_data]
 
 "table steps of each method study, written when it runs or by name from its recorded run"
 study_tables = Dict(:published_terms => [:published_table => published_table],
     :routing_value => [:routing_value_numbers => routing_value_numbers_file],
     :today_routing => [:today_routing_numbers => today_routing_numbers_file],
+    :fuel_method => [:fuel_method_numbers => fuel_method_numbers],
     :measured_savings => [:measured_table => measured_table,
         :measured_numbers => measured_numbers_file],
     :wind_height => [:wind_height_numbers => wind_height_numbers_file])
@@ -82,6 +86,9 @@ study_table_steps() = unique(reduce(vcat, values(study_tables)))
 
 "steps packing the run's results into the companion website's data, after the others"
 site_steps = [:explorer => explorer_data, :grids => grids_data]
+
+"steps of a smoke run: the class study on its one ship, then the site steps"
+smoke_steps = [:classes => classes_data; site_steps]
 
 "figure and table steps, each reading the data files and writing one output"
 output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
@@ -132,7 +139,8 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     paper(names...; fidelity, resume=nothing, only=nothing, source=nothing)
 
 Run the named steps, or every data step of the results, every figure and table step and
-then every site step when no name is given, at `fidelity` (:draft or :final); `:data`,
+then every site step when no name is given, at `fidelity` (:draft, :final, or :smoke,
+whose steps are [`smoke_steps`](@ref)); `:data`,
 `:figures` and `:site` run all steps of that kind. Any step but figures and tables alone
 runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
 this git branch, false none, and nothing asks on stdin.
@@ -143,16 +151,36 @@ holds for the code and inputs are reused. A draft with `only`, labels and their 
 as `(class="handysize", route=:caribbean)`, computes only the cases carrying them and keeps
 the latest stored round trip of the others, of any code. A final run errors on a dirty tree
 or unpushed commit. Figure and table steps alone read the run named `source`, such as
-"2026-11-20T2000", before any other.
+"2026-11-20T2000", before any other. A run that recorded a method study is pushed to its
+GitHub release ([`keep_run`](@ref)).
 """
 function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=nothing)
-    steps = isempty(names) ? [data_steps; output_steps; site_steps] :
+    steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
+                             [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
     failed = run_steps(steps, first.([output_steps; study_table_steps()]); fidelity,
         resume, only, source)
     mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps),
         first.(output_steps))
+    any(step -> endswith(string(first(step)), "_record"), steps) &&
+        keep_run(basename(paper_run.directory))
     check_drawn(failed)
+end
+
+"""
+    keep_run(name)
+
+Push run `name` to its GitHub release ([`push_run`](@ref)), or raise an error saying how to
+push it by hand.
+"""
+function keep_run(name)
+    try
+        push_run(paper_releases, name)
+    catch exception
+        exception isa InterruptException && rethrow()
+        error("run $name is not on GitHub yet; push it with `bin/runs push $name` where ",
+            "gh is signed in: ", sprint(showerror, exception))
+    end
 end
 
 """
