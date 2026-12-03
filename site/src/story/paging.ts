@@ -6,17 +6,8 @@ import { useEffect } from "react";
 /** Quiet time after a wheel event before another starts a new gesture [ms]: a touchpad's coasting comes faster. */
 const GESTURE_GAP = 250;
 
-/** Share of a gesture's strongest push its coasting must fade below before a fresh push can start a new gesture [-]. */
-const FADED = 0.25;
-
-/** How much harder than the weakest push since the fade a fresh push must be to start a new gesture [-]. */
-const NEW_PUSH = 2;
-
-/** Least time a gesture lasts before a fresh push inside its stream of wheel events can start another [ms]. */
-const LEAST_GESTURE = 300;
-
-/** Least push [px] that can start a new gesture inside a stream of wheel events, above the jitter of a coasting tail. */
-const LEAST_PUSH = 20;
+/** Least time between two page turns [ms], so that a pause inside one long flick never turns a second page. */
+const TURN_GAP = 500;
 
 /** Whether a wheel turning `down` over `target` scrolls a box inside the page, one that has further to go that way. */
 export function scrollsInside(target: Element | null, down: boolean): boolean {
@@ -38,35 +29,20 @@ function nearest(pages: HTMLElement[]): number {
   return distances.indexOf(Math.min(...distances));
 }
 
-/** What the wheel did since the gesture began: when it began and its last event [ms], its strongest push and its weakest push since that [px]. */
+/** What the wheel did: its last event and its last page turn [ms]. */
 export interface WheelTrace {
-  start: number;
   last: number;
-  peak: number;
-  low: number;
+  turned: number;
 }
 
 /** A trace of no wheel events yet. */
-export const newTrace = (): WheelTrace => ({ start: -Infinity, last: -Infinity, peak: 0, low: Infinity });
+export const newTrace = (): WheelTrace => ({ last: -Infinity, turned: -Infinity });
 
-/**
- * Whether a wheel event of push `strength` [px] at `now` [ms] starts a new gesture after `trace`, which it then updates:
- * after a quiet gap, or inside a touchpad's coasting once that has faded well below its peak and a clearly harder push comes.
- */
-export function startsGesture(trace: WheelTrace, now: number, strength: number): boolean {
-  const faded = now - trace.start >= LEAST_GESTURE && trace.low < FADED * trace.peak;
-  const start = now - trace.last >= GESTURE_GAP || (faded && strength > Math.max(NEW_PUSH * trace.low, LEAST_PUSH));
+/** Whether a wheel event at `now` [ms] starts a new gesture after `trace`, which it then updates: after a quiet gap, and not too soon after the last turn. */
+export function startsGesture(trace: WheelTrace, now: number): boolean {
+  const start = now - trace.last >= GESTURE_GAP && now - trace.turned >= TURN_GAP;
   trace.last = now;
-  if (start) {
-    trace.start = now;
-    trace.peak = strength;
-    trace.low = Infinity;
-  } else if (strength > trace.peak) {
-    trace.peak = strength;
-    trace.low = Infinity;
-  } else {
-    trace.low = Math.min(trace.low, strength);
-  }
+  if (start) trace.turned = now;
   return start;
 }
 
@@ -80,7 +56,7 @@ export function useOnePagePerGesture() {
       const down = event.deltaY > 0;
       if (scrollsInside(event.target as Element, down)) return;
       event.preventDefault();
-      if (!startsGesture(trace, event.timeStamp, Math.abs(event.deltaY))) return;
+      if (!startsGesture(trace, event.timeStamp)) return;
       const pages = storyPages();
       const sliding = target && Math.abs(target.getBoundingClientRect().top) > 2 ? pages.indexOf(target) : -1;
       target = pages[(sliding >= 0 ? sliding : nearest(pages)) + (down ? 1 : -1)] ?? target;

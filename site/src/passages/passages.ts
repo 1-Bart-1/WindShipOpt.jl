@@ -332,6 +332,8 @@ export class Timeline {
   hours = 0;
   duration = 1;
   playing = false;
+  /** Whether playing starts over from the beginning at the end rather than stopping there. */
+  loop = false;
   /** Hours of passage per second of animation. */
   rate = 8;
   /** Seconds of animation shown, running on while paused. */
@@ -341,7 +343,9 @@ export class Timeline {
   /** Advance the animation by `dt` [s], and the cursor with it while playing. */
   tick(dt: number) {
     this.seconds += dt;
-    if (this.playing) this.set(this.hours + dt * this.rate);
+    if (!this.playing) return;
+    const hours = this.hours + dt * this.rate;
+    this.set(this.loop && hours >= this.duration ? 0 : hours);
   }
 
   set(hours: number) {

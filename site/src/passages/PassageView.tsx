@@ -76,7 +76,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
   const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
-  const timeline = useRef(new Timeline()).current;
+  const timeline = useRef(Object.assign(new Timeline(), { loop: true })).current;
   useClock(timeline);
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
@@ -191,7 +191,7 @@ export function SceneFrame({ title, aspect, shown, children }: { title: string; 
 
 /** The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`. */
 export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
-  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host), "right-2 top-10");
+  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host), "right-3 top-10");
   useEffect(() => {
     if (!leg) return;
     scene.current?.showLeg(leg, baseline, rigColour(rig));
@@ -218,7 +218,7 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
  * The 3D view `create` builds, kept to its host's size and freed on unmount: its `canvas`, with a button putting the
  * camera back once the viewer turns it, at the top right unless `place` puts it elsewhere; `settle` hides that button.
  */
-function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene, place = "right-2 top-2") {
+function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene, place = "right-3 top-2") {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(undefined);
   const [moved, setMoved] = useState(false);
@@ -233,7 +233,7 @@ function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene
     <>
       <div ref={host} className="h-full w-full" />
       {moved && (
-        <button className={`absolute z-10 ${place} rounded-full border-2 border-ink bg-paper px-3 py-0.5 font-mono text-xs hover:bg-ink hover:text-paper`}
+        <button className={`absolute z-10 ${place} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`}
           onClick={() => { scene.current?.resetView(); setMoved(false); }}>
           Reset view
         </button>

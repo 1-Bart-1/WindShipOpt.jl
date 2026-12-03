@@ -89,26 +89,6 @@ export const deckGroups = (data: ExplorerData) => {
   ];
 };
 
-/** Name of the recorded input of the cargo value of class `name`. */
-export const cargoInput = (name: string) => `cargo_value:${name}`;
-
-/**
- * Values by input name: `changes`, with each class's cargo value at `cargoFactor` times its
- * base.
- */
-export function inputValues(
-  data: ExplorerData,
-  changes: Record<string, number>,
-  cargoFactor: number,
-): Record<string, number> {
-  const values = { ...changes };
-  for (const { name } of data.classes) {
-    const cargo = data.inputs[cargoInput(name)];
-    if (cargo) values[cargoInput(name)] = cargoFactor * cargo.value;
-  }
-  return values;
-}
-
 /** A design with its cost and savings at the reader's inputs. */
 export type Outcome = {
   design: Design;
