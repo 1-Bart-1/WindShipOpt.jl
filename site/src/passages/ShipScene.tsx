@@ -31,6 +31,23 @@ const WIDENING = 0.1;
 /** Opacity of the loop the kite last flew, or will fly first, while it is stowed. */
 const STOWED_LOOP = 0.35;
 
+/** Reach [kite spans] of the streaks around a flying kite, either way along the wind and across it. */
+const STREAK_REACH = 3;
+
+/** Share of a cycle either side of a point the kite's velocity there is taken over. */
+const VELOCITY_STEP = 0.002;
+
+/**
+ * The air the streaks show: about `centre` [m] over `reach` [m] either way, along the apparent
+ * `wind` [m/s], drifting `pace` [1/s] of their run each second of animation.
+ */
+interface Airflow {
+  centre: THREE.Vector3;
+  reach: number;
+  wind: THREE.Vector3;
+  pace: number;
+}
+
 /** What the ship scene frames: the ship with its rig close by, or the kite flying its pattern. */
 export type ShipView = "ship" | "kite";
 
@@ -111,6 +128,23 @@ export function kiteAttitude(azimuth: number, elevation: number, nose: number, p
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(span, back, chord));
 }
 
+/** Where the kite's tether leaves the ship of `design` [m]. */
+const tetherAnchor = (design: PassageDesign) => new THREE.Vector3(design.attach_position!, design.attach_height!, 0);
+
+/** Position [m] of the kite of `design` at `azimuth` and `elevation` [deg] on its tether sphere. */
+const kitePosition = (design: PassageDesign, azimuth: number, elevation: number) =>
+  tetherAnchor(design).addScaledVector(spherePosition(azimuth, elevation), design.tether_length!);
+
+/** Velocity [m/s] of the kite of `design` at `share` of the cycle of `pattern`, zero for a kite held still. */
+export function kiteVelocity(design: PassageDesign, pattern: KitePattern, share: number): THREE.Vector3 {
+  if (pattern.period === 0) return new THREE.Vector3();
+  const at = (shift: number) => {
+    const pose = cyclePose(pattern, share + shift);
+    return kitePosition(design, pose.azimuth, pose.elevation);
+  };
+  return at(VELOCITY_STEP).sub(at(-VELOCITY_STEP)).divideScalar(2 * VELOCITY_STEP * pattern.period);
+}
+
 /** The path of a kite's cycle on its tether sphere, without how it is pointed. */
 type KitePath = Pick<KitePattern, "azimuth" | "elevation">;
 
@@ -171,11 +205,8 @@ export class ShipScene extends OrbitScene {
   private loop?: Line2;
   private design?: PassageDesign;
   private view: ShipView = "ship";
-  private streaks: { line: THREE.Line; offset: number }[] = [];
+  private streaks: { line: Line2; offset: number }[] = [];
   private spinAngle = 0;
-  /** Direction the apparent wind blows towards, and the middle of the streaks that drift along it. */
-  private wind = new THREE.Vector3(-1, 0, 0);
-  private windCentre = new THREE.Vector3();
   private seconds?: number;
   /** The cycle the kite last flew, or before it first flies the one it will: the kite view frames it while the kite is stowed. */
   private restingPattern?: KitePattern;
@@ -213,7 +244,7 @@ export class ShipScene extends OrbitScene {
   override resize() {
     super.resize();
     const { clientWidth, clientHeight } = this.host;
-    for (const line of [this.tether, this.loop]) line?.material.resolution.set(clientWidth, clientHeight);
+    for (const line of [this.tether, this.loop, this.streaks[0]?.line]) line?.material.resolution.set(clientWidth, clientHeight);
     if (this.framing && this.design && this.view === "ship") this.framing = this.shipFraming(this.design);
     this.framed = false;
   }
@@ -271,8 +302,8 @@ export class ShipScene extends OrbitScene {
   private kiteFraming(design: PassageDesign, pattern: KitePath): Framing {
     const centre = patternCentre(pattern);
     const backward = new THREE.Vector3(centre.x, 0, centre.z).normalize().multiplyScalar(-design.tether_length! * 0.12);
-    const position = this.tetherAnchor(design).add(backward);
-    const points = pattern.azimuth.map((azimuth, i) => this.kitePosition(design, azimuth, pattern.elevation[i]).sub(position));
+    const position = tetherAnchor(design).add(backward);
+    const points = pattern.azimuth.map((azimuth, i) => kitePosition(design, azimuth, pattern.elevation[i]).sub(position));
     const bearings = points.map((point) => Math.atan2(point.z, point.x));
     const middle = Math.atan2(Math.sin(Math.max(...bearings)) + Math.sin(Math.min(...bearings)), Math.cos(Math.max(...bearings)) + Math.cos(Math.min(...bearings)));
     const heading = new THREE.Vector3(Math.cos(middle), 0, Math.sin(middle));
@@ -356,9 +387,10 @@ export class ShipScene extends OrbitScene {
 
   private addStreaks() {
     this.streaks = [];
-    const material = new THREE.LineBasicMaterial({ color: brandColour("paper"), transparent: true, opacity: 0.85 });
+    const material = new LineMaterial({ color: brandColour("mid"), linewidth: 2, transparent: true, opacity: 0.8, resolution: new THREE.Vector2(this.host.clientWidth, this.host.clientHeight) });
+    const geometry = new LineGeometry().setPositions([0, 0, 0, 1, 0, 0]);
     for (let i = 0; i < 60; i++) {
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]), material);
+      const line = new Line2(geometry, material);
       this.root.add(line);
       this.streaks.push({ line, offset: Math.random() });
     }
@@ -374,16 +406,8 @@ export class ShipScene extends OrbitScene {
     this.spinAngle += dt * (state.spin ?? 0) * 3;
     for (const rotor of this.rotors) rotor.rotation.y = -this.spinAngle;
     this.updateKite(state, seconds);
-    this.updateStreaks(state, dt);
+    this.updateStreaks(this.airflow(state, seconds), dt);
     this.updateCamera(dt);
-  }
-
-  private tetherAnchor(design: PassageDesign) {
-    return new THREE.Vector3(design.attach_position!, design.attach_height!, 0);
-  }
-
-  private kitePosition(design: PassageDesign, azimuth: number, elevation: number) {
-    return this.tetherAnchor(design).addScaledVector(spherePosition(azimuth, elevation), design.tether_length!);
   }
 
   private updateKite(state: PassageState, seconds: number) {
@@ -402,8 +426,8 @@ export class ShipScene extends OrbitScene {
     if (this.framing && this.view === "kite") this.framing = this.kiteFraming(design, shown ?? windowPattern(state));
     if (!flying) return;
     const pose = cyclePose(pattern!, pattern!.period === 0 ? 0 : seconds / CYCLE_SECONDS);
-    const anchor = this.tetherAnchor(design);
-    const position = this.kitePosition(design, pose.azimuth, pose.elevation);
+    const anchor = tetherAnchor(design);
+    const position = kitePosition(design, pose.azimuth, pose.elevation);
     this.kite.position.copy(position);
     this.kite.quaternion.copy(kiteAttitude(pose.azimuth, pose.elevation, pose.nose, pose.pitch));
     this.tether!.geometry.setPositions([...anchor.toArray(), ...position.toArray()]);
@@ -412,37 +436,50 @@ export class ShipScene extends OrbitScene {
   private drawLoop(design: PassageDesign, pattern: KitePattern) {
     this.loop!.geometry.setPositions(Array.from({ length: LOOP_POINTS + 1 }, (_, k) => {
       const point = cyclePose(pattern, k / LOOP_POINTS);
-      return this.kitePosition(design, point.azimuth, point.elevation).toArray();
+      return kitePosition(design, point.azimuth, point.elevation).toArray();
     }).flat());
     this.loop!.computeLineDistances();
   }
 
-  private updateStreaks(state: PassageState, dt: number) {
+  /**
+   * The air the streaks show: around the kite, the apparent wind it flies in, the wind the ship
+   * feels less the kite's own velocity, sped up as the kite's cycle is; else around the deck.
+   */
+  private airflow(state: PassageState, seconds: number): Airflow {
     const design = this.design!;
-    const pattern = this.view === "kite" && this.kite?.visible ? state.pattern : undefined;
-    const centre = pattern
-      ? this.tetherAnchor(design).addScaledVector(patternCentre(pattern), design.tether_length!)
-      : new THREE.Vector3(0, design.length * 0.15, 0);
-    const reach = pattern ? design.tether_length! * 0.6 : design.length;
     const angle = THREE.MathUtils.degToRad(state.apparentAngle);
-    const direction = new THREE.Vector3(-Math.cos(angle), 0, -Math.sin(angle));
-    this.wind.copy(direction);
-    this.windCentre.copy(centre);
-    const across = new THREE.Vector3(-direction.z, 0, direction.x);
-    const length = reach * 0.12;
-    const travel = dt * (0.3 + state.apparentWind / 40);
+    const wind = new THREE.Vector3(-Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(state.apparentWind);
+    const pattern = state.pattern;
+    if (this.view === "ship" || !this.kite?.visible || !pattern) {
+      return { centre: new THREE.Vector3(0, design.length * 0.15, 0), reach: design.length, wind, pace: 0.3 + state.apparentWind / 40 };
+    }
+    const reach = design.span! * STREAK_REACH;
+    const apparent = wind.sub(kiteVelocity(design, pattern, seconds / CYCLE_SECONDS));
+    const speedUp = pattern.period > 0 ? pattern.period / CYCLE_SECONDS : 1;
+    return { centre: this.kite.position.clone(), reach, wind: apparent, pace: (apparent.length() * speedUp) / (2 * reach) };
+  }
+
+  /** Drift the streaks along `flow` for `dt` [s] of animation, spread across it in lanes and layers. */
+  private updateStreaks(flow: Airflow, dt: number) {
+    const speed = flow.wind.length();
+    const direction = speed > 0 ? flow.wind.clone().divideScalar(speed) : new THREE.Vector3(-1, 0, 0);
+    const across = new THREE.Vector3(0, 1, 0).cross(direction);
+    if (across.lengthSq() < 1e-6) across.set(0, 0, 1);
+    across.normalize();
+    const rise = direction.clone().cross(across);
+    const orientation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction);
+    const travel = dt * flow.pace;
     this.streaks.forEach((streak, i) => {
       streak.offset = (streak.offset + travel) % 1;
       const lane = ((i * 0.618) % 1) - 0.5;
-      const height = ((i * 0.381) % 1) * 0.8 + 0.05;
-      streak.line.position.copy(centre)
-        .addScaledVector(direction, (streak.offset - 0.5) * 2 * reach)
-        .addScaledVector(across, lane * 2 * reach);
-      streak.line.position.y = centre.y + (height - 0.4) * reach * 0.6;
-      if (streak.line.position.y < 2) streak.line.position.y = 2 + height * 10;
-      streak.line.scale.setScalar(length);
-      streak.line.lookAt(streak.line.position.clone().add(direction));
-      streak.line.rotateY(-Math.PI / 2);
+      const layer = ((i * 0.381) % 1) * 0.8 + 0.05;
+      streak.line.position.copy(flow.centre)
+        .addScaledVector(direction, (streak.offset - 0.5) * 2 * flow.reach)
+        .addScaledVector(across, lane * 2 * flow.reach)
+        .addScaledVector(rise, (layer - 0.4) * flow.reach * 0.6);
+      if (streak.line.position.y < 2) streak.line.position.y = 2 + layer * 10;
+      streak.line.scale.setScalar(flow.reach * 0.12);
+      streak.line.quaternion.copy(orientation);
     });
   }
 

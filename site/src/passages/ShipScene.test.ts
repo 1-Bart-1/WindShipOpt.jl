@@ -3,8 +3,8 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { fitAbove, hullGeometries, kiteAttitude, spherePosition } from "./ShipScene";
-import type { PassageDesign } from "./passages";
+import { fitAbove, hullGeometries, kiteAttitude, kiteVelocity, spherePosition } from "./ShipScene";
+import type { KitePattern, PassageDesign } from "./passages";
 
 const axis = (x: number, y: number, z: number, attitude: THREE.Quaternion) => new THREE.Vector3(x, y, z).applyQuaternion(attitude);
 const degrees = THREE.MathUtils.radToDeg;
@@ -24,6 +24,26 @@ describe("the kite drawn on its tether", () => {
       expect(axis(1, 0, 0, attitude).cross(back).distanceTo(chord)).toBeLessThan(1e-9);
     });
   }
+});
+
+describe("the kite's own motion, which its apparent wind is less", () => {
+  const design: PassageDesign = { rig: "kite", area: 3200, length: 140, beam: 22, draft: 9, depth: 12, tether_length: 400, attach_position: 60, attach_height: 20 };
+  const samples = Array.from({ length: 16 }, (_, k) => (360 * k) / 16);
+  const circle: KitePattern = { azimuth: samples, elevation: samples.map(() => 30), nose: samples.map(() => 90), pitch: samples.map(() => 0), period: 40 };
+
+  it("is the speed of its path along it, square to its tether", () => {
+    for (const share of [0, 0.13, 0.5]) {
+      const velocity = kiteVelocity(design, circle, share);
+      const radius = 400 * Math.cos(THREE.MathUtils.degToRad(30));
+      expect(velocity.length()).toBeCloseTo((2 * Math.PI * radius) / 40, 1);
+      expect(velocity.dot(spherePosition(360 * share, 30))).toBeCloseTo(0, 6);
+      expect(velocity.dot(spherePosition(360 * share + 90, 0))).toBeGreaterThan(0);
+    }
+  });
+
+  it("is none for a kite held still", () => {
+    expect(kiteVelocity(design, { ...circle, period: 0 }, 0.3).length()).toBe(0);
+  });
 });
 
 describe("the view of the kite's pattern", () => {

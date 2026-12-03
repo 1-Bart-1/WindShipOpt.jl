@@ -4,6 +4,7 @@
 
 ### Added
 
+- The companion site's kite view shows the wind the kite flies in: streaks drift past the kite with its own apparent wind, the wind the ship feels less the kite's own velocity, so the kite is seen to face into them as it flies its pattern. Both 3D views draw their streaks the same way, now thicker and in a mid tone that reads on the sky and the sea.
 - The paper maps what each part of the model rests on, rig by rig: full-scale data, a towing tank or wind tunnel, CFD or first principles alone, with goals and estimates marked, the sizes each check measured beside the sizes the results use, and how far each part's inputs move the saving. `data/checks.csv` holds every check with its level and the sizes it covers, and both the evidence figure and the validation table are written from it, which now gives each check's sizes and level and lists the parts with no check.
 
 - The companion site's replay page, `site/replay.html`: one routed passage of the kite ship full screen in a 16:9 or 1:1 frame for a video, with the fuel energy the kite saves on it, and `npm --prefix site run record` to record it to an mp4. The passage files record each leg's fuel energy and the ship's fuel.
