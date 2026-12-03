@@ -4413,7 +4413,7 @@ stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
     releases = StubReleases()
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     label, archive = releases.assets[("run-c", "draft.tar.gz")]
-    @test label == "run 2026-01-01T0000, 1 steps"
+    @test label == "run 2026-01-01T0000, 1 steps, 5 entries"
     @test sort(filter(!endswith("/"), readlines(`tar -tzf $archive`))) ==
           ["cases/s1/m1-1.bin", "cases/s2/departures/24.0/m3-1.bin",
            "cases/s2/m3-1.bin", "cases/s2/m3-2.bin", "pattern_tables/t1.bin",
@@ -4426,14 +4426,44 @@ end
     in_checkout()
     said = mktemp() do path, io
         redirect_stderr(devnull) do
-            redirect_stdout(() -> PaperRuns.keep_run(StubReleases(),
-                joinpath(PaperRuns.runs_directory, "2026-01-01T0000")), io)
+            redirect_stdout(() -> PaperRuns.keep_run(StubReleases(), "2026-01-01T0000"), io)
         end
         close(io)
         read(path, String)
     end
     @test contains(said, "push it with `bin/runs push 2026-01-01T0000`")
-    @test isnothing(PaperRuns.keep_run(StubReleases(), nothing))
+end
+
+@testset "a run pushed again with nothing new is not uploaded again" begin
+    checkout = in_checkout()
+    directory = written_run("2026-01-01T0000", 1)
+    releases = StubReleases()
+    quiet(push) = redirect_stdout(push, devnull)
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    uploaded = last(releases.assets[("run-c", "draft.tar.gz")])
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    @test last(releases.assets[("run-c", "draft.tar.gz")]) == uploaded
+    stored_files("s1", ["m1-1.bin"])
+    write(joinpath(mkpath(joinpath(directory, "cases")), "stores.csv"),
+        "store,trip_model\n\"s1\",\"m1\"\n")
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
+          "run 2026-01-01T0000, 1 steps, 1 entries"
+    @test PaperRuns.labelled_run("run 2026-01-01T0000, 2 steps") ==
+          (name="2026-01-01T0000", steps=2, entries=0)
+end
+
+@testset "keeping a checkout's runs pushes the draft and final runs that moved lately" begin
+    checkout = in_checkout()
+    written_run("2026-01-01T0000", 1)
+    written_run("2026-01-01T0001", 1; fidelity="final", commit="d")
+    written_run("2026-01-01T0002", 1; fidelity="smoke", commit="e")
+    old = written_run("2026-01-01T0003", 1; commit="f")
+    run(`touch -d "3 days ago" $(joinpath(old, "run.toml"))`)
+    releases = StubReleases()
+    redirect_stdout(() -> PaperRuns.keep_runs(releases, checkout), devnull)
+    @test sort(collect(keys(releases.assets))) ==
+          [("run-c", "draft.tar.gz"), ("run-d", "final.tar.gz")]
 end
 
 @testset "a run pulled onto a machine without it resumes there with its round trips" begin
@@ -4472,7 +4502,7 @@ end
         "2026-01-01T0001", checkout)
     PaperRuns.push_run(releases, "2026-01-01T0002", checkout)
     @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
-          "run 2026-01-01T0002, 3 steps"
+          "run 2026-01-01T0002, 3 steps, 0 entries"
     written_run("2026-01-01T0002", 4)
     PaperRuns.pull_runs(releases, "c", checkout)
     @test length(PaperRuns.TOML.parsefile(joinpath(PaperRuns.runs_directory,
@@ -4487,9 +4517,9 @@ end
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     PaperRuns.push_run(releases, "2026-01-01T0001", checkout)
     @test first(releases.assets[("run-c", "2026-01-01T0001.tar.gz")]) ==
-          "run 2026-01-01T0001, 1 steps"
+          "run 2026-01-01T0001, 1 steps, 0 entries"
     @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
-          "run 2026-01-01T0000, 3 steps"
+          "run 2026-01-01T0000, 3 steps, 0 entries"
     rm(PaperRuns.runs_directory; recursive=true)
     PaperRuns.pull_runs(releases, "c", checkout)
     @test isfile(joinpath(PaperRuns.runs_directory, "2026-01-01T0001", "run.toml"))

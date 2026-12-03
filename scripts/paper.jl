@@ -15,7 +15,8 @@
 # A paper run computes the results. Method studies, which choose or check a method, run
 # only by name: paper/study_runs.toml records the run each comes from, which its figures
 # read and the paper names with its commit, and its tables are written only then. Every
-# draft and final run goes to its commit's GitHub release while it runs and once it ends.
+# draft and final run goes to its commit's GitHub release while it runs and once it ends,
+# from outside a cluster by bin/runs keep.
 # Data steps write CSV files to a run directory output/runs/<start time>/ with the record
 # run.toml and the finished round trips, so that a run cut short resumes; without `resume`
 # paper() asks whether to continue an unfinished run. A final run needs a clean tree on a
@@ -151,17 +152,17 @@ holds for the code and inputs are reused. A draft with `only`, labels and their 
 as `(class="handysize", route=:caribbean)`, computes only the cases carrying them and keeps
 the latest stored round trip of the others, of any code. A final run errors on a dirty tree
 or unpushed commit. Figure and table steps alone read the run named `source`, such as
-"2026-11-20T2000", before any other. A draft or final run goes to its commit's GitHub
-release every hour while it runs and once it ends ([`keep_run`](@ref)).
+"2026-11-20T2000", before any other. A draft or final run outside a Slurm job goes to its
+commit's GitHub release every hour while it runs and once it ends ([`keep_paper_run`]
+(@ref)).
 """
 function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=nothing)
     steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
                              [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
-    kept = fidelity in kept_fidelities
-    hourly = Timer(3600; interval=3600) do _
-        kept && keep_run(paper_releases, paper_run.directory)
-    end
+    # a cluster's jobs reach no internet; bin/runs keep pushes their runs from outside
+    kept = fidelity in kept_fidelities && !haskey(ENV, "SLURM_JOB_ID")
+    hourly = Timer(_ -> kept && keep_paper_run(), 3600; interval=3600)
     failed = try
         run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
             only, source)
@@ -170,9 +171,13 @@ function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=
     end
     mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps),
         first.(output_steps))
-    kept && keep_run(paper_releases, paper_run.directory)
+    kept && keep_paper_run()
     check_drawn(failed)
 end
+
+"push the run in use, where it has a directory, to its GitHub release ([`keep_run`](@ref))"
+keep_paper_run() = isnothing(paper_run.directory) ||
+                   keep_run(paper_releases, basename(paper_run.directory))
 
 """
     selected_steps(name)

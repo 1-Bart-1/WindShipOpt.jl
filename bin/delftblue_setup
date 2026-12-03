@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Sets up paper runs on a DelftBlue login node: Julia, the GitHub CLI, this repository on
-# /scratch, its packages and the weather. Safe to rerun; every step resumes. Run it inside
-# tmux, since the weather download takes hours. Fetch and start it with:
+# Sets up paper runs on a DelftBlue login node: Julia, this repository on /scratch, its
+# packages and the weather. Safe to rerun; every step resumes. Run it inside tmux, since
+# the weather download takes hours. Fetch and start it with:
 #   curl -fsSL https://raw.githubusercontent.com/1-Bart-1/WindShipOpt.jl/main/bin/delftblue_setup | bash
 set -euo pipefail
 
@@ -16,16 +16,6 @@ setup() {
         curl -fsSL https://install.julialang.org | sh -s -- --yes
     fi
     export PATH=$HOME/.juliaup/bin:$PATH
-
-    if ! command -v gh >/dev/null && [ ! -x "$HOME/.local/bin/gh" ]; then
-        releases=https://github.com/cli/cli/releases
-        version=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest |
-            sed -n 's/.*"tag_name": "v\(.*\)".*/\1/p')
-        mkdir -p "$HOME/.local"
-        curl -fsSL "$releases/download/v$version/gh_${version}_linux_amd64.tar.gz" |
-            tar -xz -C "$HOME/.local" --strip-components=1 --wildcards '*/bin/gh'
-    fi
-    export PATH=$HOME/.local/bin:$PATH
 
     if [ -d "$repo/.git" ]; then
         git -C "$repo" pull --ff-only
@@ -41,8 +31,6 @@ setup() {
     echo
     echo "Set up in $repo. Log in again, or run: exec bash -l, so julia is on your PATH,"
     echo "then start a run there with: bin/cluster submit final  (or draft)"
-    gh auth status >/dev/null 2>&1 ||
-        echo "Sign the GitHub CLI in once, so runs push themselves: gh auth login"
     echo "Jobs are charged to the account in scripts/cluster.toml; yours:"
     sacctmgr -n list user "$USER" withassoc format='account%-45' || true
 }
