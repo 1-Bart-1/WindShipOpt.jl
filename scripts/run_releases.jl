@@ -4,15 +4,15 @@
 # Keeps paper runs as assets of GitHub releases, so that no run lives only on the machine
 # that ran it. Each commit has one release, tagged run-<commit>, with at most one paper run
 # per fidelity and every method study's run beside them: an archive of the run's directory
-# and the round trips and pattern tables it uses, labelled with the run's name and steps done. A run is copied
-# with rsync from a checkout, here or on a cluster, and back. Included by runs.jl, paper.jl
-# and cluster.jl after paper_runs.jl; github_releases.jl reaches GitHub, and test/sets.jl
-# stands in for it.
+# and the round trips and pattern tables it uses, labelled with the run's name and steps
+# done. A run is copied with rsync from a checkout, here or on a cluster, and back.
+# Included by runs.jl, paper.jl and cluster.jl after paper_runs.jl; github_releases.jl
+# reaches GitHub, and test/sets.jl stands in for it.
 
 "largest archive a release takes [B]"
 ASSET_LIMIT = 2^31
 
-"fidelities whose runs are kept; a smoke run only tries out a cluster's path"
+"fidelities whose runs are kept on GitHub"
 kept_fidelities = (:draft, :final)
 
 "lock held by each push of [`keep_run`](@ref), so that a run's pushes never overlap"
@@ -99,8 +99,9 @@ function download_asset end
     push_run(releases, name, checkout=root)
 
 Copy run `name` and the round trips and pattern tables it uses from the repository
-`checkout`, a path here or `user@host:path` ([`copy_run`](@ref)), and upload them as its asset ([`asset_name`](@ref)) in the release of its
-commit, unless that holds another run with at least as many steps done.
+`checkout`, a path here or `user@host:path` ([`copy_run`](@ref)), and upload them as its
+asset ([`asset_name`](@ref)) in the release of its commit, unless that holds another run
+with at least as many steps done.
 """
 function push_run(releases, name, checkout=root)
     mktempdir() do scratch
