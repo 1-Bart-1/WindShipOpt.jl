@@ -686,6 +686,16 @@ end
     @test all(table === first(tables) for table in tables)
 end
 
+@testset "a scope notes the file of every pattern table it uses, cached ones too" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    table() = WindShipOpt.pattern_table(model, max_force, assumptions, [7.3],
+        [deg2rad(60.0)], [0.0])
+    forces, paths = WindShipOpt.tables_used(() -> fetch(Threads.@spawn table()))
+    @test forces === table()
+    @test isfile(only(paths))
+    @test last(WindShipOpt.tables_used(table)) == paths
+end
+
 @testset "a pattern table written to disk reads back whole, with no temporary file left" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     forces = WindShipOpt.pattern_table(model, max_force, assumptions, [7.3],
@@ -4386,10 +4396,13 @@ Write the case-store entries `names` in the store `store` of the checkout in use
 stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
     PaperRuns.cases_directory, store)), name), name), names)
 
-@testset "a pushed run carries the round trips and departures it uses and no others" begin
+@testset "a pushed run carries the round trips, departures and pattern tables it uses" begin
     checkout = in_checkout()
     directory = written_run("2026-01-01T0000", 1)
     mkpath(joinpath(directory, "cases"))
+    write(joinpath(directory, "cases", "pattern_tables.txt"), "t1.bin\n")
+    tables = mkpath(joinpath(checkout, "output", "pattern_tables"))
+    foreach(name -> write(joinpath(tables, name), name), ["t1.bin", "t2.bin"])
     write(joinpath(directory, "cases", "classes.csv"), "case,store,commit,dirty," *
         "trip_model,processor\n\"class=a, b\",\"s1\",\"c\",\"false\",\"m1\",\"cpu\"\n")
     write(joinpath(directory, "cases", "stores.csv"), "store,trip_model\n\"s2\",\"m3\"\n")
@@ -4403,9 +4416,24 @@ stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
     @test label == "run 2026-01-01T0000, 1 steps"
     @test sort(filter(!endswith("/"), readlines(`tar -tzf $archive`))) ==
           ["cases/s1/m1-1.bin", "cases/s2/departures/24.0/m3-1.bin",
-           "cases/s2/m3-1.bin", "cases/s2/m3-2.bin",
+           "cases/s2/m3-1.bin", "cases/s2/m3-2.bin", "pattern_tables/t1.bin",
            "runs/2026-01-01T0000/cases/classes.csv",
+           "runs/2026-01-01T0000/cases/pattern_tables.txt",
            "runs/2026-01-01T0000/cases/stores.csv", "runs/2026-01-01T0000/run.toml"]
+end
+
+@testset "a run that cannot be pushed says how to push it by hand and raises nothing" begin
+    in_checkout()
+    said = mktemp() do path, io
+        redirect_stderr(devnull) do
+            redirect_stdout(() -> PaperRuns.keep_run(StubReleases(),
+                joinpath(PaperRuns.runs_directory, "2026-01-01T0000")), io)
+        end
+        close(io)
+        read(path, String)
+    end
+    @test contains(said, "push it with `bin/runs push 2026-01-01T0000`")
+    @test isnothing(PaperRuns.keep_run(StubReleases(), nothing))
 end
 
 @testset "a run pulled onto a machine without it resumes there with its round trips" begin
@@ -4416,10 +4444,15 @@ end
     store = joinpath(PaperRuns.cases_directory, "store")
     PaperRuns.note_stores(run, [store])
     PaperRuns.stored_trip(() -> 4.0, store, (; assumptions))
+    table = joinpath(mkpath(joinpath(first_machine, "output", "pattern_tables")), "t.bin")
+    write(table, "forces")
+    PaperRuns.note_tables(run, [table])
     releases = StubReleases()
     PaperRuns.push_run(releases, basename(run.directory), first_machine)
     second_machine = in_checkout()
     PaperRuns.pull_runs(releases, basename(run.directory), second_machine)
+    @test read(joinpath(second_machine, "output", "pattern_tables", "t.bin"), String) ==
+          "forces"
     resumed = PaperRuns.open_run(:draft, [:designs, :routes], true)
     @test basename(resumed.directory) == basename(run.directory)
     @test PaperRuns.step_done(resumed, :designs) && !PaperRuns.step_done(resumed, :routes)

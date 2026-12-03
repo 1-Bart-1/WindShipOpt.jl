@@ -842,7 +842,8 @@ each speed from the next stronger one. A kite seen before reuses its table: from
 session, or from the disk cache in output/pattern_tables/, keyed by every field of the
 kite model, the [`SEARCH_RUNS`](@ref) and the source of this file, so that a change to any
 of them computes the tables afresh. Threads and processes asking for the same table
-together wait for one computation of it.
+together wait for one computation of it. The file is noted in the scope of
+[`tables_used`](@ref) running.
 """
 function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
@@ -850,12 +851,38 @@ function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wi
         model.polar.angle_of_attack, model.polar.lift, model.polar.drag, max_force,
         assumptions[:kite_min_elevation], wind_speeds, courses, side_weights,
         SEARCH_RUNS[])
-    table = lock(PATTERN_LOCK) do
-        get!(() -> Threads.@spawn(load_pattern_table(model, max_force, assumptions,
-                wind_speeds, courses, side_weights, pattern_table_path(key))),
-            PATTERN_TABLES, key)
+    path, table = lock(PATTERN_LOCK) do
+        get!(PATTERN_TABLES, key) do
+            path = pattern_table_path(key)
+            path => Threads.@spawn load_pattern_table(model, max_force, assumptions,
+                wind_speeds, courses, side_weights, path)
+        end
     end
+    used = TABLES_USED[]
+    isnothing(used) || @lock used.lock push!(used.paths, path)
     return fetch(table)::Array{PatternForce, 3}
+end
+
+"the files of the pattern tables used in a scope of [`tables_used`](@ref) running"
+struct TablesUsed
+    "paths of the pattern tables' files used so far"
+    paths::Set{String}
+    "lock guarding `paths` against tasks using tables at once"
+    lock::ReentrantLock
+end
+
+"the record of the innermost [`tables_used`](@ref) running, or nothing outside one"
+const TABLES_USED = ScopedValue{Union{Nothing, TablesUsed}}(nothing)
+
+"""
+    tables_used(f)
+
+Call `f()` and return its result with the disk-cache files of the pattern tables
+([`pattern_table`](@ref)) it used, in the tasks it spawned too.
+"""
+function tables_used(f)
+    used = TablesUsed(Set{String}(), ReentrantLock())
+    return with(f, TABLES_USED => used), used.paths
 end
 
 """
@@ -1007,6 +1034,9 @@ function read_pattern_table(path, size)
     return reshape(forces, size)
 end
 
-"pattern tables of this session, computed or being computed, by kite and table grid"
-const PATTERN_TABLES = Dict{Any, Task}()
+"""
+pattern tables of this session, computed or being computed, each with its file, by kite and
+table grid
+"""
+const PATTERN_TABLES = Dict{Any, Pair{String, Task}}()
 const PATTERN_LOCK = ReentrantLock()

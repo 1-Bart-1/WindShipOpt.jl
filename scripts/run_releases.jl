@@ -4,13 +4,19 @@
 # Keeps paper runs as assets of GitHub releases, so that no run lives only on the machine
 # that ran it. Each commit has one release, tagged run-<commit>, with at most one paper run
 # per fidelity and every method study's run beside them: an archive of the run's directory
-# and the round trips it uses, labelled with the run's name and steps done. A run is copied
-# with rsync from a checkout, here or on a cluster, and back. Included by runs.jl and
-# paper.jl after paper_runs.jl; github_releases.jl reaches GitHub, and test/sets.jl stands
-# in for it.
+# and the round trips and pattern tables it uses, labelled with the run's name and steps done. A run is copied
+# with rsync from a checkout, here or on a cluster, and back. Included by runs.jl, paper.jl
+# and cluster.jl after paper_runs.jl; github_releases.jl reaches GitHub, and test/sets.jl
+# stands in for it.
 
 "largest archive a release takes [B]"
 ASSET_LIMIT = 2^31
+
+"fidelities whose runs are kept; a smoke run only tries out a cluster's path"
+kept_fidelities = (:draft, :final)
+
+"lock held by each push of [`keep_run`](@ref), so that a run's pushes never overlap"
+push_lock = ReentrantLock()
 
 "tag of the release keeping the runs of `commit`"
 release_tag(commit) = "run-$commit"
@@ -92,8 +98,8 @@ function download_asset end
 """
     push_run(releases, name, checkout=root)
 
-Copy run `name` and the round trips it uses from the repository `checkout`, a path here or
-`user@host:path`, and upload them as its asset ([`asset_name`](@ref)) in the release of its
+Copy run `name` and the round trips and pattern tables it uses from the repository
+`checkout`, a path here or `user@host:path` ([`copy_run`](@ref)), and upload them as its asset ([`asset_name`](@ref)) in the release of its
 commit, unless that holds another run with at least as many steps done.
 """
 function push_run(releases, name, checkout=root)
@@ -110,7 +116,7 @@ function push_run(releases, name, checkout=root)
                     record["fidelity"], " fidelity; run $name has no more")
         end
         archive = joinpath(scratch, asset)
-        run(`tar -czf $archive -C $scratch runs cases`)
+        run(`tar -czf $archive -C $scratch runs cases pattern_tables`)
         size = filesize(archive)
         size < ASSET_LIMIT || error("the archive of run $name, ",
             Base.format_bytes(size), ", is over GitHub's limit")
@@ -121,16 +127,40 @@ function push_run(releases, name, checkout=root)
 end
 
 """
+    keep_run(releases, directory)
+
+Push the run in `directory`, if any, to `releases` ([`push_run`](@ref)), or print why it
+is not there yet and how to push it by hand.
+"""
+function keep_run(releases, directory)
+    isnothing(directory) && return
+    name = basename(directory)
+    try
+        lock(() -> push_run(releases, name), push_lock)
+    catch exception
+        exception isa InterruptException && rethrow()
+        println("run ", name, " is not on GitHub yet; push it with `bin/runs push ", name,
+            "` where gh is signed in: ", sprint(showerror, exception))
+    end
+end
+
+"""
     copy_run(checkout, name, scratch)
 
 Copy with rsync run `name` of the repository `checkout` to runs/ in the directory
-`scratch`, and the case-store entries it uses ([`run_entries`](@ref)), round trips and their
-departures, to cases/.
+`scratch`, the pattern tables it used ([`run_tables`](@ref)) to pattern_tables/, and the
+case-store entries it uses ([`run_entries`](@ref)), round trips and their departures, to
+cases/.
 """
 function copy_run(checkout, name, scratch)
     occursin(r"^[\w.-]+$", name) || throw(ArgumentError("no run named $name"))
     run(`rsync -a $checkout/output/runs/$name $(mkpath(joinpath(scratch, "runs")))`)
-    entries = run_entries(joinpath(scratch, "runs", name))
+    directory = joinpath(scratch, "runs", name)
+    tables = mkpath(joinpath(scratch, "pattern_tables"))
+    listed = joinpath(directory, "cases", "pattern_tables.txt")
+    isfile(listed) &&
+        run(`rsync -a --files-from=$listed $checkout/output/pattern_tables/ $tables`)
+    entries = run_entries(directory)
     cases = mkpath(joinpath(scratch, "cases"))
     isempty(entries) && return
     filters = joinpath(scratch, "entries.txt")
@@ -173,7 +203,7 @@ end
 
 Copy run `name`, with `steps` steps done, from runs/ in `scratch` into the repository
 `checkout` where it has no such run or one with fewer steps done, and add to its case store
-the entries in cases/ that it lacks.
+and its pattern tables the entries in cases/ and pattern_tables/ that it lacks.
 """
 function place_run(scratch, name, steps, checkout)
     there = mkpath(joinpath(scratch, "there"))
@@ -185,7 +215,8 @@ function place_run(scratch, name, steps, checkout)
         run(`rsync -a -R --delete $scratch/./runs/$name/ $checkout/output`)
         println("pulled run ", name, " into ", checkout)
     end
-    run(`rsync -a --ignore-existing $scratch/cases $checkout/output`)
+    mkpath(joinpath(scratch, "pattern_tables"))
+    run(`rsync -a --ignore-existing $scratch/cases $scratch/pattern_tables $checkout/output`)
 end
 
 """

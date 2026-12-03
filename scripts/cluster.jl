@@ -15,6 +15,8 @@ if command in ("shard", "estimate")
 else
     root = joinpath(@__DIR__, "..")
     include(joinpath(@__DIR__, "paper_runs.jl"))
+    include(joinpath(@__DIR__, "run_releases.jl"))
+    include(joinpath(@__DIR__, "github_releases.jl"))
 end
 progress("scripts of the ", command, " command loaded")
 
@@ -110,7 +112,8 @@ end
     print_jobs_status()
 
 Print the paper-run jobs queued or running, and for the latest run at each fidelity the
-steps it has done and how many departures of each of its batches are stored.
+steps it has done and how many departures of each of its batches are stored; push that run
+to its GitHub release where its fidelity is kept ([`keep_run`](@ref)).
 """
 function print_jobs_status()
     run(`squeue --me --name=$(join(job_names, ","))`)
@@ -125,6 +128,7 @@ function print_jobs_status()
         println("  done: ", isempty(done) ? "none" : join(done, ", "))
         println("  still to do: ", join(setdiff(record["requested"], done), ", "))
         print_batches(jobs_directory(directory), model)
+        fidelity in kept_fidelities && keep_run(paper_releases, directory)
     end
 end
 
