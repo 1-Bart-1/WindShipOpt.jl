@@ -36,15 +36,14 @@ cloth_area_ratio(assumptions::Assumptions) = assumptions[:canopy_flat_area_ratio
      assumptions[:canopy_rib_cloth_ratio] * assumptions[:canopy_chord_cells])
 
 """
-    skin_tension(assumptions, cell_width, force_per_area)
+    skin_tension(assumptions, cell_width)
 
 Peak tension [N/m] of the top skin near the leading edge of cells `cell_width` [m] wide at
-the force limit `force_per_area` [kN/m^2], by default `kite_max_force_per_area`: that
-pressure times the radius it bulges to.
+the force limit `kite_max_force_per_area`: that pressure times the radius it bulges to.
 """
-skin_tension(assumptions::Assumptions, cell_width,
-    force_per_area=assumptions[:kite_max_force_per_area]) =
-    1e3force_per_area * assumptions[:canopy_leading_edge_pressure_ratio] *
+skin_tension(assumptions::Assumptions, cell_width) =
+    1e3assumptions[:kite_max_force_per_area] *
+    assumptions[:canopy_leading_edge_pressure_ratio] *
     assumptions[:canopy_skin_radius_ratio] * cell_width
 
 """
@@ -107,13 +106,14 @@ function sewing_cost(assumptions::Assumptions)
 end
 
 """
-    Canopy(assumptions, area, aspect_ratio)
+    Canopy(assumptions, area, aspect_ratio, frame=nothing)
 
-[`Canopy`](@ref) of a kite of projected `area` [m^2] and projected `aspect_ratio`: its
-[`cloth_area_ratio`](@ref) of its [`cloth_weight`](@ref) at its mean chord plus its
-[`load_path_mass`](@ref) at `kite_max_force_per_area`, at its [`canopy_cost`](@ref).
+[`Canopy`](@ref) of a ram-air kite, with no `frame`, of projected `area` [m^2] and
+projected `aspect_ratio`: its [`cloth_area_ratio`](@ref) of its [`cloth_weight`](@ref) at
+its mean chord plus its [`load_path_mass`](@ref) at `kite_max_force_per_area`, at its
+[`canopy_cost`](@ref).
 """
-function Canopy(assumptions::Assumptions, area, aspect_ratio)
+function Canopy(assumptions::Assumptions, area, aspect_ratio, ::Nothing=nothing)
     chord = sqrt(area / aspect_ratio)
     weight = cloth_weight(assumptions, chord)
     load_path = load_path_mass(assumptions, area, aspect_ratio,

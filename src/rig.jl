@@ -375,7 +375,7 @@ end
 [`TrimRange`](@ref)s of the trims `rig` can take in that wind at `ship_speed` [m/s]: for
 wings the lift coefficient in attached flow and the angle of attack [deg] stalled, or no
 lift where the apparent wind exceeds their highest, for rotors the spin ratio, for a kite
-the weight of side force against thrust.
+the position among the side weights of its pattern table, one scanned value at each.
 """
 function trim_ranges(rig::WingRig, env, wind_10m, true_angle, ship_speed)
     _, speed, _ = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
@@ -388,7 +388,7 @@ end
 
 Setting [`rig_force`](@ref) takes for `value` of the trim variable of `trim_range`: for
 wings the lift and drag coefficient pair, attached or stalled with the force normal to the
-wing.
+wing, for a kite the side weight, read linearly between those of its table.
 """
 function trim_setting(rig::WingRig, trim_range::TrimRange, value)
     trim_range.branch == 1 && return (value, drag_coefficient(rig, value))
@@ -616,18 +616,6 @@ Mass [kg] of `rope_length` [m] of tether rope of `diameter` [m].
 rope_mass(diameter, rope_length, assumptions) =
     assumptions[:tether_rope_density] * π * diameter^2 / 4 * rope_length
 
-"""
-    kite_canopy(assumptions, area, aspect_ratio, frame)
-
-[`Canopy`](@ref) of a soft kite of projected `area` [m^2] and `aspect_ratio`: a ram-air
-canopy where `frame` is `nothing`, a leading-edge inflatable one for a [`TubeFrame`](@ref),
-a single skin for [`SingleSkin`](@ref).
-"""
-kite_canopy(assumptions::Assumptions, area, aspect_ratio, ::Nothing) =
-    Canopy(assumptions, area, aspect_ratio)
-kite_canopy(assumptions::Assumptions, area, aspect_ratio,
-    frame::Union{TubeFrame, SingleSkin}) = Canopy(assumptions, area, aspect_ratio, frame)
-
 "tether force limit per projected area [kN/m^2] of a soft kite of `frame`"
 force_per_area(assumptions::Assumptions, ::Union{Nothing, SingleSkin}) =
     assumptions[:kite_max_force_per_area]
@@ -658,10 +646,10 @@ end
     soft_kite_mass(area, aspect_ratio, max_force, assumptions, frame=nothing)
 
 Mass [kg] of a soft kite of projected `area` [m^2] and `aspect_ratio` without its tether:
-its [`kite_canopy`](@ref) with the bridle and its control unit, sized for `max_force` [N].
+its [`Canopy`](@ref) with the bridle and its control unit, sized for `max_force` [N].
 """
 soft_kite_mass(area, aspect_ratio, max_force, assumptions::Assumptions, frame=nothing) =
-    kite_canopy(assumptions, area, aspect_ratio, frame).mass_per_area * area +
+    Canopy(assumptions, area, aspect_ratio, frame).mass_per_area * area +
     1e-3assumptions[:control_unit_mass_per_force] * max_force
 
 """
@@ -851,7 +839,7 @@ function rigid_kite_model(area, assumptions::Assumptions)
 end
 
 "weights of side force against thrust [-] of a kite's pattern table"
-const SIDE_WEIGHTS = [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
+const SIDE_WEIGHTS = [0.0, 0.05, 0.1, 0.2, 0.5, 3.0]
 
 "courses [rad] of a kite's full pattern table"
 const KITE_COURSES = deg2rad.(0.0:15.0:180.0)
@@ -936,19 +924,18 @@ function largest_rigid_kite_area(hull::Hull, assumptions::Assumptions)
 end
 
 """
-    rigid_kite_rig(area, hull, assumptions; courses=KITE_COURSES, side_weights=SIDE_WEIGHTS)
+    rigid_kite_rig(area, hull, assumptions; courses=KITE_COURSES)
 
-Rigid VTOL kite of `area` [m^2] on `hull` with a pattern table over `courses` [rad] and
-`side_weights`, towing from the hull's lateral centre, or from the launch mast where the
-centre lies ahead of it or containers stand on its deck; `nothing` where it is larger than
+Rigid VTOL kite of `area` [m^2] on `hull` with its pattern table over `courses` [rad],
+towing from the hull's lateral centre, or from the launch mast where the centre lies ahead
+of it or containers stand on its deck; `nothing` where it is larger than
 [`largest_rigid_kite_area`](@ref).
 """
-function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions;
-        courses=KITE_COURSES, side_weights=SIDE_WEIGHTS)
+function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions; courses=KITE_COURSES)
     area <= largest_rigid_kite_area(hull, assumptions) || return nothing
     model, max_force, tether_diameter, airframe = rigid_kite_model(area, assumptions)
     wind_speeds, forces = flying_pattern_table(model, max_force, assumptions,
-        RIGID_WIND_SPEEDS, courses, side_weights)
+        RIGID_WIND_SPEEDS, courses, SIDE_WEIGHTS)
     lowest_wind = max(lowest_flying_wind(wind_speeds, forces),
         crosswind_min_wind(model, deg2rad(assumptions[:kite_min_elevation])))
     return KiteRig(; area, aspect_ratio=assumptions[:rigid_aspect_ratio], tether_diameter,
@@ -958,7 +945,7 @@ function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions;
                       assumptions[:reference_length],
         attach_position=min(launch_mast_position(hull, assumptions),
             hull.deck_cargo_height > 0 ? Inf : lateral_centre(hull)),
-        wind_speeds, courses, side_weights, forces, airframe)
+        wind_speeds, courses, side_weights=SIDE_WEIGHTS, forces, airframe)
 end
 
 """
@@ -1062,9 +1049,10 @@ function rig_force(rig::KiteRig, env::Environment, wind_10m, true_angle, ship_sp
 end
 
 trim_ranges(rig::KiteRig, env, wind_10m, true_angle, ship_speed) =
-    (TrimRange(first(rig.side_weights), last(rig.side_weights), 13, 1),)
+    (TrimRange(1.0, length(rig.side_weights), length(rig.side_weights), 1),)
 
-trim_setting(::KiteRig, ::TrimRange, value) = value
+trim_setting(rig::KiteRig, ::TrimRange, value) =
+    line_value(rig.side_weights, KnotWeight(eachindex(rig.side_weights), value))
 
 """
     CombinedRig{K, S}

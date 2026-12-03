@@ -469,8 +469,8 @@ function write_passages(cases, traced)
         git_commit=paper_run.record["git_commit"], weather=weather_name,
         drive=string(passage_ship.drive),
         routes=[(; name=string(name), label=route_label(name)) for name in route_names],
-        departures=[(; hours, label=departure_label(hours)) for hours in departure_list],
-        designs=passage_design.(passage_cases), pattern_samples, port_hours=port_hours())
+        departures=[(; label=departure_label(hours)) for hours in departure_list],
+        designs=passage_design.(passage_cases), pattern_samples)
     write_named_json("passages.json", index)
 end
 
@@ -482,9 +482,9 @@ on `route`, each with its departure number.
 """
 function write_route_files(route, departure_list, routed)
     legs = [leg for (_, result) in routed for leg in result.legs]
-    write_named_json("passages-$route.json", (; route=string(route), legs))
+    write_named_json("passages-$route.json", (; legs))
     winds = [departure_winds(routed, index) for index in eachindex(departure_list)]
-    write_named_json("winds-$route.json", (; route=string(route), winds))
+    write_named_json("winds-$route.json", (; winds))
     println("passages of ", route, ": ", length(legs), " legs, ",
         filesize(run_file("passages-$route.json")) ÷ 1000, " kB, winds ",
         filesize(run_file("winds-$route.json")) ÷ 1000, " kB")
