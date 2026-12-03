@@ -6,11 +6,9 @@ import { Commit, siteCommit } from "../Commit";
 import {
   bestDesigns,
   bestRig,
-  cargoInput,
   driveLabels,
   pricedDrives,
   evaluated,
-  inputValues,
   outcomes,
   shownRigs,
   type ExplorerData,
@@ -19,12 +17,11 @@ import {
 import { formatted } from "../format";
 import { Guarded } from "../Guarded";
 import {
-  changedCount,
+  changedInputs,
   differs,
   inputGroups,
   inputRange,
   offeredControls,
-  paperCargoFactor,
   resetInputs,
   todayInputs,
   type InputControl,
@@ -55,20 +52,18 @@ function Explorer({ data }: { data: ExplorerData }) {
   const offered = pricedDrives(data);
   const [drive, setDrive] = useState<string>(offered.at(-1) ?? "ammonia");
   const [changes, setChanges] = useState<Record<string, number>>({});
-  const [cargoFactor, setCargoFactor] = useState(paperCargoFactor);
   const values = useMemo(
-    () => evaluated(data, inputValues(data, changes, cargoFactor)),
-    [data, changes, cargoFactor],
+    () => evaluated(data, changes),
+    [data, changes],
   );
   const best = bestDesigns(useMemo(() => outcomes(data, values), [data, values]), ship, route, drive);
-  const changed = changedCount(data, changes, cargoFactor);
+  const changed = changedInputs(data, changes).length;
   const change = (name: string, value: number) => setChanges({ ...changes, [name]: value });
   const reset = (names: string[]) => setChanges(resetInputs(changes, names));
-  const cargo = data.inputs[cargoInput(data.classes[ship].name)];
 
   return (
-    <div className="scroller grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:overflow-hidden">
-      <div className="space-y-4 lg:overflow-y-auto">
+    <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
         <div className="flex flex-wrap gap-3">
           <Choice label="Ship" value={ship} onChange={setShip}
             options={data.classes.map((entry, k) => [k, `${entry.name} (${formatted(entry.deadweight, 0)} t)`])} />
@@ -79,11 +74,11 @@ function Explorer({ data }: { data: ExplorerData }) {
         </div>
         <Guarded what="The results"><Results best={best} rigs={shownRigs(data)} /></Guarded>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="button" onClick={() => { setChanges(todayInputs(data)); setCargoFactor(paperCargoFactor); }}>
+          <button className="button" onClick={() => setChanges(todayInputs(data))}>
             Goals at what is known today
           </button>
           <button className="button-outline" disabled={changed === 0}
-            onClick={() => { setChanges({}); setCargoFactor(paperCargoFactor); }}>
+            onClick={() => setChanges({})}>
             Back to the paper's inputs
           </button>
           <span className="text-sm text-ink-light">
@@ -100,11 +95,11 @@ function Explorer({ data }: { data: ExplorerData }) {
           )}
         </p>
       </div>
-      <section className="space-y-4 lg:overflow-y-auto lg:pr-2" aria-label="Inputs">
+      <section className="gap-3 lg:columns-2 [&>fieldset]:mb-3 [&>fieldset]:break-inside-avoid" aria-label="Inputs">
         {inputGroups.map((group) => (
-          <fieldset key={group.title} className="space-y-3 rounded-[14px] border-2 border-ink bg-paper p-4">
-            <legend className="px-1 font-semibold">{group.title}</legend>
-            {group.title === "Kite canopy, tether and launch" && Number.isFinite(values[data.canopy_price.node]) && (
+          <fieldset key={group.title} className="space-y-2 rounded-[14px] border-2 border-ink bg-paper px-4 pb-3 pt-1">
+            <legend className="px-1 text-sm font-semibold">{group.title}</legend>
+            {group.title === "Price and money" && Number.isFinite(values[data.canopy_price.node]) && (
               <p className="text-sm text-ink">Canopy price {formatted(values[data.canopy_price.node], 0)} USD/m².</p>
             )}
             {offeredControls(data, group.controls).map((control) => (
@@ -114,13 +109,6 @@ function Explorer({ data }: { data: ExplorerData }) {
                 base={data.inputs[control.name].value} onChange={(value) => change(control.name, value)}
                 onReset={() => reset([control.name])} />
             ))}
-            {group.title === "Money and time" && cargo && (
-              <Slider
-                control={{ name: "cargo", label: `Cargo value (base ${formatted(cargo.value, 0)} USD/t)`, unit: "% of base", scale: 100, step: 5 }}
-                range={[cargo.low / cargo.value, cargo.high / cargo.value]}
-                value={cargoFactor} base={paperCargoFactor} onChange={setCargoFactor}
-                onReset={() => setCargoFactor(paperCargoFactor)} />
-            )}
           </fieldset>
         ))}
       </section>

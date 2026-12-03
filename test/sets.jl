@@ -191,6 +191,11 @@ end
           WindShipOpt.lateral_centre(ship.hull)
 end
 
+@testset "a CSV line keeps an empty last field and commas inside quotes" begin
+    @test WindShipOpt.csv_fields("a,\"b,c\",") == ["a", "b,c", ""]
+    @test WindShipOpt.csv_fields("a,b") == ["a", "b"]
+end
+
 @testset "the hull's side force is as large and acts as far forward as tests show" begin
     path = joinpath(pkgdir(WindShipOpt), "data", "hull_centre_tests.csv")
     tests = [parse.(Float64, WindShipOpt.csv_fields(line)[2:8])
@@ -370,7 +375,7 @@ end
 
 @testset "restarting the pattern search from its own minimum finds a stronger pattern" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(60)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     _, once = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
@@ -379,7 +384,7 @@ end
 
 @testset "a kite weaves its legs where weaving pulls harder than straight legs" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(90)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     parameters = converged_pattern(problem, course)
@@ -418,8 +423,9 @@ end
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
     base_canopy, strong_canopy = WindShipOpt.Canopy.((assumptions, stronger), 800.0, 3.0)
-    @test strong_canopy.mass_per_area ≈
-          base_canopy.mass_per_area + assumptions[:canopy_mass_overhead]
+    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area +
+                                        WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
+              assumptions[:kite_max_force_per_area])
     @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
@@ -453,14 +459,23 @@ end
     @test all(gap -> -4.5 < gap[5] < 6, gaps)
 end
 
-@testset "a soft kite weighs within 6 % of the two SkySails kites at their force limits" begin
-    # Projected area [m^2], force limit [kN] and mass with lines [kg], data/kite_masses.csv.
-    for (area, force, built) in ((176.0, 160.0, 120.0), (312.5, 320.0, 250.0))
+@testset "a canopy with its lines weighs within 6 % of both SkySails kites, unfitted" begin
+    # Projected area [m^2], force limit [kN] and mass with lines, without pod [kg],
+    # data/kite_masses.csv.
+    masses = map(((176.0, 160.0, 120.0), (312.5, 320.0, 250.0))) do (area, force, built)
         inputs = with_value(assumptions, :kite_max_force_per_area, force / area)
-        mass = WindShipOpt.soft_kite_mass(area, assumptions[:kite_aspect_ratio], 1e3force,
-            inputs)
-        @test abs(mass / built - 1) < 0.06
+        canopy = WindShipOpt.Canopy(inputs, area, assumptions[:kite_aspect_ratio])
+        return canopy.mass_per_area * area, built
     end
+    @test all(((mass, built),) -> abs(mass / built - 1) < 0.06, masses)
+    @test abs((masses[2][1] / masses[1][1]) / (masses[2][2] / masses[1][2]) - 1) < 0.03
+end
+
+@testset "what carries a canopy's load weighs in proportion to force per area and span" begin
+    load_path(area, force) = WindShipOpt.load_path_mass(assumptions, area, 3.0, force)
+    @test load_path(800.0, 1.8) ≈ 2load_path(800.0, 0.9)
+    @test load_path(3200.0, 0.9) ≈ 2load_path(800.0, 0.9)
+    @test load_path(800.0, 0.9) ≈ assumptions[:canopy_load_path_mass] * 0.9 * sqrt(2400)
 end
 
 @testset "hulls fuller than Holtrop's range use the formulas at its limit" begin
@@ -729,13 +744,13 @@ end
     aspect_ratio = assumptions[:kite_aspect_ratio]
     model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
     course = deg2rad(60.0)
-    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.0],
+    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.5],
         [course], [0.0])))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
     problem = WindShipOpt.PatternProblem(model, max_force,
-        deg2rad(low_drag[:kite_min_elevation]), 6.0, course, 0.0)
+        deg2rad(low_drag[:kite_min_elevation]), 6.5, course, 0.0)
     starts = WindShipOpt.pattern_starts(course)
     missed, _ = WindShipOpt.optimal_pattern(problem, starts, () -> [])
     @test !isfinite(missed.peak_tension)
@@ -1074,16 +1089,16 @@ end
     env = Environment(worked)
     kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), worked).rig
     force(wind, angle) = rig_force(kite, env, wind, deg2rad(angle), 5.4, 0.0)
-    @test force(5.8751, 26.6411).thrust ≈ -53 atol = 5
-    @test force(5.8751, 26.6411).side ≈ 64224 rtol = 1e-3
-    @test force(6.6205, 50.2378).thrust ≈ 19924 rtol = 1e-3
-    @test force(6.6205, 50.2378).side ≈ 77383 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 108111 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 252889 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 272769 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 424378 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 554729 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 276190 rtol = 1e-3
+    @test force(5.8751, 26.6411).thrust ≈ -312 atol = 5
+    @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
+    @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
+    @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 102455 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 238754 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 269501 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 410535 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 544677 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 265908 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1920,7 +1935,7 @@ end
 @testset "a steered kite turns within SkySails' flown turns, tighter where it loses less" begin
     stiffer = with_value(assumptions, :kite_turn_loss_radius,
         assumptions.entries[:kite_turn_loss_radius].low)
-    for (wind, course) in ((10.0, deg2rad(60)), (16.0, deg2rad(120)))
+    for (wind, course) in ((12.0, deg2rad(90)), (16.0, deg2rad(120)))
         turn = best_turn_spans(assumptions, wind, course)
         @test 1.9 <= turn <= 3.0
         @test best_turn_spans(stiffer, wind, course) < turn
@@ -3835,15 +3850,13 @@ end
     @test !PaperRuns.reads_unchanged(stored([:retired_input => 1.0]), case)
 end
 
-@testset "a round trip at a held speed or with a model part off is stored apart" begin
+@testset "a round trip at a held speed or on a fixed course is stored apart" begin
     @eval PaperRuns weather_name = "synthetic"
-    case_at(held_knots, part; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
-        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots, part)
-    @test allunique(PaperRuns.case_directory(case_at(held_knots, :none), [24.0])
+    case_at(held_knots; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
+        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots)
+    @test allunique(PaperRuns.case_directory(case_at(held_knots), [24.0])
                     for held_knots in (nothing, 8.0, 9.0))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, part), [24.0])
-                    for part in (:none, :waves, :windage))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, :none; course), [24.0])
+    @test allunique(PaperRuns.case_directory(case_at(nothing; course), [24.0])
                     for course in (:routed, :common_perfect))
 end
 
@@ -4913,10 +4926,12 @@ end
 soft_mass_per_area(area, inputs) =
     WindShipOpt.soft_kite_mass(area, 3.0, 500area, inputs) / area
 
-@testset "a soft kite's canopy weighs the same per area until its cloth grows heavier" begin
-    canopy_mass(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area
-    @test canopy_mass(200.0) ≈ canopy_mass(3000.0)
-    @test canopy_mass(16000.0) > 1.5canopy_mass(3000.0)
+@testset "a canopy's cloth weighs the same per area until it grows heavier" begin
+    cloth_mass(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area -
+                       WindShipOpt.load_path_mass(assumptions, area, 3.0,
+        assumptions[:kite_max_force_per_area])
+    @test cloth_mass(200.0) ≈ cloth_mass(3000.0)
+    @test cloth_mass(16000.0) > 1.5cloth_mass(3000.0)
     model, _ = WindShipOpt.kite_model(200.0, 3.0, assumptions)
     @test model.mass > 200soft_mass_per_area(200.0, assumptions)
 end
@@ -5039,17 +5054,41 @@ end
           factor * (1 + assumptions[:installation_fraction]) * hover_power
 end
 
-@testset "a rigid kite's station is a soft kite's deck system and controls, and its tether" begin
-    one, large = rigid_test_kite(assumptions), rigid_test_kite(assumptions; area=216.0)
-    parts = WindShipOpt.rig_price_parts(one, assumptions)
-    @test parts.deck ≈ WindShipOpt.kite_deck_price(one.area, one.max_force, assumptions)
-    @test parts.controls == assumptions[:kite_controls_cost]
-    @test parts.tether == assumptions[:rigid_tether_cost]
-    @test WindShipOpt.rig_price_parts(large, assumptions).tether ≈ 8parts.tether
-    tether = WindShipOpt.rope_mass(large.tether_diameter, large.tether_length, assumptions)
-    @test 1e3WindShipOpt.rig_costs(large, assumptions)[2] ≈
-          sum(WindShipOpt.kite_deck_masses(large.area, large.max_force, assumptions)) +
-          large.airframe.mass + tether
+@testset "the paper's worked example of the 216 m^2 VTOL kite's price and mass holds" begin
+    kite = rigid_test_kite(assumptions; area=216.0)
+    @test kite.max_force ≈ 1000.08e3
+    @test kite.tether_length ≈ 597.6 rtol = 0.001
+    @test kite.airframe.mass ≈ 10.49e3 rtol = 0.005
+    @test kite.airframe.hover_power ≈ 4.93e6 rtol = 0.005
+    @test WindShipOpt.rigid_airframe_price(kite, assumptions) ≈ 6.22e6 rtol = 0.005
+    parts = WindShipOpt.rig_price_parts(kite, assumptions)
+    @test assumptions[:market_price_factor] * sum(parts) ≈ 1.99e6 rtol = 0.005
+    tether = WindShipOpt.tether_mass(kite, assumptions)
+    @test tether ≈ 1.83e3 rtol = 0.005
+    @test WindShipOpt.consumable_costs(kite, assumptions) ==
+          (0.0, assumptions[:rigid_tether_price] * tether)
+    @test assumptions[:rigid_tether_price] * tether ≈ 3.40e5 rtol = 0.005
+    deck = sum(WindShipOpt.kite_deck_masses(kite.area, kite.max_force, assumptions))
+    @test deck ≈ 27.64e3 rtol = 0.005
+    price, mass = WindShipOpt.rig_costs(kite, assumptions)
+    @test price ≈ 8.55e6 rtol = 0.005
+    @test 1e3mass ≈ deck + kite.airframe.mass + tether
+end
+
+@testset "a VTOL kite's tether is bought with no market factor and worn by its life" begin
+    kite = rigid_test_kite(assumptions)
+    price(inputs) = first(WindShipOpt.rig_costs(kite, inputs))
+    _, tether = WindShipOpt.consumable_costs(kite, assumptions)
+    raised = with_value(assumptions, :rigid_tether_price,
+        assumptions[:rigid_tether_price] + 1.0)
+    @test price(raised) - price(assumptions) ≈ WindShipOpt.tether_mass(kite, assumptions)
+    @test WindShipOpt.wear_cost(kite, assumptions) ≈
+          assumptions[:rigid_upkeep_per_area] * kite.area +
+          tether / assumptions[:tether_lifetime]
+    _, _, annuity = WindShipOpt.rig_costs(kite, assumptions)
+    recovery = WindShipOpt.capital_recovery(assumptions[:discount_rate],
+        assumptions[:kite_lifetime])
+    @test annuity ≈ recovery * (price(assumptions) - tether)
 end
 
 @testset "each launch wears the tether by its bends over drum and sheaves" begin
@@ -5129,12 +5168,13 @@ end
     fleet = rigid_test_kite(assumptions)
     capital = first(WindShipOpt.rig_costs(fleet, assumptions))
     airframes = WindShipOpt.rigid_airframe_price(fleet, assumptions)
+    _, tether = WindShipOpt.consumable_costs(fleet, assumptions)
     @test WindShipOpt.rig_maintenance(fleet, capital, raised(:rig_maintenance_fraction)) -
           WindShipOpt.rig_maintenance(fleet, capital, assumptions) ≈
-          0.01 * (capital - airframes)
+          0.01 * (capital - airframes - tether)
     rotors = WindShipOpt.RotorRig(400.0, Hull(140.0, assumptions), assumptions)
     @test WindShipOpt.upkept_price(WindShipOpt.CombinedRig(fleet, rotors), assumptions) ≈
-          airframes
+          airframes + tether
 end
 
 @testset "sizes swept stay within what fits and bracket the given size" begin
@@ -5398,7 +5438,7 @@ end
 
 @testset "an input prints under its name in words, the rigid kite named only as a prefix" begin
     @test PaperData.input_label(:e_ammonia_price) == "e-ammonia price"
-    @test PaperData.input_label(:rigid_tether_cost) == "rigid kite tether cost"
+    @test PaperData.input_label(:rigid_tether_price) == "rigid kite tether price"
     @test PaperData.input_label(:rotor_max_wind) == "rotor max wind"
     @test PaperData.input_label(:cargo_per_teu) == "cargo per TEU"
     @test PaperData.input_label(:mast_rigid_share) == "mast rigid share"
@@ -5592,6 +5632,24 @@ end
     end
 end
 
+@testset "every check has an evidence level and every other row a goal or an estimate" begin
+    rows = PaperData.evidence_rows()
+    levels = [row.level for row in rows if !isnothing(row.level)]
+    @test all(in(eachindex(PaperData.evidence_levels)), levels)
+    @test all(row -> row.part in first.(PaperData.evidence_parts), rows)
+    others = [input for row in rows if isnothing(row.level) for input in row.inputs]
+    @test !isempty(others) &&
+          all(in(("goal", "estimate")), PaperData.evidence_kind.(others))
+end
+
+@testset "a check far below the sizes used counts as first principles alone" begin
+    tank = (level=2, sizes=nothing)
+    flown = (level=1, sizes=(100.0, 300.0))
+    @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
+    @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
+    @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
 @testset "the development table shows every input of the development study" begin
     @test all(entry -> entry.rig in first.(PaperData.development_groups),
         PaperData.development_inputs)
@@ -5648,14 +5706,15 @@ end
 
 @testset "an LEI canopy is one skin and its tubes, priced as a ram-air canopy" begin
     frame, area = WindShipOpt.TubeFrame(), 200.0
-    rating = assumptions[:lei_max_force_per_area] /
-             assumptions[:canopy_cloth_reference_force]
+    aspect_ratio = assumptions[:lei_aspect_ratio]
+    load_path = WindShipOpt.load_path_mass(assumptions, area, aspect_ratio,
+        assumptions[:lei_max_force_per_area])
     weight = assumptions[:canopy_cloth_weight]
     tubes = WindShipOpt.tube_mass(assumptions, area)
     surface = assumptions[:lei_tube_surface]
-    canopy = WindShipOpt.Canopy(assumptions, area, frame)
+    canopy = WindShipOpt.Canopy(assumptions, area, aspect_ratio, frame)
     @test canopy.mass_per_area ≈ 1e-3assumptions[:lei_flat_area_ratio] * weight +
-                                 assumptions[:canopy_mass_overhead] * rating + tubes
+                                 load_path + tubes
     price(weight) = WindShipOpt.cloth_price(assumptions, weight)
     @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
                                  assumptions[:lei_flat_area_ratio] * price(weight) +
@@ -5699,22 +5758,24 @@ end
     @test canopy ≈ WindShipOpt.canopy_price(assumptions, rig.area, rig.aspect_ratio,
         rig.airframe) * rig.area
     @test WindShipOpt.kite_mass(rig, assumptions) ≈
-          WindShipOpt.Canopy(assumptions, rig.area, rig.airframe).mass_per_area * rig.area +
+          WindShipOpt.Canopy(assumptions, rig.area, rig.aspect_ratio,
+              rig.airframe).mass_per_area * rig.area +
           1e-3assumptions[:control_unit_mass_per_force] * rig.max_force
 end
 
 @testset "a single-skin canopy is one skin and more bridle, sewn as a ram-air canopy" begin
-    canopy = WindShipOpt.Canopy(assumptions, 500.0, WindShipOpt.SingleSkin())
-    rating = WindShipOpt.force_rating(assumptions)
+    aspect_ratio = assumptions[:kite_aspect_ratio]
+    canopy = WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio, WindShipOpt.SingleSkin())
+    load_path = WindShipOpt.load_path_mass(assumptions, 500.0, aspect_ratio,
+        assumptions[:kite_max_force_per_area])
     skin = assumptions[:canopy_flat_area_ratio]
     weight = assumptions[:canopy_cloth_weight]
     @test canopy.mass_per_area ≈ 1e-3skin * weight +
-                                 assumptions[:single_skin_line_ratio] *
-                                 assumptions[:canopy_mass_overhead] * rating
+                                 assumptions[:single_skin_line_ratio] * load_path
     @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
                                  skin * WindShipOpt.cloth_price(assumptions, weight)
     @test canopy.mass_per_area <
-          WindShipOpt.Canopy(assumptions, 500.0, assumptions[:kite_aspect_ratio]).mass_per_area
+          WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio).mass_per_area
 end
 
 @testset "a single-skin kite flies the ram-air polar at its lower glide ratio" begin
@@ -5732,7 +5793,8 @@ end
     rig = KiteRig(300.0, assumptions[:kite_aspect_ratio], PAPER_HULL, assumptions;
         courses=[π / 2], frame=WindShipOpt.SingleSkin())
     @test WindShipOpt.kite_mass(rig, assumptions) ≈
-          WindShipOpt.Canopy(assumptions, rig.area, rig.airframe).mass_per_area * rig.area +
+          WindShipOpt.Canopy(assumptions, rig.area, rig.aspect_ratio,
+              rig.airframe).mass_per_area * rig.area +
           1e-3assumptions[:control_unit_mass_per_force] * rig.max_force
     @test WindShipOpt.rig_price_parts(rig, assumptions) ==
           WindShipOpt.kite_price_parts(rig.area, rig.max_force, assumptions)
@@ -6355,45 +6417,6 @@ end
     @test (lossy.cost_per_tonne_km - base.cost_per_tonne_km) * tonne_km ≈
           0.5rig.count * WindShipOpt.crash_cost(rig, assumptions) * hours /
           (8760assumptions[:availability])
-end
-
-@testset "switching windage off removes the wind load" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    function force(windage)
-        load = WindShipOpt.wind_force(windage, ship.env, 15.0, π / 3, 5.0)
-        return [getfield(load, name) for name in fieldnames(typeof(load))]
-    end
-    @test any(component -> abs(component) > 1.0, force(ship.windage))
-    @test all(component -> abs(component) < 1e-6,
-        force(PaperData.simplified_ship(ship, :windage).windage))
-end
-
-@testset "a free side force leaves the rig's side force without leeway or rudder drag" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    force = RigForce(1e5, 3e5, 3e6, -2e6)
-    drag(balance) = balance.leeway_drag + balance.rudder_drag
-    free = PaperData.simplified_ship(ship, :side_force)
-    @test drag(WindShipOpt.HullBalance(ship, 6.0, force, 0.0)) > 0
-    @test drag(WindShipOpt.HullBalance(free, 6.0, force, 0.0)) == 0
-    @test WindShipOpt.HullBalance(PaperData.simplified_ship(ship, :weak_hull), 6.0,
-        force, 0.0).leeway > WindShipOpt.HullBalance(ship, 6.0, force, 0.0).leeway
-end
-
-@testset "a model part the study's recorded run predates prints stale until it reruns" begin
-    run = mktempdir()
-    rigs = ["none", PaperData.rig_names...]
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs)))
-    @eval PaperData study_file(study, name) = joinpath($run, name)
-    @test PaperData.study_holds(PaperData.switched(:none))
-    @test !PaperData.study_holds(PaperData.switched(:side_force))
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs[1:(end - 1)])))
-    @test !PaperData.study_holds(PaperData.switched(:none))
-    @test all(==("\\stale{model_parts}{}") ∘ last, PaperData.side_force_numbers())
-    @test length(PaperData.side_force_numbers()) == 2length(PaperData.side_force_rigs)
-    @eval PaperData study_file(study, name) = joinpath($run, "missing", name)
-    @test_throws ErrorException PaperData.study_holds(PaperData.switched(:side_force))
 end
 
 @testset "the pattern data has rows only where the kite flies or holds still" begin

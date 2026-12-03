@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { PassageDesign, RoutePassages } from "../passages/passages";
+import type { Leg, PassageDesign, RoutePassages } from "../passages/passages";
 
 /** Width of a petal of the rose of apparent wind angle [deg]. */
 export const PETAL = 15;
@@ -9,7 +9,7 @@ export const PETAL = 15;
 /** Number of petals around the ship. */
 export const PETALS = 360 / PETAL;
 
-/** How the apparent wind on a route's ship without a rig is spread around it over every passage. */
+/** How the apparent wind on a route's ship is spread around it over every passage. */
 export interface WindRose {
   /** share of the sailing time the wind blows from each petal, ahead first and turning to starboard [-] */
   share: number[];
@@ -22,12 +22,15 @@ export interface WindRose {
 /** Index of the petal holding the apparent wind angle `angle` [deg], positive to starboard. */
 export const petalOf = (angle: number) => ((Math.round(angle / PETAL) % PETALS) + PETALS) % PETALS;
 
-/** The rose of the apparent wind on the ship without a rig of `designs`, over every leg it sails in `passages`, each point weighted by the time to the next. */
-export function windRose(passages: RoutePassages, designs: PassageDesign[]): WindRose {
-  const bare = designs.findIndex((design) => design.rig === "none");
+/**
+ * The rose of the apparent wind on the ship of `designs` carrying `rig`, the first such design, over every leg it sails
+ * in `passages`, or only those sailed in `direction` where given, each point weighted by the time to the next.
+ */
+export function windRose(passages: RoutePassages, designs: PassageDesign[], direction?: Leg["direction"], rig: PassageDesign["rig"] = "none"): WindRose {
+  const shown = designs.findIndex((design) => design.rig === rig);
   const time = Array<number>(PETALS).fill(0);
   const windTime = Array<number>(PETALS).fill(0);
-  for (const leg of passages.legs.filter((each) => each.design === bare)) {
+  for (const leg of passages.legs.filter((each) => each.design === shown && (!direction || each.direction === direction))) {
     const { t, apparent_wind, apparent_angle } = leg.columns;
     for (let k = 0; k + 1 < t.length; k++) {
       const step = (t[k + 1] - t[k]) / 10;

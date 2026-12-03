@@ -227,7 +227,8 @@ input_derivations = Dict(
     :rigid_tether_length_ratio => "sec:det_rigid",
     :rigid_hover_max_wave_height => "sec:det_rigid",
     :rigid_cost_per_mass => "sec:det_rigid", :rigid_avionics_cost => "sec:det_rigid",
-    :rigid_tether_cost => "sec:det_rigid",
+    :rigid_tether_price => "sec:det_rigid",
+    :rigid_tether_mass_per_force_length => "sec:det_rigid",
     :rigid_upkeep_per_area => "sec:det_rigid",
     (name => "sec:det_lei" for name in (:lei_flight_drag, :lei_tube_mass,
         :lei_tube_surface, :lei_max_force_per_area))...,
@@ -243,7 +244,7 @@ input_derivations = Dict(
     (name => "sec:cloth_check" for name in (:canopy_skin_radius_ratio,
         :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
         :canopy_cloth_margin))...,
-    :canopy_mass_overhead => "app:canopy_mass",
+    :canopy_load_path_mass => "app:canopy_mass",
     :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",
@@ -2099,33 +2100,6 @@ function measured_numbers_file()
     end
 end
 
-"the whole model and the model with `part` off, in the model-part study"
-switched(part) =
-    (:model_parts, "model_parts.csv", "ship",
-        [[("part" => "none",), ("part" => string(part),)]])
-
-"""
-    study_holds((study, file, ship_column, groups))
-
-Whether data file `file` of the run recorded for method study `study`, or of the paper run
-where `study` is `nothing`, holds a row of every condition set of `groups` and of every
-rig. Errors where a method study's run directory is missing.
-"""
-function study_holds((study, file, ship_column, groups))
-    path = isnothing(study) ? data_file(file) : study_file(study, file)
-    isnothing(study) || isdir(dirname(path)) ||
-        error("the run $(dirname(path)) of study $study is missing")
-    isfile(path) || return false
-    table = read_table(path)
-    return all(has_rows(table, variant) for group in groups for variant in group) &&
-           all(rig -> has_rows(table, ("rig" => rig,)), rig_names)
-end
-
-"whether `table` has the columns of `conditions` and a row that meets them all"
-has_rows(table, conditions) =
-    all(condition -> haskey(table, first(condition)), conditions) &&
-    !isempty(rows(table, conditions...))
-
 "word of `rig` in the names of the number macros, each part capitalised: KiteRotors"
 macro_word(rig) = join(uppercasefirst.(split(rig, '+')))
 
@@ -2487,14 +2461,9 @@ end
 Name and text, per rig of `side_force_rigs`, from the model-part study, over its e-ammonia
 ships: the share of the cost saving with a side force free of leeway and rudder drag that
 this drag takes [%], and the points the hull's side-force slope at its low bound takes from
-the saving, each marked stale until the study reruns where its recorded run does not hold
-them yet.
+the saving.
 """
 function side_force_numbers()
-    held = study_holds(switched(:side_force)) && study_holds(switched(:weak_hull))
-    held || return [name * macro_word(rig) => "\\stale{model_parts}{}"
-                    for rig in side_force_rigs
-                    for name in ("SideForce", "WeakHull")]
     parts = read_table(study_file(:model_parts, "model_parts.csv"))
     numbers = Pair{String, String}[]
     for rig in side_force_rigs
@@ -3153,13 +3122,55 @@ tank_gap_text(hull) =
     join(unique(@sprintf("\\(%+.*f\\)", abs(gap) < 1 ? 1 : 0, gap)
                 for gap in extrema(tank_gaps(hull))), " to ")
 
+"design load [kN] of each SkySails kite of data/kite_masses.csv"
+skysails_forces = ("SkySails 160 kN" => 160.0, "SkySails 320 kN" => 320.0)
+
+"projected aspect ratio of the SkySails kite [@folkersma2020, Table 1]"
+skysails_aspect_ratio = 1.86
+
+"""
+    skysails_canopy_masses(aspect_ratio)
+
+Mass [kg] of the ram-air canopy with its lines, of `aspect_ratio`, at the projected area and
+design load of each of [`skysails_forces`](@ref), each with the kite's published mass [kg]
+in data/kite_masses.csv, which has its lines but not its control pod.
+"""
+function skysails_canopy_masses(aspect_ratio)
+    published = read_rows(joinpath(root, "data", "kite_masses.csv"))
+    return map(skysails_forces) do (name, force)
+        kite = only(filter(row -> row.name == name, published))
+        inputs = with_value(assumptions, :kite_max_force_per_area, force / kite.area)
+        model = WindShipOpt.Canopy(inputs, kite.area, aspect_ratio).mass_per_area * kite.area
+        return (; model, built=kite.mass_low)
+    end
+end
+
+"""
+    skysails_mass_numbers()
+
+Name and text of the [`skysails_canopy_masses`](@ref) at the base and at the SkySails
+kite's own aspect ratio [kg], their gaps to the built masses [%], signed, and how many
+times the model's and the built mass grow from the first kite to the second.
+"""
+function skysails_mass_numbers()
+    base = skysails_canopy_masses(assumptions[:kite_aspect_ratio])
+    own = skysails_canopy_masses(skysails_aspect_ratio)
+    masses(kites) = join((whole_number(kite.model) for kite in kites), " and ")
+    gaps(kites) = join((@sprintf("\\(%+.0f\\)", 100(kite.model / kite.built - 1))
+                        for kite in kites), " and ")
+    step(field) = @sprintf("%.2f", getfield(base[2], field) / getfield(base[1], field))
+    return ["SkySailsCanopyMass" => masses(base), "SkySailsCanopyGap" => gaps(base),
+        "SkySailsCanopyMassOwn" => masses(own), "SkySailsCanopyGapOwn" => gaps(own),
+        "SkySailsStepModel" => step(:model), "SkySailsStepBuilt" => step(:built)]
+end
+
 """
     validation_numbers_file()
 
 Write to paper/sections/validation_numbers.tex the ranges over the [`buoys`](@ref) of
 ERA5's shortfall in mean wind [m/s], mean square wind and strong wind [%], its largest bias
-in mean wave height [m] and its shortfall in high waves [%], and the range of
-[`tank_gaps`](@ref) of each towing-tank model.
+in mean wave height [m] and its shortfall in high waves [%], the range of
+[`tank_gaps`](@ref) of each towing-tank model and the [`skysails_mass_numbers`](@ref).
 """
 function validation_numbers_file()
     statistics = map(buoys) do (station, lat, lon, anemometer)
@@ -3181,7 +3192,147 @@ function validation_numbers_file()
         "TankGapTanker" => tank_gap_text("Panamax tanker"),
         "TankGapJbc" => tank_gap_text("Japan Bulk Carrier")]
     write_whole(joinpath(sections, "validation_numbers.tex")) do io
-        foreach(((name, text),) -> print(io, number_macro(name, text, false)), numbers)
+        foreach(((name, text),) -> print(io, number_macro(name, text, false)),
+            [numbers; skysails_mass_numbers()])
+    end
+end
+
+"""
+    evidence_parts
+
+Each part of the model in data/checks.csv in the order the model computes it, with its
+heading in the validation table and its label in the evidence map.
+"""
+evidence_parts = ["weather" => ("Weather", "weather"), "router" => ("Router", "router"),
+    "ship" => ("Ship", "hull"), "engine" => ("Engine", "engine"),
+    "forces" => ("Rigs", "rig forces"), "mass" => ("Mass", "rig mass"),
+    "price" => ("Cost", "rig price"), "life" => ("Goals", "life and availability"),
+    "cost" => ("Cost", "cost shares"), "sea" => ("At sea", "whole ship at sea")]
+
+"heading in the validation table of the `part` of the model of [`evidence_parts`](@ref)"
+evidence_heading(part) = first(Dict(evidence_parts)[part])
+
+"the evidence levels of data/checks.csv, best first, by what a part is checked against"
+evidence_levels = ["full-scale data", "tank or tunnel", "CFD", "first principles"]
+
+"""
+    same_scale
+
+Largest ratio of the median size a rig is used at to the largest size a check reached at
+which the check still counts at the scale used.
+"""
+same_scale = 2.0
+
+"""
+    evidence_rows()
+
+Rows of data/checks.csv: the `part` and `rigs` of the model each covers, what is
+`compared` with what is `measured`, its evidence `level` and its `gap`, the `sizes` (low,
+high) [m^2 per unit] the measurement covers, and the assumptions it bears on; `level`
+`nothing` for a goal or estimate, which is not a check.
+"""
+function evidence_rows()
+    path = joinpath(pkgdir(WindShipOpt), "data", "checks.csv")
+    return map(read_rows(path)) do row
+        level = tryparse(Int, string(row.level))
+        sizes = tryparse.(Float64, string.((row.size_low, row.size_high)))
+        return (; row.part, rigs=split(row.rig, ';'), row.compared, row.measured, level,
+            row.gap, sizes=any(isnothing, sizes) ? nothing : sizes,
+            inputs=Symbol.(filter(!isempty, split(string(row.inputs), ';'))))
+    end
+end
+
+"""
+    evidence_kind(input)
+
+"goal" where the assumption `input` is a development goal, "estimate" where it is the
+authors' estimate; error otherwise, as only a goal or an estimate stands in data/checks.csv
+without a check.
+"""
+function evidence_kind(input)
+    entry = assumptions.entries[input]
+    startswith(entry.source, "Development goal") && return "goal"
+    entry.estimate && return "estimate"
+    error("$input stands in data/checks.csv without a check, but is no goal or estimate")
+end
+
+"""
+    used_unit_sizes(classes, rig)
+
+Area per unit [m^2] of `rig` in each design of the classes.csv `classes` the results use;
+empty where the run has none.
+"""
+function used_unit_sizes(classes, rig)
+    picked = rows(classes, "rig" => rig)
+    return classes["area"][picked] ./ max.(classes["units"][picked], 1)
+end
+
+"""
+    reaches_scale(check, used)
+
+Whether `check` counts at the scale of the sizes `used` [m^2 per unit]: always where it
+does not depend on size, else where the median of `used` is at most [`same_scale`](@ref)
+times the largest size it covers; never where `used` is empty.
+"""
+reaches_scale(check, used) = isnothing(check.sizes) ||
+    (!isempty(used) && median(used) <= same_scale * last(check.sizes))
+
+"""
+    check_levels(checks, used)
+
+The evidence level of each check among the rows `checks` at the sizes `used` [m^2 per
+unit]: its own where it [`reaches_scale`](@ref), else that of first principles alone.
+"""
+check_levels(checks, used) =
+    [reaches_scale(check, used) ? check.level : length(evidence_levels)
+     for check in checks if !isnothing(check.level)]
+
+"""
+    cell_effect(table, checks, rigs)
+
+Largest change [points] of the cost saving of any of `rigs` on any ship of the
+sensitivity.csv `table` when an input of the development study that one of `checks` bears
+on goes to an end of its range; `NaN` where none was run.
+"""
+function cell_effect(table, checks, rigs)
+    names = [string(entry.input) for check in checks for input in check.inputs
+             for entry in development_inputs if input in input_members(entry.input)]
+    changes = [abs(change) for name in names for rig in rigs
+               for ship in unique(table["ship"])
+               for change in bound_changes(table, ship, rig, name) if isfinite(change)]
+    return isempty(changes) ? NaN : maximum(changes)
+end
+
+"the sizes (low, high) [m^2 per unit] a check covers as a validation table cell"
+size_cell(sizes) = isnothing(sizes) ? "" :
+                   join(unique(@sprintf("\\num{%.0f}", size) for size in sizes), "--")
+
+"""
+    validation_table()
+
+Write each check of data/checks.csv by part to paper/sections/validation_table.tex: what is
+compared, the measurement and its source, the sizes it covers, its evidence level and the
+gap.
+"""
+function validation_table()
+    checks = filter(row -> !isnothing(row.level), evidence_rows())
+    ragged = ">{\\raggedright\\arraybackslash}"
+    write_whole(joinpath(sections, "validation_table.tex")) do io
+        println(io, "\\begin{tabular}{@{}l", ragged, "p{3.5cm}", ragged, "p{5.9cm}rc",
+            ragged, "p{4.2cm}@{}}\n\\toprule\n",
+            "Part & Compared & Measured & Sizes & Level & Gap \\\\\n\\midrule")
+        groups = [filter(row -> evidence_heading(row.part) == heading, checks)
+                  for heading in unique(first.(last.(evidence_parts)))]
+        for (group, members) in enumerate(filter(!isempty, groups))
+            group == 1 || println(io, "\\addlinespace")
+            heading = evidence_heading(first(members).part)
+            for (k, row) in enumerate(members)
+                println(io, k == 1 ? heading : "", " & ", row.compared, " & ", row.measured,
+                    " & ", size_cell(row.sizes), " & ", row.level, " & ",
+                    isempty(row.gap) ? "--" : row.gap, " \\\\")
+            end
+        end
+        println(io, "\\bottomrule\n\\end{tabular}")
     end
 end
 

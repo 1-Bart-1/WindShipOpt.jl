@@ -66,7 +66,7 @@ data_steps = [:patterns => patterns_data, :designs => designs_data,
 method studies, which choose or check a method or setting, run only by name: each records
 its run for its figures and writes its tables
 """
-study_steps = [:base_kite => base_kite_data, :model_parts => model_parts_data,
+study_steps = [:base_kite => base_kite_data,
     :router_decisions => router_decisions_data,
     :routing_value => routing_value_data, :today_routing => today_routing_data,
     :fuel_method => fuel_method_data, :measured_savings => measured_savings_data]
@@ -109,6 +109,7 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     :development_table => development_table,
     :class_table => class_dimension_table,
     :validation_numbers => validation_numbers_file,
+    :validation_table => validation_table, :evidence => evidence_figure,
     :split_table => split_table,
     :payback_table => payback_table, :market_table => market_table,
     :goals_table => goals_table,
