@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useState } from "react";
-import { bestDesigns, deckGroups, evaluated, inputOrigin, inputValues, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
+import { bestDesigns, deckGroups, evaluated, inputOrigin, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
 import { formatted } from "../format";
-import { differs, inputGroups, inputRange, paperCargoFactor, todayInputs, type InputControl } from "../inputs";
+import { differs, inputGroups, inputRange, todayInputs, type InputControl } from "../inputs";
 import { paperText } from "../paper";
 import { RIG_LABELS, rigColour, type PassageDesign } from "../passages/passages";
 import { Slider } from "./Explorer";
@@ -89,7 +89,7 @@ function GoalRow({ input, control }: { input: Input; control: InputControl }) {
 
 /** Each rig's saving at its best size, averaged over the ships with a free deck and those with cargo on deck and over every route. */
 function DeckSavings({ data, changes, drive }: { data: ExplorerData; changes: Record<string, number>; drive: string }) {
-  const all = useMemo(() => outcomes(data, evaluated(data, inputValues(data, changes, paperCargoFactor))), [data, changes]);
+  const all = useMemo(() => outcomes(data, evaluated(data, changes)), [data, changes]);
   const rigs = shownRigs(data);
   const groups = deckGroups(data).map(({ title, classes }) => {
     const mean = (rig: string) => {
