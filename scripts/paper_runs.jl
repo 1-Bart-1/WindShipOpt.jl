@@ -284,6 +284,9 @@ paper/study_runs.toml.
 study_file(study, name) =
     joinpath(runs_directory, TOML.parsefile(study_runs_path)[string(study)]["run"], name)
 
+"whether the run recorded for method study `study` in paper/study_runs.toml is not final"
+study_draft(study) = TOML.parsefile(study_runs_path)[string(study)]["fidelity"] != "final"
+
 """
     record_study(study)
 
