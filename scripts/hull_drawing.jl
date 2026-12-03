@@ -227,14 +227,14 @@ half_breadth(form, x, z) =
     z <= 0 ? underwater_half_breadth(form, x, z) : topside_half_breadth(form, x, z)
 
 """
-    station(form, x; below=10, above=5)
+    station(form, x; below=10)
 
 Points `(y, z)` [m] of the port half of the section at `x` [m] from its lowest point up
 to the top of the bulwark: `below` steps under the waterline, closer near the keel, and
-seven more through the bulb, and `above` over the topsides with one more at the top of
+seven more through the bulb, and five over the topsides with one more at the top of
 the main deck's bulwark.
 """
-function station(form, x; below=10, above=5)
+function station(form, x; below=10)
     (centre, along, _, up) = form.bulb
     bulb_height = up * sqrt(max(1 - ((x - centre) / along)^2, 0.0))
     bulb_levels = form.bulb_centre .+ bulb_height .* cospi.(range(1, 0; length=7))
@@ -246,7 +246,7 @@ function station(form, x; below=10, above=5)
     start = max(bottom_height(form, x), 0.0)
     top = deck_height(form, x) + bulwark.height
     knuckle = clamp(knuckle_height(form), start, top)
-    levels = sort(vcat(range(start, top; length=above + 1), knuckle))
+    levels = sort(vcat(range(start, top; length=6), knuckle))
     topsides = [(topside_half_breadth(form, x, z), z) for z in levels]
     return vcat(underwater, topsides)
 end
@@ -557,18 +557,18 @@ function bow_brightness(form, y, z)
 end
 
 """
-    bow_shades(form, colour, heights; columns=40, blur=0.3)
+    bow_shades(form, colour, heights)
 
-Colours across the hull of `form` seen from ahead, from starboard to port at `columns`
+Colours across the hull of `form` seen from ahead, from starboard to port at 40
 evenly spaced breadths: the figure style `colour` at the brightness of the bow averaged
-over `heights` [m] and over a Gaussian across the breadth of `blur` times the half beam.
+over `heights` [m] and over a Gaussian across the breadth of 0.3 times the half beam.
 """
-function bow_shades(form, colour, heights; columns=40, blur=0.3)
-    breadths = range(-form.half_beam, form.half_beam; length=columns)
+function bow_shades(form, colour, heights)
+    breadths = range(-form.half_beam, form.half_beam; length=40)
     levels = [sum(z -> bow_brightness(form, y, z), heights) / length(heights)
               for y in breadths]
     return map(breadths) do y
-        weights = exp.(-((breadths .- y) ./ (blur * form.half_beam)) .^ 2 ./ 2)
+        weights = exp.(-((breadths .- y) ./ (0.3form.half_beam)) .^ 2 ./ 2)
         shade(colour, sum(weights .* levels) / sum(weights))
     end
 end
@@ -670,16 +670,16 @@ function projected(faces, view)
 end
 
 """
-    unhidden(polygons; pixel=0.1)
+    unhidden(polygons)
 
 Indices of the flat `polygons`, each its corners across, up and towards the viewer [m],
-that are nearest the viewer at some point of a grid of `pixel` [m], or smaller than two
+that are nearest the viewer at some point of a grid of 0.1 m, or smaller than two
 of its cells and not behind the nearest at their centre.
 """
-function unhidden(polygons; pixel=0.1)
+function unhidden(polygons)
     corners = reduce(vcat, polygons)
     low = (minimum(first, corners), minimum(corner -> corner[2], corners))
-    cell(point) = (point[1] - low[1], point[2] - low[2]) ./ pixel
+    cell(point) = (point[1] - low[1], point[2] - low[2]) ./ 0.1
     high = cell((maximum(first, corners), maximum(corner -> corner[2], corners)))
     nearest = fill(-Inf, ceil.(Int, high) .+ 2)
     owner = zeros(Int, size(nearest))

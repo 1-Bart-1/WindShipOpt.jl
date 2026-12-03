@@ -19,12 +19,11 @@ One round trip to compute: `design` under `assumptions` on the corridors of `rou
 corridor `scale`, with perfect foresight where `forecast` is false and otherwise re-planned
 daily on what [`forecast_source`](@ref) gives for it, holding `held_knots` [kn] or with
 speed set by cost where `nothing`, tagged with `labels` for the output. With `paths`, the
-outbound and return corridors of one fixed course, named `course`, in place of those of
-`route`.
+outbound and return corridors of the shortest course, in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=1.0, forecast=false, held_knots=nothing, paths=nothing, course=:routed,
-        labels...)
+        scale=1.0, forecast=false, held_knots=nothing, paths=nothing, labels...)
+    course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
         corridors=isnothing(paths) ? corridors(route, scale) : paths, forecast, held_knots)
 end
@@ -3056,7 +3055,7 @@ function routing_value_trips(groups, departures)
         paths = WindShipOpt.shortest_corridor.(case.corridors)
         for (speed, knots) in held_speeds(case, trip)
             push!(held, trip_case(case.design; case.route, case.ship, case.drive, case.rig,
-                case.area, speed, paths, course=:shortest, held_knots=knots))
+                case.area, speed, paths, held_knots=knots))
         end
     end
     return [routed; held], [routed_trips; round_trips(held, departures)]
@@ -3236,7 +3235,7 @@ function beluga_crossing_data()
         println(io, "area,departure,fuel_energy,hours,flight_hours")
         for area in (0.0, areas...)
             case = trip_case(ShipDesign(:vlsfo, length; kite_area=area); route=:caribbean,
-                paths, course=:shortest, held_knots=knots)
+                paths, held_knots=knots)
             state = first(case_routing(case).routing.states)
             legs = fetch.([Threads.@spawn WindShipOpt.forecast_route(first(paths),
                 first(state.tables), weather, departure; time_cost=first(state.hourly))
@@ -3274,7 +3273,7 @@ function measured_savings_data()
         paths = WindShipOpt.shortest_corridor.(corridors(route))
         for (case_rig, case_area) in (("none", 0.0), (rig, area))
             design = ShipDesign(:vlsfo, study_hull(ship); rig_size(case_rig, case_area)...)
-            push!(cases, trip_case(design; route, paths, course=:shortest,
+            push!(cases, trip_case(design; route, paths,
                 held_knots=knots, source, name, ship, rig=case_rig, area=case_area))
         end
     end
