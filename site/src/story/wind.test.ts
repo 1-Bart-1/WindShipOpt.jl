@@ -36,6 +36,11 @@ describe("the rose of apparent wind around a route's ship", () => {
     expect(windRose(passages, designs).share[petalOf(90)]).toBeCloseTo(0.5);
   });
 
+  it("follows the ship carrying the rig asked for", () => {
+    const passages = { route: "r", legs: [leg(1, [0, 1], [8, 8], [0, 0]), leg(0, [0, 1], [8, 8], [120, 120])] };
+    expect(windRose(passages, designs, undefined, "kite").share[petalOf(120)]).toBe(1);
+  });
+
   it("keeps port and starboard apart and wraps astern onto one petal", () => {
     expect(petalOf(-90)).not.toBe(petalOf(90));
     expect(petalOf(-180)).toBe(petalOf(180));

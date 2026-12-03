@@ -98,6 +98,19 @@ export function FuelSwitch({ drive, onChange, offered = drives }: { drive: Drive
   );
 }
 
+/** A switch named `label` between the `choices`, each a value and its text, with `chosen` on. */
+export function Switch<Value>({ label, choices, chosen, onChange }: { label: string; choices: readonly (readonly [Value, string])[]; chosen: Value; onChange: (value: Value) => void }) {
+  return (
+    <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label={label}>
+      {choices.map(([value, text]) => (
+        <button key={text} role="radio" aria-checked={chosen === value}
+          className={`rounded-full px-3 py-1 font-mono text-sm md:px-4 ${chosen === value ? "bg-ink text-paper" : ""}`}
+          onClick={() => onChange(value)}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
 /** A note in place of a view whose data this site was built without. */
 export function Missing({ children }: { children: ReactNode }) {
   return <p className="rounded-[14px] bg-mustard/30 px-3 py-2 text-sm">{children}</p>;
