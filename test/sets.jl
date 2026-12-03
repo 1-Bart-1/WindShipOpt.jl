@@ -191,6 +191,11 @@ end
           WindShipOpt.lateral_centre(ship.hull)
 end
 
+@testset "a CSV line keeps an empty last field and commas inside quotes" begin
+    @test WindShipOpt.csv_fields("a,\"b,c\",") == ["a", "b,c", ""]
+    @test WindShipOpt.csv_fields("a,b") == ["a", "b"]
+end
+
 @testset "the hull's side force is as large and acts as far forward as tests show" begin
     path = joinpath(pkgdir(WindShipOpt), "data", "hull_centre_tests.csv")
     tests = [parse.(Float64, WindShipOpt.csv_fields(line)[2:8])
@@ -3845,15 +3850,13 @@ end
     @test !PaperRuns.reads_unchanged(stored([:retired_input => 1.0]), case)
 end
 
-@testset "a round trip at a held speed or with a model part off is stored apart" begin
+@testset "a round trip at a held speed or on a fixed course is stored apart" begin
     @eval PaperRuns weather_name = "synthetic"
-    case_at(held_knots, part; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
-        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots, part)
-    @test allunique(PaperRuns.case_directory(case_at(held_knots, :none), [24.0])
+    case_at(held_knots; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
+        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots)
+    @test allunique(PaperRuns.case_directory(case_at(held_knots), [24.0])
                     for held_knots in (nothing, 8.0, 9.0))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, part), [24.0])
-                    for part in (:none, :waves, :windage))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, :none; course), [24.0])
+    @test allunique(PaperRuns.case_directory(case_at(nothing; course), [24.0])
                     for course in (:routed, :common_perfect))
 end
 
@@ -5629,6 +5632,24 @@ end
     end
 end
 
+@testset "every check has an evidence level and every other row a goal or an estimate" begin
+    rows = PaperData.evidence_rows()
+    levels = [row.level for row in rows if !isnothing(row.level)]
+    @test all(in(eachindex(PaperData.evidence_levels)), levels)
+    @test all(row -> row.part in first.(PaperData.evidence_parts), rows)
+    others = [input for row in rows if isnothing(row.level) for input in row.inputs]
+    @test !isempty(others) &&
+          all(in(("goal", "estimate")), PaperData.evidence_kind.(others))
+end
+
+@testset "a check far below the sizes used counts as first principles alone" begin
+    tank = (level=2, sizes=nothing)
+    flown = (level=1, sizes=(100.0, 300.0))
+    @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
+    @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
+    @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
 @testset "the development table shows every input of the development study" begin
     @test all(entry -> entry.rig in first.(PaperData.development_groups),
         PaperData.development_inputs)
@@ -6396,45 +6417,6 @@ end
     @test (lossy.cost_per_tonne_km - base.cost_per_tonne_km) * tonne_km ≈
           0.5rig.count * WindShipOpt.crash_cost(rig, assumptions) * hours /
           (8760assumptions[:availability])
-end
-
-@testset "switching windage off removes the wind load" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    function force(windage)
-        load = WindShipOpt.wind_force(windage, ship.env, 15.0, π / 3, 5.0)
-        return [getfield(load, name) for name in fieldnames(typeof(load))]
-    end
-    @test any(component -> abs(component) > 1.0, force(ship.windage))
-    @test all(component -> abs(component) < 1e-6,
-        force(PaperData.simplified_ship(ship, :windage).windage))
-end
-
-@testset "a free side force leaves the rig's side force without leeway or rudder drag" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    force = RigForce(1e5, 3e5, 3e6, -2e6)
-    drag(balance) = balance.leeway_drag + balance.rudder_drag
-    free = PaperData.simplified_ship(ship, :side_force)
-    @test drag(WindShipOpt.HullBalance(ship, 6.0, force, 0.0)) > 0
-    @test drag(WindShipOpt.HullBalance(free, 6.0, force, 0.0)) == 0
-    @test WindShipOpt.HullBalance(PaperData.simplified_ship(ship, :weak_hull), 6.0,
-        force, 0.0).leeway > WindShipOpt.HullBalance(ship, 6.0, force, 0.0).leeway
-end
-
-@testset "a model part the study's recorded run predates prints stale until it reruns" begin
-    run = mktempdir()
-    rigs = ["none", PaperData.rig_names...]
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs)))
-    @eval PaperData study_file(study, name) = joinpath($run, name)
-    @test PaperData.study_holds(PaperData.switched(:none))
-    @test !PaperData.study_holds(PaperData.switched(:side_force))
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs[1:(end - 1)])))
-    @test !PaperData.study_holds(PaperData.switched(:none))
-    @test all(==("\\stale{model_parts}{}") ∘ last, PaperData.side_force_numbers())
-    @test length(PaperData.side_force_numbers()) == 2length(PaperData.side_force_rigs)
-    @eval PaperData study_file(study, name) = joinpath($run, "missing", name)
-    @test_throws ErrorException PaperData.study_holds(PaperData.switched(:side_force))
 end
 
 @testset "the pattern data has rows only where the kite flies or holds still" begin
