@@ -739,8 +739,9 @@ Directory in the case store of the round trips of `case` over `departures`, name
 of the inputs of the trip other than its assumptions and the code.
 """
 case_directory(case, departures) = joinpath(cases_directory,
+    # :none stood for the whole model, and keeps the names of the stored cases
     content_hash((case.design, case.route, case.scale, case.course, case.forecast,
-        case.held_knots, case.part, departures, weather_name)))
+        case.held_knots, :none, departures, weather_name)))
 
 """
     departure_directory(directory, departure)
