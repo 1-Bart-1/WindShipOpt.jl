@@ -732,8 +732,10 @@ end
     WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
     forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
         deg2rad.([60.0, 90.0]), [0.0], columns)
-    @test forces[:, 1, 1] == kept
-    @test isfinite(forces[1, 2, 1].peak_tension)
+    stored(name) = only(WindShipOpt.read_pattern_table(joinpath(columns, name), (1,)))
+    @test stored("1-1.bin") == only(kept)
+    @test isfinite(stored("2-1.bin").peak_tension)
+    @test all(in((stored("1-1.bin"), stored("2-1.bin"))), forces)
     @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
 end
 
@@ -1094,12 +1096,12 @@ end
     @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
     @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
     @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 102455 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 238754 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 269501 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 410535 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 544677 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 265908 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 105507 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 251753 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 272080 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 432965 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 547194 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 263530 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1140,6 +1142,15 @@ kite_rigs_by_area() =
         flown = filter(force -> isfinite(force.peak_tension), rig.forces)
         @test maximum(atand(hypot(force.force[2], force.force[3]), force.force[1])
                       for force in flown) <= edge
+    end
+end
+
+@testset "each pattern of a kite's table is the best its searches found at that wind" begin
+    for (area, rig) in kite_rigs_by_area()
+        model, max_force, _ = WindShipOpt.kite_model(area, rig.aspect_ratio, assumptions)
+        found = WindShipOpt.best_found(model, max_force, assumptions, rig.wind_speeds,
+            rig.courses, rig.side_weights, rig.forces)
+        @test found == collect(CartesianIndices(rig.forces))
     end
 end
 
@@ -1262,12 +1273,14 @@ function engine_output(ship, speed, (thrust, force))
            ship.powertrain.transmission_efficiency + force.power
 end
 
-@testset "wings and rotors trim to the least engine output of a fine scan" begin
+@testset "wings, rotors and kites trim to the least engine output of a fine scan" begin
     speed = 10.5KNOT
     rotors = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
     wings = Ship(ShipDesign(:methanol, 140.0; wing_area=1500.0), assumptions)
-    for ship in (rotors, wings), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
+    kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), assumptions)
+    for ship in (rotors, wings, kite), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
         settings = ship === wings ? wing_settings(ship.rig, 4001) :
+                   ship === kite ? range(0.0, last(ship.rig.side_weights); length=4001) :
                    reachable_spins(ship.rig, ship.env, speed, wind, angle, 4001)
         bare = engine_output(ship, speed,
             WindShipOpt.best_trim(ship, nothing, speed, wind, angle))
