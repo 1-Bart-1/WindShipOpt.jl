@@ -67,7 +67,7 @@ export class GlobeScene extends OrbitScene {
   private home = new THREE.Vector3(0, 0, 4.2);
 
   constructor(host: HTMLElement) {
-    super(host, 30, 0.1, 20, true);
+    super(host, 30, 0.1, 20);
     const { clientWidth, clientHeight } = host;
     this.camera.position.copy(this.home);
     this.controls.dampingFactor = 0.08;
@@ -190,5 +190,4 @@ export class GlobeScene extends OrbitScene {
     }
     this.arrows!.instanceMatrix.needsUpdate = true;
   }
-
 }

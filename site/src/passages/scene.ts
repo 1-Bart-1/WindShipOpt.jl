@@ -27,7 +27,7 @@ export function disposeTree(root: THREE.Object3D) {
   });
 }
 
-/** A 3D view drawn into `host`, its camera turned by the viewer: the renderer, camera and controls both passage views share. */
+/** A 3D view drawn into `host` whose camera the viewer turns: its renderer, camera and controls. */
 export abstract class OrbitScene {
   protected scene = new THREE.Scene();
   protected camera: THREE.PerspectiveCamera;
@@ -36,10 +36,10 @@ export abstract class OrbitScene {
   /** Called when the viewer starts to turn the view. */
   onMoved?: () => void;
 
-  /** A view with a camera of field of view `fov` [deg] seeing from `near` to `far`, on a see-through canvas where `alpha`. */
-  constructor(protected host: HTMLElement, fov: number, near: number, far: number, alpha = false) {
+  /** A view whose camera has a vertical field of view `fov` [deg] and sees from `near` to `far`. */
+  constructor(protected host: HTMLElement, fov: number, near: number, far: number) {
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
