@@ -133,7 +133,7 @@ shard_missing(batch, shard, shards) = filter(shard_departures(batch, shard, shar
     case, departure = departure_case(batch, k)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
-           ismissing(departure_entry(departure_directory(directory,
+           ismissing(own_entry(departure_directory(directory,
                batch.departures[departure]), batch.cases[case]))
 end
 
@@ -179,7 +179,7 @@ every one of its departures, for the run in use.
 function combinable(batch, case)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
-           all(!ismissing(departure_entry(departure_directory(directory, departure),
+           all(!ismissing(own_entry(departure_directory(directory, departure),
                batch.cases[case])) for departure in batch.departures)
 end
 

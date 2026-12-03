@@ -340,7 +340,8 @@ passages-<route>.json each with its winds-<route>.json, and passages.json naming
 function write_passages(cases, traced)
     shown = filter(i -> cases[i][2] in site_rigs, eachindex(cases))
     designs = unique([cases[i][2:3] for i in shown])
-    passage_cases = [passage_case(k - 1, designs[k]...) for k in eachindex(designs)]
+    passage_cases = stored_results(passage_case,
+        [(k - 1, designs[k]...) for k in eachindex(designs)], (; assumptions))
     departure_list = sampled_departures()
     for route in route_names
         routed = []
