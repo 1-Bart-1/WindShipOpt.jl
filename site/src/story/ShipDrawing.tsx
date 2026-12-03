@@ -18,7 +18,12 @@ export function ShipDrawing({ rig, className }: { rig: DrawnRig; className?: str
   return <img src={SIDES[rig]} className={className} alt={rig === "none" ? "A cargo ship without a rig" : `A cargo ship with ${rig}`} />;
 }
 
-/** The paper's drawing of the ship seen from above, bow up, `length` long in the units of the SVG it sits in, centred on `centre`. */
+/** The paper's drawing of the ship seen from above, bow up, `length` long in the units of the SVG it sits in, on a disc centred on `centre`. */
 export function ShipFromAbove({ centre, length }: { centre: number; length: number }) {
-  return <image href={above} x={centre - length / 2} y={centre - length / 2} width={length} height={length} />;
+  return (
+    <g>
+      <circle cx={centre} cy={centre} r={length * 0.56} fill="var(--brand-paper-deep)" />
+      <image href={above} x={centre - length / 2} y={centre - length / 2} width={length} height={length} />
+    </g>
+  );
 }

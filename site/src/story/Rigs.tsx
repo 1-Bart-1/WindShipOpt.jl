@@ -125,11 +125,11 @@ function Dial({ polars, angle, onChange }: { polars: RigPolar[]; angle: number; 
       <svg viewBox={`0 0 ${DIAL} ${DIAL}`} className="w-full max-w-[300px] cursor-pointer touch-none select-none"
         onPointerDown={drag} onPointerMove={drag} role="img" aria-label="Each rig's pull against the wind angle, around the ship">
         {[0.5, 1].map((share) => <circle key={share} cx={CENTRE} cy={CENTRE} r={share * RADIUS} fill="none" stroke="var(--brand-mid)" strokeDasharray="2 4" />)}
+        <ShipFromAbove centre={CENTRE} length={72} />
         {polars.map((polar) => (
           <polygon key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
             points={outline(polar, top)} />
         ))}
-        <ShipFromAbove centre={CENTRE} length={72} />
         <line x1={tailX} y1={tailY} x2={tipX} y2={tipY} stroke="var(--brand-rust)" strokeWidth={4} />
         <polygon points={`${tailX},${tailY} ${dialPoint(angle - 7, 0.84)} ${dialPoint(angle + 7, 0.84)}`} fill="var(--brand-rust)" />
         <text x={CENTRE} y={14} textAnchor="middle" className="fill-ink font-mono text-[11px]">ahead</text>

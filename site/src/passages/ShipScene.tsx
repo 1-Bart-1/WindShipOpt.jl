@@ -205,7 +205,7 @@ export class ShipScene {
     water.rotation.x = -Math.PI / 2;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.scene.add(water, new THREE.HemisphereLight(brandColour("sky"), brandColour("teal-light"), 3), this.sun, this.sun.target, this.root);
+    this.scene.add(water, new THREE.HemisphereLight(brandColour("sky"), brandColour("teal-light"), 3.5), this.sun, this.sun.target, this.root);
   }
 
   /** Aim the sun's shadows at a ship `length` [m] long and its rig `height` [m] tall, on the water around it. */
