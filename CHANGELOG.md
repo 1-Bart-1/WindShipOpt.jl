@@ -4,6 +4,8 @@
 
 ### Added
 
+- The paper maps what each part of the model rests on, rig by rig: full-scale data, a towing tank or wind tunnel, CFD or first principles alone, with goals and estimates marked, the sizes each check measured beside the sizes the results use, and how far each part's inputs move the saving. `data/checks.csv` holds every check with its level and the sizes it covers, and both the evidence figure and the validation table are written from it, which now gives each check's sizes and level and lists the parts with no check.
+
 - The companion site's replay page, `site/replay.html`: one routed passage of the kite ship full screen in a 16:9 or 1:1 frame for a video, with the fuel energy the kite saves on it, and `npm --prefix site run record` to record it to an mp4. The passage files record each leg's fuel energy and the ship's fuel.
 - `WindShipOpt.cycle_wear_cost(rig, assumptions)`: what one kite launch and landing wears out of the kite, the part of `cycle_cost` beyond crew and turn.
 - `WindShipOpt.SEARCH_RUNS`, a scoped value: the kite's flight-pattern search restarts its Nelder-Mead run from the last minimum until a run finds nothing lower, at most this many runs. It is 1 by default, as before, so results do not change; `with(WindShipOpt.SEARCH_RUNS => 16) do ... end` searches to convergence, and the pattern tables are cached per value.
@@ -28,4 +30,6 @@
 ### Fixed
 
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.
+- `WindShipOpt.csv_fields` keeps an empty last field of a CSV line instead of dropping it.
+
 - A paper run on a cluster no longer stops while its run job makes progress: every stored departure, round trip and kite flight pattern counts, the computing jobs combine each case's round trip, the run job has a wall time of its own (`run_wall_time`), a kite's pattern table is kept column by column while it is computed, the class study's size search leaves each kite's pattern table to the computing jobs, and the run job hands every departure to them, however few, routing none itself. Jobs print timestamped, flushed progress to their logs. `bin/cluster submit smoke` and `bin/smoke` try the cluster's path with minute-long wall times before a final run.
