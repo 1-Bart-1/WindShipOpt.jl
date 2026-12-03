@@ -959,6 +959,7 @@ Add the pattern tables' files at `paths` to those listed in cases/pattern_tables
 the directory of `run` ([`run_tables`](@ref)).
 """
 function note_tables(run, paths)
+    isempty(paths) && return
     path = joinpath(mkpath(joinpath(run.directory, "cases")), "pattern_tables.txt")
     names = sort(union(run_tables(run.directory), basename.(paths)))
     write(path * ".tmp", join(names .* "\n"))
