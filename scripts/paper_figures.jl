@@ -309,12 +309,12 @@ function tikz_path(subpaths)
 end
 
 """
-    polyline(subpath; samples=16)
+    polyline(subpath)
 
-The points along an [`svg_paths`](@ref) `subpath`, each curve at `samples` points, back to
+The points along an [`svg_paths`](@ref) `subpath`, each curve at 16 points, back to
 its start where it is closed.
 """
-function polyline(subpath; samples=16)
+function polyline(subpath)
     points = [subpath.start]
     for segment in subpath.segments
         if length(segment) == 1
@@ -322,7 +322,7 @@ function polyline(subpath; samples=16)
         else
             from = last(points)
             c1, c2, to = segment
-            for s in range(0, 1; length=samples)[2:end]
+            for s in range(0, 1; length=16)[2:end]
                 push!(points, (1 - s)^3 .* from .+ 3(1 - s)^2 * s .* c1 .+
                               3(1 - s) * s^2 .* c2 .+ s^3 .* to)
             end
@@ -3622,7 +3622,7 @@ Mass [kg] of the canopy with its lines of a ram-air kite of projected `area` [m^
 a kite of `frame`, without its control unit and tether, at `inputs`.
 """
 canopy_mass(area, inputs, frame=nothing) = area *
-    WindShipOpt.kite_canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
+    WindShipOpt.Canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
 
 """
     mass_law!(axis, sizes, per_area, low, high, largest_built, color)

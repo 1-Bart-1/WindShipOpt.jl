@@ -67,7 +67,7 @@ method studies, which choose or check a method or setting, run only by name: eac
 its run for its figures and writes its tables
 """
 study_steps = [:base_kite => base_kite_data,
-    :published_terms => published_terms_data, :model_parts => model_parts_data,
+    :published_terms => published_terms_data,
     :router_decisions => router_decisions_data,
     :routing_value => routing_value_data, :today_routing => today_routing_data,
     :fuel_method => fuel_method_data, :measured_savings => measured_savings_data]
@@ -136,7 +136,8 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     :numbers => numbers_file,
     :today_numbers => today_numbers_file,
     :recosting_numbers => recosting_numbers_file,
-    :figure_style => figure_style_file, :ship_pictures => ship_pictures_file]
+    :figure_style => figure_style_file, :ship_pictures => ship_pictures_file,
+    :site_ship => site_ship_files]
 
 """
     paper(names...; fidelity, resume=nothing, only=nothing, source=nothing)

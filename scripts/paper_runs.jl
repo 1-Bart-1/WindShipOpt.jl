@@ -285,6 +285,9 @@ paper/study_runs.toml.
 study_file(study, name) =
     joinpath(runs_directory, TOML.parsefile(study_runs_path)[string(study)]["run"], name)
 
+"whether the run recorded for method study `study` in paper/study_runs.toml is not final"
+study_draft(study) = TOML.parsefile(study_runs_path)[string(study)]["fidelity"] != "final"
+
 """
     record_study(study)
 
@@ -723,8 +726,9 @@ Directory in the case store of the round trips of `case` over `departures`, name
 of the inputs of the trip other than its assumptions and the code.
 """
 case_directory(case, departures) = joinpath(cases_directory,
+    # :none stood for the whole model, and keeps the names of the stored cases
     content_hash((case.design, case.route, case.scale, case.course, case.forecast,
-        case.held_knots, case.part, departures, weather_name)))
+        case.held_knots, :none, departures, weather_name)))
 
 """
     departure_directory(directory, departure)

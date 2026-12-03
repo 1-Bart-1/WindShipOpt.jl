@@ -5,10 +5,11 @@ import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { drives, shownRigs, type ExplorerData } from "../explorer";
 import { RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
 import { ShipViews, useClock, useRoutePassages } from "../passages/PassageView";
-import { ANGLES, angleBin, rigPolars, strongestPull, type RigPolar } from "./rigs";
+import { ANGLES, angleBin, DECK_WIND, rigPolars, strongestForce, type RigPolar } from "./rigs";
 import { Missing, Section, useInView, usePhone } from "./Section";
+import { ShipFromAbove } from "./ShipDrawing";
 
-/** The question's model: the rigs it compares, drawn in 3D at a moment of their routed passages, and how hard each pulls against the wind angle. */
+/** The question's model: the rigs it compares, drawn in 3D at a moment of their routed passages, and how hard each pulls the ship against the wind angle. */
 export function Rigs({ data, index }: { data?: ExplorerData; index?: PassageIndex | null }) {
   return (
     <Section id="model" scrolls step="The model" title="Every rig sized, every ship routed, one cost per tonne-km"
@@ -42,8 +43,9 @@ function ModelLine({ data }: { data?: ExplorerData }) {
 function Polars({ index }: { index: PassageIndex }) {
   const route = index.routes[0];
   const { passages } = useRoutePassages(route.name, index.pattern_samples);
-  const polars = useMemo(() => (passages ? rigPolars(passages, index.designs) : undefined), [passages, index]);
-  if (!polars) return <Missing>Loading the rigs…</Missing>;
+  const polars = useMemo(() => (passages ? rigPolars(passages, index.designs) : null), [passages, index]);
+  if (polars === null) return <Missing>Loading the rigs…</Missing>;
+  if (!polars) return <Missing>This run's passages predate the rigs' net force and the wind on deck the rigs are drawn from.</Missing>;
   return <PolarView polars={polars} route={route.label} weather={index.weather} />;
 }
 
@@ -59,10 +61,13 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
     <div ref={box} className="mt-4 grid min-h-0 flex-1 gap-6 md:grid-cols-[minmax(260px,2fr)_5fr]">
       <div className="flex flex-col gap-4">
         <Dial polars={polars} angle={angle} onChange={setAngle} />
-        <Pulls polars={polars} bin={bin} />
+        <Forces polars={polars} bin={bin} />
         <p className="text-xs text-ink-light">
-          Model output: each rig's median forward pull per m² scaled to 10 m/s of wind on deck, over every point of the
-          routed passages to {route} with the wind from that angle ({weather}).
+          Model output: the median forward force each rig gives the ship at the size drawn, over every point of the routed
+          passages to {route} with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind
+          on deck from that angle ({weather}), the kite counted only while it flies. The rotors' force is less the thrust
+          their spin power would give at the propeller; the model gives the kite's control pod and the wing sails no
+          power draw.
         </p>
       </div>
       <div className="flex min-h-[60svh] flex-col gap-2 md:min-h-[320px]">
@@ -81,7 +86,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
                 {RIG_LABELS[polar.design.rig]} · {polar.design.area.toLocaleString("en")} m²
               </figcaption>
               <RigCanvas design={polar.design} state={polar.moment[bin]} running={running} />
-              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig never pulled with the wind from this angle on these passages.</p>}
+              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig seldom or never pulled with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}
             </figure>
           ))}
         </div>
@@ -100,16 +105,17 @@ const dialPoint = (angle: number, share: number, side = 1): [number, number] => 
   return [CENTRE + side * share * RADIUS * Math.sin(radians), CENTRE - share * RADIUS * Math.cos(radians)];
 };
 
-/** The outline of `polar`'s pull around the ship, out to starboard and back to port, at `top` on the dial's rim. */
+/** The outline of `polar`'s force around the ship, out to starboard and back to port, at `top` on the dial's rim, broken where it has no force. */
 function outline(polar: RigPolar, top: number): string {
-  const side = (sign: number) => ANGLES.flatMap((angle, k) =>
-    Number.isFinite(polar.pull[k]) ? [dialPoint(angle, polar.pull[k] / top, sign).join(",")] : []);
-  return [...side(1), ...side(-1).reverse()].join(" ");
+  const side = (sign: number) => ANGLES.map((angle, k) =>
+    Number.isFinite(polar.force[k]) ? dialPoint(angle, polar.force[k] / top, sign).join(",") : undefined);
+  const points = [...side(1), ...side(-1).reverse()];
+  return points.map((point, k) => (point ? `${points[k - 1] ? "L" : "M"}${point}` : "")).join(" ");
 }
 
-/** A top view of the ship with each rig's pull drawn around it against the wind angle, and the wind turned by a drag or the slider. */
+/** A top view of the ship with each rig's force drawn around it against the wind angle, and the wind turned by a drag or the slider. */
 function Dial({ polars, angle, onChange }: { polars: RigPolar[]; angle: number; onChange: (angle: number) => void }) {
-  const top = strongestPull(polars);
+  const top = strongestForce(polars);
   const drag = (event: PointerEvent<SVGSVGElement>) => {
     if (event.buttons === 0 && event.type !== "pointerdown") return;
     const box = event.currentTarget.getBoundingClientRect();
@@ -122,41 +128,41 @@ function Dial({ polars, angle, onChange }: { polars: RigPolar[]; angle: number; 
   return (
     <div className="flex flex-col items-center gap-2">
       <svg viewBox={`0 0 ${DIAL} ${DIAL}`} className="w-full max-w-[300px] cursor-pointer touch-none select-none"
-        onPointerDown={drag} onPointerMove={drag} role="img" aria-label="Each rig's pull against the wind angle, around the ship">
+        onPointerDown={drag} onPointerMove={drag} role="img" aria-label="Each rig's force against the wind angle, around the ship">
         {[0.5, 1].map((share) => <circle key={share} cx={CENTRE} cy={CENTRE} r={share * RADIUS} fill="none" stroke="var(--brand-mid)" strokeDasharray="2 4" />)}
+        <ShipFromAbove centre={CENTRE} length={72} />
         {polars.map((polar) => (
-          <polygon key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
-            points={outline(polar, top)} />
+          <path key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
+            d={outline(polar, top)} />
         ))}
-        <path d={`M${CENTRE},${CENTRE - 34} q10,14 9,40 l-1,28 h-16 l-1,-28 q-1,-26 9,-40z`} fill="var(--brand-ink)" />
         <line x1={tailX} y1={tailY} x2={tipX} y2={tipY} stroke="var(--brand-rust)" strokeWidth={4} />
         <polygon points={`${tailX},${tailY} ${dialPoint(angle - 7, 0.84)} ${dialPoint(angle + 7, 0.84)}`} fill="var(--brand-rust)" />
         <text x={CENTRE} y={14} textAnchor="middle" className="fill-ink font-mono text-[11px]">ahead</text>
         <text x={CENTRE} y={DIAL - 4} textAnchor="middle" className="fill-ink font-mono text-[11px]">astern</text>
       </svg>
       <label className="grid w-full max-w-[300px] gap-1 text-sm">
-        <span>Wind from <span className="font-mono">{angle}°</span> off the bow, as the ship feels it</span>
+        <span>Wind from <span className="font-mono">{angle}°</span> off the bow, as the ship feels it on deck</span>
         <input type="range" className="slider" min={0} max={180} step={5} value={angle} onChange={(event) => onChange(Number(event.target.value))} />
       </label>
     </div>
   );
 }
 
-/** Each rig's pull at the wind angle of `bin`, as bars on one scale. */
-function Pulls({ polars, bin }: { polars: RigPolar[]; bin: number }) {
-  const top = strongestPull(polars);
+/** Each rig's force at the wind angle of `bin`, as bars on one scale. */
+function Forces({ polars, bin }: { polars: RigPolar[]; bin: number }) {
+  const top = strongestForce(polars);
   return (
     <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 text-sm">
       {polars.map((polar) => {
-        const pull = polar.pull[bin];
+        const force = polar.force[bin];
         return (
           <div key={polar.design.rig} className="contents">
             <dt>{RIG_LABELS[polar.design.rig]}</dt>
             <dd className="h-3 rounded-full bg-paper-deep">
               <div className="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-                style={{ width: `${Number.isFinite(pull) ? (100 * pull) / top : 0}%`, background: rigColour(polar.design.rig) }} />
+                style={{ width: `${Number.isFinite(force) ? (100 * force) / top : 0}%`, background: rigColour(polar.design.rig) }} />
             </dd>
-            <dd className="text-right font-mono">{Number.isFinite(pull) ? `${Math.round(pull)} N/m²` : "–"}</dd>
+            <dd className="text-right font-mono">{Number.isFinite(force) ? `${Math.round(force).toLocaleString("en")} kN` : "–"}</dd>
           </div>
         );
       })}

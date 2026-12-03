@@ -216,18 +216,25 @@ end
 The columns of one routed `leg` of `case` for the site, left at `start` [h] on the round
 trip of departure number `departure`, with its fuel energy [GJ]; integers in the units of
 the site: hours and kilonewtons ×10, degrees ×100 for positions, knots ×10, megawatts ×100,
-wind in m/s ×10, apparent angle in degrees, positive to starboard.
+wind in m/s ×10, apparent angles in degrees, positive to starboard; the apparent wind at the
+rig's height and on deck, at 10 m.
 """
 function recorded_leg(case, leg, trace, direction, departure, start)
+    sides = wind_sides(trace)
+    deck = WindShipOpt.apparent_wind.(hypot.(trace.wind_east, trace.wind_north),
+        trace.true_wind_angle, trace.speed)
     columns = (; t=round.(Int, trace.time .* 10), lat=round.(Int, trace.lat .* 100),
         lon=round.(Int, trace.lon .* 100),
         course=round.(Int, rad2deg.(trace.course)),
         east=round.(Int, trace.wind_east .* 10), north=round.(Int, trace.wind_north .* 10),
         speed=round.(Int, trace.speed ./ KNOT .* 10),
         thrust=round.(Int, trace.rig_thrust ./ 100),
+        net_thrust=round.(Int, trace.rig_net_thrust ./ 100),
         power=round.(Int, trace.fuel_power ./ 1e4),
         apparent_wind=round.(Int, trace.apparent_wind .* 10),
-        apparent_angle=round.(Int, rad2deg.(wind_sides(trace) .* trace.apparent_angle)),
+        apparent_angle=round.(Int, rad2deg.(sides .* trace.apparent_angle)),
+        deck_wind=round.(Int, first.(deck) .* 10),
+        deck_angle=round.(Int, rad2deg.(sides .* last.(deck))),
         flying=Int.(trace.flying),
         event=[flight_event(trace, i) for i in eachindex(trace.time)],
         trim=recorded_trim(case, trace))
@@ -357,8 +364,8 @@ function write_passages(cases, traced)
         git_commit=paper_run.record["git_commit"], weather=weather_name,
         drive=string(passage_ship.drive),
         routes=[(; name=string(name), label=route_label(name)) for name in route_names],
-        departures=[(; hours, label=departure_label(hours)) for hours in departure_list],
-        designs=passage_design.(passage_cases), pattern_samples, port_hours=port_hours())
+        departures=[(; label=departure_label(hours)) for hours in departure_list],
+        designs=passage_design.(passage_cases), pattern_samples)
     write_named_json("passages.json", index)
 end
 
@@ -370,9 +377,9 @@ on `route`, each with its departure number.
 """
 function write_route_files(route, departure_list, routed)
     legs = [leg for (_, result) in routed for leg in result.legs]
-    write_named_json("passages-$route.json", (; route=string(route), legs))
+    write_named_json("passages-$route.json", (; legs))
     winds = [departure_winds(routed, index) for index in eachindex(departure_list)]
-    write_named_json("winds-$route.json", (; route=string(route), winds))
+    write_named_json("winds-$route.json", (; winds))
     println("passages of ", route, ": ", length(legs), " legs, ",
         filesize(run_file("passages-$route.json")) ÷ 1000, " kB, winds ",
         filesize(run_file("winds-$route.json")) ÷ 1000, " kB")
