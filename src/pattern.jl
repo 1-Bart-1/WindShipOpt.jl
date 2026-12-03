@@ -722,38 +722,19 @@ function optimal_pattern(problem::PatternProblem, starts,
     return best_search(problem, candidates[best])
 end
 
-"most Nelder-Mead runs of 200 iterations one pattern search makes from a start"
-const SEARCH_RUNS = ScopedValue(1)
-
-"""
-    restarted_search(problem, start)
-
-Minimum and minimiser of Nelder-Mead runs of 200 iterations from `start`, each run after
-the first started afresh at the last one's minimum, until a run finds nothing lower or
-after [`SEARCH_RUNS`](@ref) runs.
-"""
-function restarted_search(problem::PatternProblem, start)
-    value, parameters = Inf, start
-    for _ in 1:SEARCH_RUNS[]
-        result = Optim.optimize(problem, parameters, Optim.NelderMead(),
-            Optim.Options(iterations=200))
-        Optim.minimum(result) < value || break
-        value, parameters = Optim.minimum(result), Optim.minimizer(result)
-    end
-    return value, parameters
-end
-
 """
     best_search(problem, starts)
 
-[`PatternForce`](@ref) and parameters of the best [`restarted_search`](@ref) from
+[`PatternForce`](@ref) and parameters of the best Nelder-Mead run of 200 iterations from
 `starts`, with `NO_PATTERN` and the first start where none flies.
 """
 function best_search(problem::PatternProblem, starts)
     (; model) = problem
     best_force, best_value, best_parameters = NO_PATTERN, Inf, first(starts)
     for start in search_starts(problem, starts)
-        found, parameters = restarted_search(problem, start)
+        result = Optim.optimize(problem, start, Optim.NelderMead(),
+            Optim.Options(iterations=200))
+        found, parameters = Optim.minimum(result), Optim.minimizer(result)
         found < min(best_value, UNFLYABLE) || continue
         force = PatternForce(model, flight_pattern(model, parameters), problem.wind_speed,
             problem.max_tension)
@@ -840,17 +821,15 @@ end
 Best pattern force for each apparent wind speed, course and side weight, warm-starting
 each speed from the next stronger one. A kite seen before reuses its table: from this
 session, or from the disk cache in output/pattern_tables/, keyed by every field of the
-kite model, the [`SEARCH_RUNS`](@ref) and the source of this file, so that a change to any
-of them computes the tables afresh. Threads and processes asking for the same table
-together wait for one computation of it. The file is noted in the scope of
-[`tables_used`](@ref) running.
+kite model and the source of this file, so that a change to either computes the tables
+afresh. Threads and processes asking for the same table together wait for one computation
+of it. The file is noted in the scope of [`tables_used`](@ref) running.
 """
 function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
     key = ((getfield(model, name) for name in fieldnames(KiteModel) if name != :polar)...,
         model.polar.angle_of_attack, model.polar.lift, model.polar.drag, max_force,
-        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights,
-        SEARCH_RUNS[])
+        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights)
     path, table = lock(PATTERN_LOCK) do
         get!(PATTERN_TABLES, key) do
             path = pattern_table_path(key)

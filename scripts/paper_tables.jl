@@ -19,6 +19,18 @@ function write_whole(write, path)
 end
 
 """
+    write_numbers(name, numbers, draft)
+
+Write each `name => text` of `numbers` as a [`number_macro`](@ref) to paper/sections/`name`,
+marked at draft fidelity when `draft` is true.
+"""
+write_numbers(name, numbers, draft) = write_whole(joinpath(sections, name)) do io
+    for (macro_name, text) in numbers
+        print(io, number_macro(macro_name, text, draft))
+    end
+end
+
+"""
     whole_number(x)
 
 Text of `x` rounded to a whole number, halves away from zero, never "-0".
@@ -1045,17 +1057,17 @@ function split_table()
 end
 
 """
-    shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+    shaded_cell(value, scale; shown=value, format="%.1f")
 
 Table cell of `shown` in `format`, a dash where it is not finite, on a background of the
-paper's gain colour where `value` is positive and its loss colour where negative, from
-`lightest` to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
+paper's gain colour where `value` is positive and its loss colour where negative, up
+to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
 or not finite.
 """
-function shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+function shaded_cell(value, scale; shown=value, format="%.1f")
     text = dash_cell(shown, format)
     isfinite(value) && value != 0 || return text
-    depth = round(Int, lightest + (40 - lightest) * min(abs(value) / scale, 1))
+    depth = round(Int, 40 * min(abs(value) / scale, 1))
     return @sprintf("\\cellcolor{%s!%d}%s", value > 0 ? "gain" : "loss", depth, text)
 end
 
@@ -1691,11 +1703,7 @@ function flight_numbers_file()
     numbers = ["FlightCases" => string(length(cases)),
         "FlightUpShare" => whole_number(100total("flying") / total("hours")),
         "FlightIdleShare" => one_decimal(100(1 - total("pulling") / total("flying")))]
-    write_whole(joinpath(sections, "flight_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, paper_run.fidelity != :final))
-        end
-    end
+    write_numbers("flight_numbers.tex", numbers, paper_run.fidelity != :final)
 end
 
 """
@@ -1786,12 +1794,8 @@ paper/sections/routing_value_numbers.tex.
 function routing_value_numbers_file()
     table = read_table(study_file(:routing_value, "routing_value.csv"))
     departures = read_table(study_file(:routing_value, "routing_value_departures.csv"))
-    draft = TOML.parsefile(study_runs_path)["routing_value"]["fidelity"] != "final"
-    write_whole(joinpath(sections, "routing_value_numbers.tex")) do io
-        for (name, text) in routing_value_numbers(table, departures)
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("routing_value_numbers.tex", routing_value_numbers(table, departures),
+        study_draft(:routing_value))
 end
 
 """
@@ -1825,16 +1829,11 @@ function today_routing_numbers_file()
     table = read_table(study_file(:today_routing, "today_routing.csv"))
     gains = Dict(rig => rerouting_gains(table, rig) for rig in ("kite", "rotors"))
     error_text(gains) = error_cell(mean(gains), std(gains) / sqrt(length(gains)); finest=2)
-    draft = TOML.parsefile(study_runs_path)["today_routing"]["fidelity"] != "final"
     numbers = ["TodayRoutingKite" => error_text(gains["kite"]),
         "TodayRoutingRotors" => error_text(gains["rotors"]),
         "TodayRoutingGap" => error_text(gains["kite"] .- gains["rotors"]),
         "TodayRoutingDepartures" => string(length(gains["kite"]))]
-    write_whole(joinpath(sections, "today_routing_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("today_routing_numbers.tex", numbers, study_draft(:today_routing))
 end
 
 """
@@ -1870,7 +1869,6 @@ function wind_height_numbers_file()
     exponent(row) = @sprintf("%.3f", shear["exponent"][row])
     extreme(chosen, pick) = exponent(chosen[pick(shear["exponent"][chosen])])
     departures = unique(read_table(study_file(:wind_height, "wind_height.csv"))["departure"])
-    draft = TOML.parsefile(study_runs_path)["wind_height"]["fidelity"] != "final"
     numbers = ["ShearSeaRatio" => @sprintf("%.2f", shear["ratio_500"][at("sea")]),
         "ShearRouteRatio" => @sprintf("%.2f", shear["ratio_500"][at("routes")]),
         "ShearExponent" => exponent(at("routes")),
@@ -1878,11 +1876,7 @@ function wind_height_numbers_file()
         "ShearSeasonLow" => extreme(seasons, argmin),
         "ShearSeasonHigh" => extreme(seasons, argmax),
         "WindHeightDepartures" => string(length(departures))]
-    write_whole(joinpath(sections, "wind_height_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("wind_height_numbers.tex", numbers, study_draft(:wind_height))
 end
 
 """
@@ -1947,18 +1941,13 @@ function fuel_method_numbers()
     end
     short = table["routed"] .- table["kept"]
     missed_rigs = sort(unique(table["rig"][findall(>(0), short)]))
-    draft = TOML.parsefile(study_runs_path)["fuel_method"]["fidelity"] != "final"
     numbers = ["FuelRepricedShift" => whole_number(shift),
         "FuelRepricedGapShift" => whole_number(gap_shift),
         "FuelKeptBest" => string(count(<=(0), short)),
         "FuelKeptCases" => string(length(short)),
         "FuelKeptShort" => whole_number(maximum(short)),
         "FuelKeptShortRigs" => join(rig_label.(missed_rigs), " and ")]
-    write_whole(joinpath(sections, "fuel_method_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("fuel_method_numbers.tex", numbers, study_draft(:fuel_method))
 end
 
 """
@@ -2126,7 +2115,6 @@ function measured_numbers_file()
                   for (source, _, _, rig) in measured_ships if rig == "rotors"]
     pyxis_gap = parse(Float64, first(measured_reports["gcaptain2024pyxis"])) -
                 mean(first(measured_voyage(voyages, "gcaptain2024pyxis")))
-    draft = TOML.parsefile(study_runs_path)["measured_savings"]["fidelity"] != "final"
     belugas = beluga_means()
     numbers = ["CopenhagenThrustBow" => @sprintf("%.0f", bow),
         "CopenhagenThrustBeam" => @sprintf("%.0f", by_angle[102.0]),
@@ -2136,11 +2124,7 @@ function measured_numbers_file()
         "BelugaTonnes" => printed_range("%.1f", extrema(getfield.(belugas, :tonnes))...),
         "BelugaFlightShare" =>
             printed_range("%.0f", extrema(getfield.(belugas, :share))...)]
-    write_whole(joinpath(sections, "measured_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("measured_numbers.tex", numbers, study_draft(:measured_savings))
 end
 
 "word of `rig` in the names of the number macros, each part capitalised: KiteRotors"
@@ -2205,11 +2189,7 @@ paper/sections/today_numbers.tex, marked at draft fidelity.
 """
 function today_numbers_file()
     numbers = today_numbers(read_classes(data_file("classes_today.csv")))
-    write_whole(joinpath(sections, "today_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, paper_run.fidelity != :final))
-        end
-    end
+    write_numbers("today_numbers.tex", numbers, paper_run.fidelity != :final)
 end
 
 """
@@ -3211,10 +3191,7 @@ function validation_numbers_file()
         "TankGapKcs" => tank_gap_text("KCS"),
         "TankGapTanker" => tank_gap_text("Panamax tanker"),
         "TankGapJbc" => tank_gap_text("Japan Bulk Carrier")]
-    write_whole(joinpath(sections, "validation_numbers.tex")) do io
-        foreach(((name, text),) -> print(io, number_macro(name, text, false)),
-            [numbers; skysails_mass_numbers()])
-    end
+    write_numbers("validation_numbers.tex", [numbers; skysails_mass_numbers()], false)
 end
 
 """
@@ -3414,15 +3391,12 @@ function recosting_numbers_file()
             for rig in setdiff(unique(table["rig"]), ["none"])]
     filter!(!isempty, gaps)
     shortest = first(canopy_lives) / assumptions[:canopy_life] - 1
-    numbers = ["Largest" => one_decimal(maximum(mean, gaps)),
-        "Spread" => one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
-        "Departures" => string(length(unique(table["departure"]))),
-        "CanopyLife" => one_decimal(recosting_error(table, "canopy_life", shortest,
-            "kite")),
-        "ShortestLife" => @sprintf("%.0f", first(canopy_lives))]
-    write_whole(joinpath(sections, "recosting_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro("Recosting" * name, text, paper_run.fidelity != :final))
-        end
-    end
+    numbers = ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
+        "RecostingSpread" =>
+            one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
+        "RecostingDepartures" => string(length(unique(table["departure"]))),
+        "RecostingCanopyLife" =>
+            one_decimal(recosting_error(table, "canopy_life", shortest, "kite")),
+        "RecostingShortestLife" => @sprintf("%.0f", first(canopy_lives))]
+    write_numbers("recosting_numbers.tex", numbers, paper_run.fidelity != :final)
 end
