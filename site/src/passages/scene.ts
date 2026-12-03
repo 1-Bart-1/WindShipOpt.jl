@@ -96,6 +96,7 @@ export abstract class OrbitScene {
     disposeTree(this.scene);
     this.controls.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
