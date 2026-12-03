@@ -423,10 +423,11 @@ end
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
     base_canopy, strong_canopy = WindShipOpt.Canopy.((assumptions, stronger), 800.0, 3.0)
-    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area +
-                                        WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
-              assumptions[:kite_max_force_per_area])
-    @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area
+    reinforcement = WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
+        assumptions[:kite_max_force_per_area])
+    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area + reinforcement
+    @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area +
+                                        WindShipOpt.load_path_cost(assumptions, reinforcement)
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
     @test strong_model.mass > base_model.mass

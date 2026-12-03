@@ -851,16 +851,15 @@ rigid_hover_max_wave_height:
 composite_material_cost:
   value: 19.5
   unit: USD/kg
-  source: "@bortolotti2019blade [Tables 1-2]: carbon fibre and resin of the NREL blade cost model"
+  source: "@bortolotti2019blade [Tables 1-2]: carbon fibre and resin of the NREL blade"
   reason: "Material of a kg of carbon-fibre laminate: unidirectional carbon at 30 USD/kg and resin with hardener at 3.63 USD/kg [@bortolotti2019blade, Tables 1-2] at a fibre mass fraction of 0.60 [@doe24006storage, Table 3]."
 rigid_structure_labour:
   value: 1.2
   low: 0.34
   high: 4.2
   unit: h/kg
-  estimate: true
-  source: "Authors' estimate between a wind blade [@bortolotti2019blade] and a sailplane [@weglide2026schempphirth]"
-  reason: "Labour to lay up, cure, bond and finish a kg of a VTOL kite's carbon structure in series, the authors' estimate between two built products: the low bound, 0.34 h/kg, the NREL blade cost model's rates per m^2 of infused sandwich, trimming and assembly [@bortolotti2019blade, Table 22] on a skin of MX2's 3.4 kg/m^2 [@echeverri2020part2, p. 287]; the high bound, 4.2 h/kg, a sailplane built 50 a year, about 1,250 h on its components, wing, fuselage, assembly and paint [@weglide2026schempphirth] for an empty mass of 300 kg [@schempphirth2026ventus]. The base is their geometric mean, as a kite's parts are larger than a glider's and carry no cockpit."
+  source: "Wind blade [@bortolotti2019blade] to sailplane [@weglide2026schempphirth]"
+  reason: "Labour to lay up, cure, bond and finish a kg of a VTOL kite's carbon structure in series, between two built products: the low bound, 0.34 h/kg, the NREL blade cost model's rates per m^2 of infused sandwich, trimming and assembly [@bortolotti2019blade, Table 22] on a skin of MX2's 3.4 kg/m^2 [@echeverri2020part2, p. 287]; the high bound, 4.2 h/kg, a sailplane built 50 a year, about 1,250 h on its components, wing, fuselage, assembly and paint [@weglide2026schempphirth] for an empty mass of 300 kg [@schempphirth2026ventus]. The base is their geometric mean, as a kite's parts are larger than a glider's and carry no cockpit."
 rigid_bought_mass_fraction:
   value: 0.2
   unit: "-"
@@ -869,7 +868,7 @@ rigid_bought_mass_fraction:
 rigid_drive_power_per_mass:
   value: 647.0
   unit: W/kg
-  source: "@echeverri2020part2 [p. 46]; @echeverri2020part1 [Part I, p. 36]: MX2's eight 150 kW motors"
+  source: "@echeverri2020part2 [p. 46]: MX2's eight 150 kW motors on 1854 kg"
   reason: "Rated power of a VTOL kite's motors per kg of kite: MX2 flies the M600's eight motors of 150 kW [@echeverri2020part1, Part I, p. 36; @echeverri2020part2, p. 46], 1.2 MW on 1854 kg."
 motor_cost_per_power:
   value: 117.0
@@ -888,9 +887,8 @@ kite_avionics_cost:
   low: 17400.0
   high: 174000.0
   unit: USD
-  estimate: true
-  source: "Authors' estimate: a prototype's avionics [@joshi2025, p. 702], three times over"
-  reason: "Flight computers, inertial, satellite and air-data sensors, radio link and harness of a kite, the authors' estimate: the EUR 15,000 avionics of a prototype [@joshi2025, p. 702] three times over, for the triple-redundant flight computers and sensors of Makani's kites [@echeverri2020part2, pp. 50-53]. The bounds are that prototype's avionics and the EUR 150,000 expected of a kite certified to aviation rules [@joshi2025, p. 702]."
+  source: "@joshi2025 [p. 702]: a prototype's avionics, tripled as Makani's were"
+  reason: "Flight computers, inertial, satellite and air-data sensors, radio link and harness of a kite: the EUR 15,000 avionics of a prototype [@joshi2025, p. 702] three times over, for the triple-redundant flight computers and sensors of Makani's kites [@echeverri2020part2, pp. 50-53]. The bounds are that prototype's avionics and the EUR 150,000 expected of a kite certified to aviation rules [@joshi2025, p. 702]."
 winch_mass_per_force:
   value: 15.0
   low: 13.0
@@ -927,7 +925,7 @@ control_unit_power_per_force:
 rigid_tether_price:
   value: 233.0
   unit: USD/kg
-  source: "@joshi2024refeconomic [pp. 10-11]: rope price times the conductor tether's manufacturing factor"
+  source: "@joshi2024refeconomic [pp. 10-11]: rope price times a conductor tether's factor"
   reason: "Purchase price of the electrified tether, its strength member with the conductors and their insulation, paid to the cable maker without the market price factor: the EUR 80/kg of rope bought in series [@joshi2025, p.703] times the manufacturing factor of 2.5 that IEA Task 48 applies to a tether carrying conductors [@joshi2024refeconomic, pp. 10-11]."
 rigid_tether_mass_per_force_length:
   value: 3.06

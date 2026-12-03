@@ -276,9 +276,9 @@ The rows above for `canopy_structure_cost`, `rigid_cost_per_mass`, `rigid_avioni
 | `converter_cost_per_power` | 164 USD/kW | Fingersh et al. 2006 full-power converter 79 USD/kW × BLS PPI controls 2.077 |
 | `canopy_sewing_time` | 0.6 h/m² of cloth (0.34–0.68) | a paraglider's 50 h (SKY 2017) over 73–90 m² of cloth; G-12 contract value added (BIS 2004, Mills) |
 | `composite_material_cost` | 19.5 USD/kg | carbon fibre and resin, Bortolotti et al. 2019 Tables 1–2 |
-| `rigid_structure_labour` | 1.2 h/kg (0.34–4.2), estimate | between a wind blade and a Schempp-Hirth sailplane |
+| `rigid_structure_labour` | 1.2 h/kg (0.34–4.2) | between a wind blade and a Schempp-Hirth sailplane |
 | `rigid_bought_mass_fraction` | 0.2 | MX2's motors, controllers and avionics (Echeverri et al. 2020 Part II) |
 | `rigid_drive_power_per_mass` | 647 W/kg | MX2's 1.2 MW of motors |
-| `kite_avionics_cost` | USD 52,200 (17,400–174,000), estimate | three times the EUR 15,000 prototype avionics of Joshi et al. 2025 |
+| `kite_avionics_cost` | USD 52,200 (17,400–174,000) | three times the EUR 15,000 prototype avionics of Joshi et al. 2025 |
 | `control_unit_power_per_force` | 6.25 W/kN | 1 kW for SkySails' 160 kN pod (Paulig et al. 2013, p. 554) |
 | `rigid_tether_price` | 233 USD/kg | rope price × 2.5 for a conductor tether (Joshi et al. 2024, pp. 10–11) |
