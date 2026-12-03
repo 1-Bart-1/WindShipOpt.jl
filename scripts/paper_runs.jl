@@ -465,14 +465,17 @@ function check_final_commit()
 end
 
 """
-    run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
+    run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing,
+              assumptions_of=nothing)
 
 Run `steps` at `fidelity` in a new or resumed run as [`paper`](@ref) does, or without a run,
-reading `source` first, when all of them are among the figure and table steps `outputs`. A
-step of `outputs` that fails leaves the steps after it to run; return the name of each such
-step with its error.
+reading `source` first, when all of them are among the figure and table steps `outputs`;
+each on the assumptions `assumptions_of(name)` gives where that is a function. A step of
+`outputs` that fails leaves the steps after it to run; return the name of each such step
+with its error.
 """
-function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
+function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing,
+                   assumptions_of=nothing)
     haskey(fidelities, fidelity) || throw(ArgumentError("no fidelity $fidelity"))
     outputs_only = all(in(outputs), first.(steps))
     outputs_only || isnothing(source) ||
@@ -481,7 +484,7 @@ function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothin
                        open_run(fidelity, first.(steps), resume; only)
     failed = Pair{Symbol, String}[]
     for (name, step) in steps
-        global assumptions = step_assumptions(name)
+        isnothing(assumptions_of) || (global assumptions = assumptions_of(name))
         if step_done(paper_run, name)
             println("step ", name, " already done")
         elseif name in outputs

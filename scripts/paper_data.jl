@@ -2318,6 +2318,10 @@ function force_limit_savings(table, departures)
     end
 end
 
+"[`force_limit_savings`](@ref) of the force limit step's files, found at `path(name)`"
+force_limit_savings(path) = force_limit_savings(read_table(path("force_limit.csv")),
+    read_table(path("force_limit_departures.csv")))
+
 """
     by_date(departures, conditions...)
 
@@ -2353,23 +2357,20 @@ end
     step_assumptions(name)
 
 The assumptions step `name` of the run in use runs on: for any step but the force limit
-step, those of `data/assumptions.yaml` with the kite's force limit per area the force limit
-step of the first run in [`reading_order`](@ref) that has one chose
-([`chosen_force_limit`](@ref)), else as the file gives them.
+step, those of `data/assumptions.yaml` with the kite's force limit per area the latest force
+limit step ([`latest_step`](@ref)) chose ([`chosen_force_limit`](@ref)), else as the file
+gives them.
 """
 function step_assumptions(name)
     base = Assumptions()
     name == :force_limit && return base
-    found = findfirst(((directory, _),) -> isfile(joinpath(directory, "force_limit.csv")),
-        reading_order())
+    found = latest_step(:force_limit)
     if isnothing(found)
         isnothing(paper_run.directory) ||
             println("  no run has chosen the kite's force limit; ", name, " takes its base")
         return base
     end
-    directory = first(reading_order()[found])
-    savings = force_limit_savings(read_table(joinpath(directory, "force_limit.csv")),
-        read_table(joinpath(directory, "force_limit_departures.csv")))
+    savings = force_limit_savings(file -> joinpath(first(found), file))
     return with_value(base, :kite_max_force_per_area, chosen_force_limit(savings).value)
 end
 

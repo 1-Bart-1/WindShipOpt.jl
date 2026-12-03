@@ -145,7 +145,8 @@ then every site step when no name is given, at `fidelity` (:draft, :final, or :s
 whose steps are [`smoke_steps`](@ref)); `:data`,
 `:figures` and `:site` run all steps of that kind. Any step but figures and tables alone
 runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
-this git branch, false none, and nothing asks on stdin.
+this git branch, false none, and nothing asks on stdin. Every step but the force limit step
+runs on the kite force limit that step chose ([`step_assumptions`](@ref)).
 Steps that run has done are skipped, and it counts as finished once every data and site
 step asked of it is done. A figure or table step that fails leaves the others to run, and
 the call ends with an error naming each that failed and why. Round trips the case store
@@ -160,8 +161,13 @@ function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=
     steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
                              [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
-    failed = run_steps(steps, first.([output_steps; study_table_steps()]); fidelity,
-        resume, only, source)
+    base = assumptions
+    failed = try
+        run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
+            only, source, assumptions_of=step_assumptions)
+    finally
+        global assumptions = base
+    end
     mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps),
         first.(output_steps))
     any(step -> endswith(string(first(step)), "_record"), steps) &&

@@ -1699,15 +1699,6 @@ function flight_numbers_file()
 end
 
 """
-    force_limit_savings()
-
-[`force_limit_savings`](@ref) of the force limit step's force_limit.csv and
-force_limit_departures.csv.
-"""
-force_limit_savings() = force_limit_savings(read_table(data_file("force_limit.csv")),
-    read_table(data_file("force_limit_departures.csv")))
-
-"""
     force_limit_table()
 
 At each force limit of the force limit step, the cheapest kite's area [m^2] and saving [%]
@@ -1715,7 +1706,7 @@ on each ship, their mean saving and the standard error of its fall from the best
 force_limit_table.tex.
 """
 function force_limit_table()
-    savings = force_limit_savings()
+    savings = force_limit_savings(data_file)
     errors = chosen_force_limit(savings).errors
     ships = [ship for (ship, _, _) in study_ships()]
     write_whole(joinpath(sections, "force_limit_table.tex")) do io
@@ -1744,7 +1735,7 @@ limit [kN/m^2] the force limit step chose, the ends of its range and how far the
 moves over the limits compared [points].
 """
 function force_limit_numbers_file()
-    savings = force_limit_savings()
+    savings = force_limit_savings(data_file)
     choice = chosen_force_limit(savings)
     mean_savings = [entry.saving for entry in savings]
     numbers = ["ForceLimit" => @sprintf("%.2f", choice.value),
