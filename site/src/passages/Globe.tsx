@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as THREE from "three";
-import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -11,7 +10,7 @@ import { feature, mesh } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree, pageOrbitControls } from "./scene";
+import { disposeTree, OrbitScene } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
 export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector3 {
@@ -54,11 +53,7 @@ function coastlines(colour: string): THREE.LineSegments {
 }
 
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
-export class GlobeScene {
-  private scene = new THREE.Scene();
-  private camera: THREE.PerspectiveCamera;
-  private renderer: THREE.WebGLRenderer;
-  private controls: OrbitControls;
+export class GlobeScene extends OrbitScene {
   private track?: Line2;
   private reference?: Line2;
   private events: THREE.Object3D[] = [];
@@ -70,19 +65,11 @@ export class GlobeScene {
   private dummy = new THREE.Object3D();
   /** Where the camera stands before the viewer turns the globe. */
   private home = new THREE.Vector3(0, 0, 4.2);
-  /** Called when the viewer starts to turn the globe. */
-  onMoved?: () => void;
 
-  constructor(private host: HTMLElement) {
+  constructor(host: HTMLElement) {
+    super(host, 30, 0.1, 20, true);
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(clientWidth, clientHeight);
-    host.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(30, clientWidth / clientHeight, 0.1, 20);
     this.camera.position.copy(this.home);
-    this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
-    this.controls.addEventListener("start", () => this.onMoved?.());
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
@@ -98,11 +85,9 @@ export class GlobeScene {
     this.scene.add(this.ship);
   }
 
-  resize() {
+  override resize() {
+    super.resize();
     const { clientWidth, clientHeight } = this.host;
-    this.camera.aspect = clientWidth / clientHeight;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(clientWidth, clientHeight);
     this.material.resolution.set(clientWidth, clientHeight);
     this.referenceMaterial.resolution.set(clientWidth, clientHeight);
   }
@@ -206,15 +191,4 @@ export class GlobeScene {
     this.arrows!.instanceMatrix.needsUpdate = true;
   }
 
-  render() {
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  dispose() {
-    disposeTree(this.scene);
-    this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
-  }
 }

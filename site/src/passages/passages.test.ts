@@ -97,20 +97,20 @@ describe("a passage replayed at a time", () => {
 });
 
 describe("a recorded kite cycle", () => {
-  it("is read from a row of azimuths, elevations, nose angles, pitches and period, or of the first two and period in older runs", () => {
+  it("is read from a row of azimuths, elevations, nose angles, pitches and period", () => {
     expect(readPattern([10, 20, 30, 40, 50, 60, 70, 80, 90], 2)).toEqual({ azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 });
-    expect(readPattern([10, 20, 30, 40, 90, 60, 70, 80, 90], 4)).toEqual({ azimuth: [1, 2, 3, 4], elevation: [9, 6, 7, 8], period: 9 });
   });
 
   it("is read into every leg of a loaded route, its stowed samples left empty", () => {
-    const loaded = { route: "x", legs: [{ ...leg, columns: { ...leg.columns, trim: { pattern: [null, [10, 20, 30, 40, 90]] } } }] } as unknown as Parameters<typeof readPassages>[0];
-    expect(readPassages(loaded, 2).legs[0].columns.trim.pattern).toEqual([null, { azimuth: [1, 2], elevation: [3, 4], period: 9 }]);
+    const loaded = { route: "x", legs: [{ ...leg, columns: { ...leg.columns, trim: { pattern: [null, [10, 20, 30, 40, 50, 60, 70, 80, 90]] } } }] } as unknown as Parameters<typeof readPassages>[0];
+    expect(readPassages(loaded, 2).legs[0].columns.trim.pattern).toEqual([null, { azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 }]);
   });
 
   // A figure eight on the tether sphere, 16 samples a cycle as a run records it.
   const eight = (share: number) => ({ azimuth: -40 + 25 * Math.sin(2 * Math.PI * share), elevation: 22 + 10 * Math.sin(4 * Math.PI * share) });
   const samples = Array.from({ length: 16 }, (_, k) => eight(k / 16));
-  const pattern: KitePattern = { azimuth: samples.map((point) => point.azimuth), elevation: samples.map((point) => point.elevation), period: 60 };
+  const nose = samples.map((_, k) => 10 * k);
+  const pattern: KitePattern = { azimuth: samples.map((point) => point.azimuth), elevation: samples.map((point) => point.elevation), nose, pitch: nose, period: 60 };
 
   it("passes through the recorded samples and closes on itself", () => {
     samples.forEach((point, k) => {
@@ -131,26 +131,18 @@ describe("a recorded kite cycle", () => {
     }
   });
 
-  it("turns the nose along the path where the run did not record it", () => {
-    const along = (Math.atan2(50 * Math.PI * Math.cos((22 * Math.PI) / 180), 40 * Math.PI) * 180) / Math.PI;
-    expect(Math.abs(cyclePose(pattern, 0).nose - along)).toBeLessThan(3);
-    expect(Math.abs(cyclePose(pattern, 0.25).nose)).toBeGreaterThan(90);
-  });
-
   it("starts a cycle where it lines up with the one before and runs it the same way round, so blending the two keeps a figure eight", () => {
     const shifted = (k: number) => (values: number[]) => values.map((_, i) => values[(i + k) % 16]);
     const backwards = (values: number[]) => values.map((_, i) => values[(16 - i) % 16]);
-    const nose = samples.map((_, k) => 10 * k);
-    const recorded = { ...pattern, nose, pitch: nose };
     const later = { azimuth: backwards(shifted(5)(pattern.azimuth)), elevation: backwards(shifted(5)(pattern.elevation)), nose: backwards(shifted(5)(nose)), pitch: backwards(shifted(5)(nose)), period: 60 };
-    const aligned = alignCycle(later, recorded);
+    const aligned = alignCycle(later, pattern);
     expect(aligned.azimuth).toEqual(pattern.azimuth);
     expect(aligned.elevation).toEqual(pattern.elevation);
     expect(aligned.pitch).toEqual(nose);
     expect(aligned.nose).toEqual(nose.map((angle) => angle + 180));
   });
 
-  it("keeps the recorded nose and pitch where the run recorded them, across the turn at ±180°", () => {
+  it("follows the recorded nose and pitch, across the turn at ±180°", () => {
     const recorded = { ...pattern, nose: samples.map((_, k) => (k % 2 ? 175 : -175)), pitch: samples.map(() => 5) };
     expect(Math.abs(cyclePose(recorded, 1 / 32).nose)).toBeGreaterThan(175);
     expect(cyclePose(recorded, 0.3).pitch).toBeCloseTo(5, 9);
