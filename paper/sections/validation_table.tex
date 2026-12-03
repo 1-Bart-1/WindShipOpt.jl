@@ -1,0 +1,47 @@
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{5.9cm}rc>{\raggedright\arraybackslash}p{4.2cm}@{}}
+\toprule
+Part & Compared & Measured & Sizes & Level & Gap \\
+\midrule
+Weather & ERA5 wind at \SI{10}{m} & six moored buoys on the routes, 2017 to 2019 \citep{ndbc2026stdmet} &  & 1 & \NumEraWindBias~m/s low; \NumEraStrongWind\,\% low from \SI{12}{m/s} \\
+ & ERA5 wave height & the same buoys &  & 1 & within \NumEraWaveBias~m; \NumEraHighWaves\,\% low from \SI{3}{m} \\
+\addlinespace
+Router & Plans sailed on forecasts & none: the forecast is scored against ERA5 (\cref{fig:forecast}), not observed weather &  & 4 & -- \\
+\addlinespace
+Ship & Calm-water resistance & towing-tank models of a container ship, a tanker and a bulk carrier \citep{t2015,farkas2017} &  & 2 & \NumTankGapKcs, \NumTankGapTanker{} and \NumTankGapJbc\,\% \\
+ & Calm-water power, uncalibrated & source designs of the classes \citep{man2019mr,man2022bulk,man2024container} &  & 1 & $-6$ to $+32$\,\%; one factor per class removes it \\
+ & Added resistance in waves & \num{1127} model-test samples \citep{mittendorf2022} &  & 2 & inside their scatter \\
+ & Hull side force and its centre & captive tests of a tanker \citep{toxopeus2011} &  & 2 & within the scatter of repeated runs \\
+ & Hull side force at leeway & tank tests of two hulls without a skeg \citep{vanderkolk2021} &  & 2 & $+40$ to $+70$\,\% \\
+ & Drag of the leeway & the same tests, carried to full scale \citep{kramer2022b} &  & 2 & about $-50$\,\% \\
+ & Wind load on the ship & wind-tunnel tests of ships of their types, not of our classes \citep{blendermann1993}, which set it &  & 2 & set from them \\
+\addlinespace
+Engine & Coaster engine & Conoship CIP3800 and Damen Combi Freighter 3850 &  & 1 & $+11$\,\% \\
+ & Four-stroke engine fuel at part load & MAN L21/31 test-bed fuel curves \citep{man2024l2131} &  & 1 & $+1$ to $+7$\,\% at 50 to 85\,\% load \\
+ & Two-stroke engine fuel at part load & none &  & 4 & -- \\
+\addlinespace
+Rigs & Rotor thrust & speed trial of the ferry Copenhagen \citep{werner2023copenhagen} & \num{150} & 1 & within \NumCopenhagenThrustBow\,\% with the wind ahead, $+$\NumCopenhagenThrustBeam{} to $+$\NumCopenhagenThrustAft\,\% abeam and aft \\
+ & Wing sail highest lift & wind tunnel and CFD of a two-element wing \citep{wright2024wingsail} &  & 2 & $+5$ to $+11$\,\%, the flap held \\
+ & Suction sail force & strain gauges on two VentiFoils at sea \citep{ghorbani2024suction}, which set it & \num{16} & 1 & 0 \\
+ & Losses between deck rigs & wind tunnel and CFD of 2 to 5 units \citep{bordogna2020,mboumba2022,guzelbulut2024arrangement} &  & 2 & $-7$ to $+8$ points of thrust kept \\
+ & Kite glide ratio & a soft kite in flight \citep{oehler2019} & \num{20} & 1 & $-3$\,\% \\
+ & LEI kite force & none at the sizes flown on ships &  & 4 & -- \\
+ & VTOL kite lowest wind & Makani's Wing~7 power curve \citep{vanderlind2013} & \num{4} & 1 & $+1.2$\,m/s \\
+\addlinespace
+Mass & Rotor mass per area & 5 Norsepower rotors \citep{norsepower2025}, which set it & \num{80}--\num{175} & 1 & $-12$ to $+3$\,\% \\
+ & Wing sail mass per area & 3 wing sails built \citep{oceanwings2026web,riviera2024windwing,oceanbird2026wing560} & \num{363}--\num{750} & 1 & $-30$ to $+102$\,\% \\
+ & Suction sail mass per area & 3 suction sails built \citep{conoship2022econowind,econowind2026vf3,econowind2026vf5} & \num{16}--\num{175} & 1 & 0 to $+116$\,\% \\
+ & Ram-air canopy mass with lines & SkySails kites of 160 and \SI{320}{kN} without their pods \citep{paulig2013}, not fitted & \num{176}--\num{313} & 1 & \NumSkySailsCanopyGap\,\% \\
+ & LEI kite mass & the TU Delft V2 kite \citep{schwoll2012}, whose tubes set it & \num{17} & 1 & $-25$\,\% \\
+ & VTOL kite mass over size & wings built and designed \citep{sommerfeld2022scaling,vanhagen2023,noth2008} & \num{3}--\num{33} & 1 & exponent 2.4 to 2.6, inside their 2.2 to 3.1 \\
+\addlinespace
+Cost & Rotor price & 4 prices paid or quoted (\cref{tab:rotor_prices}) & \num{54}--\num{175} & 1 & $-15$ to $+3$\,\% \\
+ & Canopy price & a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804} & \num{21}--\num{340} & 1 & above the kite, below the parafoils with their guidance \\
+ & Wing and suction sail price & none tied to a product &  & 4 & -- \\
+ & VTOL kite price & none &  & 4 & -- \\
+ & Shares of fuel, capital and crew in the ship's cost & published cost studies \citep{karvonen2020,healy2019} &  & 1 & inside their ranges \\
+\addlinespace
+At sea & Rotors' fuel saving & two ships over months of service \citep{lr2025trlady,norsepower2019pelican} & \num{120}--\num{150} & 1 & $+$\NumMeasuredRotorGap{} points \\
+ & Wing sails' fuel saving & two ships \citep{gcaptain2024pyxis,mol2024shofu} & \num{750}--\num{795} & 1 & $-$\NumMeasuredPyxisGap{} points, and below a range \\
+ & Kite's fuel saved per day & the Beluga SkySails' first Atlantic crossing \citep{verkehrsrundschau2008beluga} & \num{125}--\num{160} & 1 & \NumBelugaTonnes{} against 0.5~t a day \\
+\bottomrule
+\end{tabular}

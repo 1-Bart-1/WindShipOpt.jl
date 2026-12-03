@@ -191,8 +191,8 @@ end
 
 Fields of one CSV `line`, with commas inside double quotes kept and the quotes removed.
 """
-csv_fields(line) = [strip(field, '"') for field in
-                    eachmatch(r"(\"[^\"]*\"|[^,]*)(,|$)", line) .|> first][1:(end - 1)]
+csv_fields(line) = [strip(first(field), '"')
+                    for field in eachmatch(r"(\"[^\"]*\"|[^,]*),", line * ",")]
 
 """
     ship_classes()
