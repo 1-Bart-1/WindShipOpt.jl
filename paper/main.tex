@@ -39,6 +39,11 @@
 
 \end{frontmatter}
 
+\newpage
+\setcounter{tocdepth}{2}
+\tableofcontents
+\newpage
+
 \input{sections/nomenclature}
 \input{sections/introduction}
 \input{sections/related}
@@ -58,14 +63,14 @@
 \counterwithin*{figure}{section}
 \counterwithin*{table}{section}
 \input{sections/ship_classes}
-\input{sections/model_details}
+\input{sections/validation}
 \input{sections/derivations}
-\input{sections/trust}
+\input{sections/convergence}
 \input{sections/inputs}
 
 \renewcommand{\bibfont}{\small}
 \setlength{\bibsep}{1pt plus 0.3ex}
 \bibliographystyle{elsarticle-harv}
-\bibliography{refs,literature}
+\bibliography{literature}
 
 \end{document}

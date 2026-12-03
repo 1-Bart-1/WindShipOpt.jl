@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { explorerPath, gridsPath, passagesDirectory } from "./data";
+import { figureColours } from "./figureStyle";
+import { paperInputs } from "./paperInputs";
+import { paperNumbers } from "./paperNumbers";
 
 /** Serves the run file `name` found at `path()` in development and emits it in a build, when there is one. */
 function runFile(name: string, path: () => string | undefined): Plugin {
@@ -51,8 +55,27 @@ function passagesData(): Plugin {
   };
 }
 
+/** The commit the site is built at, or undefined outside a git checkout. */
+function siteCommit(): string | undefined {
+  try {
+    return execSync("git rev-parse HEAD", { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return undefined;
+  }
+}
+
 export default defineConfig({
   base: "./",
+  define: {
+    __SITE_COMMIT__: JSON.stringify(siteCommit()), __PAPER_NUMBERS__: JSON.stringify(paperNumbers()),
+    __FIGURE_COLOURS__: JSON.stringify(figureColours()),
+    __PAPER_INPUTS__: JSON.stringify(paperInputs()),
+  },
+  build: {
+    rollupOptions: {
+      input: { index: join(import.meta.dirname, "index.html"), replay: join(import.meta.dirname, "replay.html") },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

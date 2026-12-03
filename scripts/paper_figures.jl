@@ -14,16 +14,16 @@ style_colour(name; table="colours") =
 "white, the background of every figure"
 white = Makie.RGBf(1, 1, 1)
 "colour of each rig, in the order of `rig_names`"
-palette = style_colour.(collect(rig_names))
+palette = style_colour.(collect(class_rigs))
 """
-    rig_offset(j, step)
+    rig_offset(slot, count, step)
 
-Offset of the `j`th rig of `rig_names` from the centre of its group, the rigs side by side
-in a span of three rigs `step` apart.
+Offset from the centre of its group of the `slot`th of `count` rigs drawn side by side over
+a span of `2step`.
 """
-rig_offset(j, step) = 2step * ((j - 1) / (length(rig_names) - 1) - 0.5)
-"width of a rig's bar in a group laid out by [`rig_offset`](@ref) with `step`"
-rig_bar_width(step) = 0.9 * 2step / (length(rig_names) - 1)
+rig_offset(slot, count, step) = 2step * ((slot - 1) / (count - 1) - 0.5)
+"width of a rig's bar in a group of `count` laid out by [`rig_offset`](@ref) with `step`"
+rig_bar_width(step, count) = 0.9 * 2step / (count - 1)
 "colours of what is not a rig, none of them a rig's"
 category_colours = [style_colour.(["accent", "purple", "sand", "water", "slate"]);
     Makie.RGBf(0, 0, 0)]
@@ -74,7 +74,7 @@ than `least["colour"]` in normal or in some colour-blind vision.
 function palette_faults()
     colours = Makie.Colors
     visions = (identity, colours.deuteranopic, colours.protanopic, colours.tritanopic)
-    groups = (("rig", style_colour.(["kite", "wings", "rotors", "vtol", "suction"])),
+    groups = (("rig", style_colour.(collect(class_rigs))),
         ("category", category_colours), ("cell", style_colour.(["gain", "loss"])),
         ("fill", style_colour.(collect(keys(figure_style["fills"])); table="fills")),
         ("ship", style_colour.(["keel", "topsides", "deck", "kite", "wings", "rotors",
@@ -460,7 +460,7 @@ function figure_style_file()
         println(io, "\\pdfinclusioncopyfonts=1")
         println(io, "\\usepackage{xcolor}\n\\usepackage{tikz}")
         println(io, "\\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,",
-            "decorations.pathreplacing}")
+            "decorations.pathreplacing,decorations.markings}")
         for (name, hex) in sort(collect(figure_style["colours"]))
             println(io, "\\definecolor{", name, "}{HTML}{", hex, "}")
             dark = Makie.Colors.hex(readable(style_colour(name), white))
@@ -483,12 +483,14 @@ function figure_style_file()
             "{\\tikzinputsegmentsupportb}{\\tikzinputsegmentlast}}}}},")
         println(io, "  force/.style={->, line width=", tex_size("force"), ", recorded},")
         println(io, "  flow/.style={->, line width=", tex_size("flow"), ", recorded},")
+        broken_arrow_style(io)
         println(io, "  dimension/.style={<->, guide, line width=", tex_size("dimension"),
             "},")
         println(io, "  leader/.style={guide, line width=", tex_size("dimension"), "},")
         println(io, "  icon line/.style={line width=", tex_size("icon"),
             ", line cap=round, line join=round},")
-        println(io, "  hull face/.style={line width=", tex_size("seam"), ", line join=round},")
+        println(io, "  hull face/.style={line width=", tex_size("seam"),
+            ", line join=round},")
         println(io, "  crossing/.style={draw=white, line width=", tex_size("crossing"),
             "},")
         println(io, "  label/.style={font=", tex_font("text"), ", inner sep=1pt, ",
@@ -514,6 +516,26 @@ function figure_style_file()
         println(io, "}")
         println(io, "\\input{figure_pics}")
     end
+end
+
+"""
+    broken_arrow_style(io)
+
+Write to `io` the TikZ style `broken=<position>` of an arrow shortened to fit its figure:
+two slanted strokes cut its shaft at `position`, a share of its length, 0.5 by default.
+"""
+function broken_arrow_style(io)
+    sizes = figure_style["sizes"]
+    gap, rise = sizes["break_gap"] / 2, sizes["arrow_width"] / 2
+    corner(along, across) = @sprintf("(%.2fpt,%.2fpt)", along + across / 2, across)
+    tail_stroke = (corner(-gap, -rise), corner(-gap, rise))
+    head_stroke = (corner(gap, -rise), corner(gap, rise))
+    println(io, "  broken/.style={postaction={decorate, decoration={markings, ",
+        "mark=at position #1 with {\\fill[white] ",
+        join([tail_stroke..., reverse(head_stroke)...], " -- "), " -- cycle; ",
+        "\\draw[line width=", tex_size("rule"), "] ", join(tail_stroke, " -- "), " ",
+        join(head_stroke, " -- "), ";}}}},")
+    println(io, "  broken/.default=0.5,")
 end
 
 """
@@ -570,6 +592,8 @@ column_width = 334
 page_width = 522
 # points per figure unit, so that a page-wide figure is the 468 pt text width
 print_scale = 468 / page_width
+"width [mm] of the paper's text, which a page-wide figure fills"
+text_width = page_width * print_scale * 25.4 / 72.27
 "figure units of a size [pt] as printed"
 pt(size) = size / print_scale
 "path of the paper's typeface, TeX Gyre Termes, in `style`"
@@ -627,8 +651,12 @@ clear_offset(align, gap) = (Dict(:left => gap, :center => 0, :right => -gap)[ali
 "`value` rounded as an estimate is written, to two significant digits"
 rounded_estimate(value) = round(value; sigdigits=2)
 
-"`value` as an estimate is written: to two significant digits, with no trailing zero"
-estimate_text(value) = @sprintf("%.15g", rounded_estimate(value))
+"`value` as an estimate is written: to two significant digits, both shown"
+function estimate_text(value)
+    rounded = rounded_estimate(value)
+    iszero(rounded) && return "0"
+    return @sprintf("%.*f", max(0, 1 - floor(Int, log10(abs(rounded)))), rounded)
+end
 
 "figure units of the halo in the background colour behind each dark label"
 halo_width = style_size("halo")
@@ -985,8 +1013,6 @@ Rich text of `before`, the unit square metre as m with a raised digit 2, and `af
 """
 square_metres(before, after="") = rich(before, "m", superscript("2"), after)
 
-"`text` with its leading hyphen set as `minus`, by default the one the axes print"
-typeset_minus(text, minus="−") = replace(text, r"^-" => minus)
 "the [`study_drives`](@ref) with their names in figure labels"
 drive_labels = [string(drive) => Dict(:vlsfo => "VLSFO", :ammonia => "e-ammonia")[drive]
                 for drive in study_drives]
@@ -999,9 +1025,10 @@ trim_rigs = (("kite", 800.0), ("wings", 800.0), ("rotors", 400.0))
 """
     kite_figure()
 
-The kite the paper flies, at the design aspect ratio and 100 m²: (a) seen from above,
-leading edge at the top, and from ahead, and its lift and drag coefficients (b) and glide
-ratio (c) in the design shape over angle of attack, without bridle and tether.
+The kite the paper flies, at the design aspect ratio and 100 m²: (a) seen from above, the
+apparent wind coming onto its leading edge, and from ahead, and its lift and drag
+coefficients (b) and glide ratio (c) in the design shape over angle of attack, without
+bridle and tether.
 """
 function kite_figure()
     aspect_ratio = isinteger(design_aspect_ratio) ? Int(design_aspect_ratio) :
@@ -1016,20 +1043,23 @@ function kite_figure()
         Point2f.(reverse(geometry["te_y"]), -reverse(geometry["te_x"]))]
     poly!(shape, above; color=palette[1], strokecolor=:black, strokewidth=0.8)
     span = maximum(geometry["le_y"]) - minimum(geometry["le_y"])
-    trailing = -maximum(geometry["te_x"])
+    leading, trailing = -minimum(geometry["le_x"]), -maximum(geometry["te_x"])
     text!(shape, 0, trailing; text="span $(round(span; digits=1)) m",
         align=(:center, :top), offset=(0, -pt(2)), fontsize=note_size)
     margin = 1
-    wind = Point2f(0.5span + 1.5margin, -minimum(geometry["le_x"]))
-    arrows2d!(shape, [wind], [Vec2f(0, trailing - wind[2])]; color=:black,
+    text!(shape, Point2f.(0.5span, [leading, trailing]);
+        text=["leading edge", "trailing edge"], align=(:left, :center), offset=(pt(2), 0),
+        fontsize=note_size)
+    wind = Point2f(0, leading + 5margin)
+    arrows2d!(shape, [wind], [Vec2f(0, leading + 0.5margin - wind[2])]; color=:black,
         shaftwidth=flow_width)
-    text!(shape, wind; text="wind", align=(:center, :bottom), offset=(0, pt(1)),
+    text!(shape, wind; text="apparent wind", align=(:left, :center), offset=(pt(2), 0),
         fontsize=note_size)
     front = trailing - 4margin
     lines!(shape, -geometry["le_y"], geometry["le_z"] .+ front; color=palette[1],
         linewidth=3)
-    limits!(shape, -0.5span - margin, wind[1] + 1.5margin,
-        front + minimum(geometry["le_z"]) - margin, wind[2] + 2.5margin)
+    limits!(shape, -0.5span - margin, 0.5span + 10margin,
+        front + minimum(geometry["le_z"]) - margin, wind[2] + 2margin)
     angle = "angle of attack [°]"
     coefficients = Axis(figure[1, 2]; xlabel=angle, ylabel="coefficient",
         title="(b) lift and drag")
@@ -1041,7 +1071,7 @@ function kite_figure()
     glide = Axis(figure[1, 3]; xlabel=angle, ylabel=L"G = C_L/C_D",
         title="(c) glide ratio")
     lines!(glide, polar["alpha"], polar["cl"] ./ polar["cd"]; color=palette[1])
-    colsize!(figure.layout, 1, Relative(0.3))
+    colsize!(figure.layout, 1, Relative(0.36))
     save_figure("kite", figure)
 end
 
@@ -1081,66 +1111,6 @@ end
 Geometric mean of the positive numbers `values`.
 """
 geometric_mean(values) = exp(sum(log, values) / length(values))
-
-"""
-    deck_rig_figure()
-
-Write paper/figures/deck_rigs.pdf: the model of the deck rigs, (a) the lift over drag of
-wing sails and suction sails at each trim, attached and stalled, (b) the rotor's lift, drag
-and spin power over spin ratio, and (c) the thrust factor of wings and rotors in one row
-and in two columns over their number, at the closest spacing.
-"""
-function deck_rig_figure()
-    figure = Figure(size=(page_width, 170))
-    polar = Axis(figure[1, 1]; xlabel=L"C_D", ylabel=L"C_L",
-        title="(a) wing and suction sails, over their trim")
-    for rig in ("wings", "suction")
-        ship = Ship(ShipDesign(:vlsfo, 140.0; rig_size(rig, 800.0)...), assumptions)
-        trims = WindShipOpt.trim_ranges(ship.rig, ship.env, 10.0, π / 2, 5.0)
-        for (trim, style) in zip(trims, (:solid, :dash))
-            settings = WindShipOpt.trim_setting.(Ref(ship.rig), Ref(trim),
-                range(trim.low, trim.high; length=100))
-            lines!(polar, last.(settings), first.(settings); color=rig_colour(rig),
-                linestyle=style)
-        end
-    end
-    axislegend(polar, [LineElement(; color=rig_colour("wings")),
-            LineElement(; color=rig_colour("suction")), LineElement(; color=:black),
-            LineElement(; color=:black, linestyle=:dash)],
-        ["wing", "suction", "attached", "stalled"]; position=(0.98, 0.12))
-    spins = range(0, WindShipOpt.MAX_SPIN_RATIO; length=100)
-    coefficients = WindShipOpt.rotor_coefficients.(spins)
-    rotor = Axis(figure[1, 2]; xlabel=L"spin ratio $\alpha$", ylabel="coefficient",
-        title="(b) rotor, over its spin")
-    lift = assumptions[:rotor_lift_factor] .* first.(coefficients)
-    lines!(rotor, spins, lift; color=palette[3], label=L"C_L")
-    lines!(rotor, spins, getindex.(coefficients, 2); color=palette[3], linestyle=:dash,
-        label=L"C_D")
-    lines!(rotor, spins, last.(coefficients); color=palette[3], linestyle=:dot,
-        label=L"C_{P,\mathrm{spin}}")
-    axislegend(rotor; position=:lt)
-    shading = Axis(figure[1, 3]; xlabel=L"units $n$", ylabel=L"thrust factor $f$",
-        title="(c) shading at the closest spacing", xticks=2:2:8,
-        limits=(nothing, (0.45, 1.0)))
-    for (unit, colour) in ((:wing, palette[2]), (:rotor, palette[3]))
-        setting(name) = assumptions[Symbol(unit, name)]
-        spacing, decay = setting(:_spacing), setting(:_interference_decay)
-        amplitude = setting(:_interference_amplitude)
-        abreast = setting(:_abreast_loss) * amplitude
-        counts = 2:2:8
-        row = WindShipOpt.array_factor.(counts, spacing, amplitude, decay)
-        columns = WindShipOpt.array_factor.(counts .÷ 2, spacing, amplitude, decay) .*
-                  WindShipOpt.array_factor(2, spacing, abreast, decay)
-        scatterlines!(shading, counts, row; color=colour, markersize=marker_size)
-        scatterlines!(shading, counts, columns; color=colour, linestyle=:dash,
-            markersize=marker_size)
-    end
-    elements = [LineElement(; color=palette[2]), LineElement(; color=palette[3]),
-        LineElement(; color=:black), LineElement(; color=:black, linestyle=:dash)]
-    axislegend(shading, elements, ["wing sails", "rotors", "one row", "two columns"];
-        position=:lb)
-    save_figure("deck_rigs", figure)
-end
 
 """
     pattern_figure()
@@ -1257,7 +1227,8 @@ end
     canopy_tension_figure()
 
 From tether force to cloth tension on the reference kite: (a) the force balance at the force
-limit, (b) tether force and cloth tension over one optimal cycle, with its mean and peak.
+limit, (b) the strength margin of aged cloth over the peak tension against the kite's area,
+(c) tether force and cloth tension over one optimal cycle, with its mean and peak.
 """
 function canopy_tension_figure()
     area = Dict(reference_rigs)["kite"]
@@ -1266,22 +1237,24 @@ function canopy_tension_figure()
     times, forces = table["time"], table["tension"] ./ 1e6
     mean_force = sum(forces .* table["duration"]) / sum(table["duration"])
     peak_force = maximum(forces)
-    skin_radius = assumptions[:canopy_skin_radius]
+    chord = sqrt(area / assumptions[:kite_aspect_ratio])
+    skin_radius = assumptions[:canopy_skin_radius_ratio] * chord /
+                  assumptions[:canopy_chord_cells]
     tension(force) = 1e3force / area * skin_radius
     strength = assumptions[:canopy_cloth_specific_strength] *
-               WindShipOpt.cloth_weight(assumptions) / 1e3
-    figure = Figure(size=(page_width, 185))
+               WindShipOpt.cloth_weight(assumptions, chord) / 1e3
+    figure = Figure(size=(page_width, 330))
     balance = Axis(figure[1, 1]; autolimitaspect=1, limits=(-2.4, 7.3, -1.7, 2.2),
         title="(a) from tether force to cloth tension")
     draw_force_balance!(balance, area, limit, skin_radius)
-    force_axis = Axis(figure[1, 2]; xlabel="time in the cycle [s]",
+    force_axis = Axis(figure[2, 1:2]; xlabel="time in the cycle [s]",
         ylabel="tether force [MN]",
-        title=@sprintf("(b) one cycle, %.0f m/s, %.0f° off downwind", table["wind"][1],
+        title=@sprintf("(c) one cycle, %.0f m/s, %.0f° off downwind", table["wind"][1],
             table["course"][1]))
-    cloth_axis = Axis(figure[1, 2]; ylabel="cloth tension [kN/m]", yaxisposition=:right)
+    cloth_axis = Axis(figure[2, 1:2]; ylabel="cloth tension [kN/m]", yaxisposition=:right)
     hidespines!(cloth_axis)
     hidexdecorations!(cloth_axis)
-    lowest, highest = 0.9minimum(forces), 1.12peak_force
+    lowest, highest = 0.9minimum(forces), 1.2peak_force
     ylims!(force_axis, lowest, highest)
     ylims!(cloth_axis, tension(lowest), tension(highest))
     hlines!(force_axis, mean_force; color=category_colours[1], linestyle=:dash)
@@ -1300,8 +1273,54 @@ function canopy_tension_figure()
             estimate_text(strength / tension(peak_force))),
         fontsize=note_size, align=(:left, :bottom), color=category_colours[2],
         offset=clear_offset((:left, :bottom), pt(2)))
-    colsize!(figure.layout, 1, Relative(0.52))
+    draw_cloth_margin!(Axis(figure[1, 2]; xscale=log10,
+        xlabel=square_metres("projected area [", "]"),
+        ylabel="aged strength / peak tension", title="(b) strength margin of aged cloth"))
+    colsize!(figure.layout, 1, Relative(0.55))
     save_figure("canopy_tension", figure)
+end
+
+"""
+    cloth_margin(inputs, area)
+
+Strength of aged cloth over the peak tension of the top skin near the leading edge of a
+ram-air kite of projected `area` [m^2] at `inputs`, on its own cloth weight.
+"""
+function cloth_margin(inputs, area)
+    chord = sqrt(area / inputs[:kite_aspect_ratio])
+    strength = WindShipOpt.aged_strength(inputs, WindShipOpt.cloth_weight(inputs, chord))
+    return strength / WindShipOpt.skin_tension(inputs, chord / inputs[:canopy_chord_cells])
+end
+
+"""
+    draw_cloth_margin!(axis)
+
+Draw on `axis` the [`cloth_margin`](@ref) against the kite's projected area at the low,
+base and high force limit, with the areas the class study searches and the range of the
+margin the cloth is held to, that of new paraglider cloth once aged.
+"""
+function draw_cloth_margin!(axis)
+    entry = assumptions.entries[:kite_max_force_per_area]
+    margin = assumptions.entries[:canopy_cloth_margin]
+    searched = size_bounds(first(values(ship_classes())))["kite"]
+    areas = exp.(range(log(50), log(100000); length=80))
+    vspan!(axis, searched...; color=(:gray, 0.15))
+    hspan!(axis, margin.low, margin.high; color=(category_colours[2], 0.2),
+        label="aged paraglider cloth")
+    for (limit, linestyle) in
+        ((entry.low, :dot), (entry.value, :solid), (entry.high, :dash))
+        inputs = with_value(assumptions, :kite_max_force_per_area, limit)
+        lines!(axis, areas, cloth_margin.(Ref(inputs), areas); color=palette[1], linestyle,
+            label=@sprintf("%.1f kN/m²", limit))
+    end
+    axislegend(axis; position=:rt, rowgap=0, patchsize=(pt(12), pt(6)))
+    text!(axis, sqrt(prod(searched)), 1.6; text="searched", fontsize=note_size,
+        align=(:center, :bottom), color=:gray40)
+    xlims!(axis, first(areas), last(areas))
+    ylims!(axis, 1.5, 100.0)
+    axis.yscale = log10
+    axis.yticks = [2, 3, 5, 10, 20, 50]
+    axis.xticks = ([100, 1000, 10000, 100000], ["100", "1000", "10000", "100000"])
 end
 
 "the indices of the longest unbroken run of `true` in `flags`"
@@ -1565,25 +1584,24 @@ end
 """
     class_order(table)
 
-Classes of the class table sorted by deadweight.
+Classes of the class table, sorted by [`deck_order`](@ref).
 """
 function class_order(table)
     classes = ship_classes()
-    names = unique(table["class"])
-    return sort(names; by=name -> classes[name].deadweight)
+    return sort(unique(table["class"]); by=name -> deck_order(classes[name]))
 end
 
 """
-    limit_groups(table)
+    deck_groups(table)
 
-`(limit, names)` of the deadweight-limited and of the space-limited classes of the class
-table `table`, each sorted by deadweight.
+`(label, names)` of the classes of the class table `table` with a free deck and of those
+with cargo on deck, each sorted by deadweight.
 """
-function limit_groups(table)
+function deck_groups(table)
     classes = ship_classes()
-    return [(limit, [name for name in class_order(table)
-                     if limit_label(classes[name]) == limit])
-            for limit in ("deadweight", "space")]
+    return [(label, [name for name in class_order(table)
+                     if deck_label(classes[name]) == label])
+            for label in ("free deck", "cargo on deck")]
 end
 
 """
@@ -1626,10 +1644,12 @@ over a thin bar spanning its [`route_savings`](@ref), and beside the row the
 """
 function savings_panel!(axis, table, groups, drive)
     cells = fleet_cells(table, drive)
+    rigs = study_rigs(table)
     for (i, (_, classes)) in enumerate(groups)
         iseven(i) && hspan!(axis, i - 0.5, i + 0.5; color=(:gray, 0.12))
-        for (j, kind) in enumerate(rig_names)
-            y = i + rig_offset(j, lane_offset)
+        for (slot, (j, kind)) in enumerate(rigs)
+            y = i + rig_offset(slot, length(rigs), lane_offset)
+            routed_on(table, kind, classes, drive) || continue
             values = route_savings(table, "cost", classes, drive, kind)
             isempty(values) && continue
             rangebars!(axis, [y], [minimum(values)], [maximum(values)]; direction=:x,
@@ -1639,7 +1659,8 @@ function savings_panel!(axis, table, groups, drive)
         end
     end
     span = extrema([reduce(vcat, [route_savings(table, "cost", classes, drive, kind)
-                                  for (_, classes) in groups, kind in rig_names]); 0])
+                                  for (_, classes) in groups, (_, kind) in rigs
+                                  if routed_on(table, kind, classes, drive)]); 0])
     width = span[2] - span[1]
     low, high = span[1] - 0.04width, span[2] + 0.5width
     for (i, (_, classes)) in enumerate(groups)
@@ -1657,13 +1678,13 @@ end
 """
     class_comparison_figure()
 
-Cost saving of the best size of each rig for every ship class and the mean of the
-deadweight-limited and of the space-limited classes, a [`savings_panel!`](@ref) per drive.
+Cost saving of the best size of each rig for every ship class and the mean of the classes
+with a free deck and of those with cargo on deck, a [`savings_panel!`](@ref) per drive.
 """
 function class_comparison_figure()
-    table = class_table()
+    table = compared_table()
     groups = [[(name, [name]) for name in class_order(table)];
-              [("mean, $limit-limited", names) for (limit, names) in limit_groups(table)]]
+              [("mean, $label", names) for (label, names) in deck_groups(table)]]
     figure = Figure(size=(page_width, 400))
     for (k, (drive, title)) in enumerate(drive_panels)
         axis = Axis(figure[1, k]; title, xlabel="cost saving [%]",
@@ -1675,220 +1696,10 @@ function class_comparison_figure()
         [[LineElement(; color=range_colour(j), linewidth=goal_width),
           MarkerElement(; color=palette[j], marker=rig_markers[j],
               markersize=mean_marker_size)]
-         for j in eachindex(rig_names)], rig_label.(collect(rig_names));
+         for (j, _) in study_rigs(table)], [rig_label(rig) for (_, rig) in study_rigs(table)];
         orientation=:horizontal, tellwidth=false)
     rowgap!(figure.layout, 1, pt(4))
     save_figure("class_comparison", figure)
-end
-
-"""
-    sweep_measures(table, drive, rig, class)
-
-The cost saving [%], its part from time [points] and the speed the rig adds [kn], each the
-mean over the routes, of the cheapest size of `rig` on `drive` for `class` at each value of
-[`cargo_value_sweep`](@ref), as three vectors.
-"""
-function sweep_measures(table, drive, rig, class)
-    saving, time, speed = (Float64[] for _ in 1:3)
-    for value in cargo_value_sweep.values
-        kept = rows(table, "class" => class, "cargo_value" => value)
-        value_table = table_rows(table, kept)
-        points = split_points(rig_splits(value_table, drive, rig))
-        push!(saving, points[1])
-        push!(time, points[3])
-        push!(speed, mean_sailing_speed(value_table, drive, rig) -
-                     mean_sailing_speed(value_table, drive, "none"))
-    end
-    return (saving, time, speed)
-end
-
-"""
-    interest_classes_panel!(axis, table, drive, names)
-
-Scatter in `axis` of the cost saving of the best size of each rig on `drive` for each class
-of `names`, an open ring at low and a smaller dot at high cargo interest, so that a dot in
-a ring shows two equal savings.
-"""
-function interest_classes_panel!(axis, table, drive, names)
-    reference_line!(axis; vertical=true)
-    for (j, kind) in enumerate(rig_names), level in (:high, :low)
-        factor = cargo_interest_factors()[level]
-        level_table = interest_level_rows(table, factor)
-        y = eachindex(names) .+ rig_offset(j, 0.22)
-        savings = [only(mean_savings(level_table, ("cost",), [name], drive, kind))
-                   for name in names]
-        scatter!(axis, savings, collect(y); interest_marker(level, palette[j])...)
-    end
-end
-
-"""
-    cargo_interest_figure()
-
-Effect of cargo interest on the rigs on the zero-emission drive: (a) the cost saving of the
-best size of each rig for every class at low and high cargo interest; and, against cargo
-value on the classes of the cargo value sweep, each as the mean over the routes, (b) the
-cost saving, (c) its part from time and (d) the speed the rig adds.
-"""
-function cargo_interest_figure()
-    table = read_table(study_file(:cargo_interest, "cargo_interest.csv"))
-    drive = string(last(study_drives))
-    names = class_order(interest_level_rows(table, cargo_interest_factors().low))
-    figure = Figure(size=(page_width, 400))
-    classes_axis = Axis(figure[1:3, 1]; title="(a) cargo interest",
-        xlabel="cost saving [%]", yticks=(eachindex(names), names), yreversed=true)
-    interest_classes_panel!(classes_axis, table, drive, names)
-    values = collect(cargo_value_sweep.values)
-    sweep_axes = [Axis(figure[i, 2]; title, ylabel,
-                      doubling_axis(:x, extrema(values)...; base=100)...,
-                      xlabel=i == 3 ? "cargo value [USD/t]" : "", xticklabelsvisible=i == 3,
-                      yautolimitmargin=(0.05, 0.12))
-                  for (i, (title, ylabel)) in enumerate((("(b) cost saving",
-            "cost saving [%]"),
-        ("(c) part of the saving from time", "time [points]"),
-        ("(d) speed the rig adds", "speed [kn]")))]
-    class_styles = (:solid, :dash)
-    for (j, kind) in enumerate(rig_names),
-        (name, style) in zip(cargo_value_sweep.classes, class_styles)
-
-        for (axis, measure) in zip(sweep_axes, sweep_measures(table, drive, kind, name))
-            lines!(axis, values, measure; color=palette[j], linestyle=style)
-            scatter!(axis, values, measure; color=palette[j], strokecolor=:white,
-                strokewidth=pt(0.4))
-        end
-    end
-    reference_line!.(sweep_axes[2:3])
-    linkxaxes!(sweep_axes...)
-    rig_entries = [MarkerElement(; color=palette[j], marker=:circle)
-                   for j in eachindex(rig_names)]
-    rate = assumptions.entries[:discount_rate]
-    level_entries = [MarkerElement(; interest_marker(level, :black)...)
-                     for level in keys(cargo_interest_factors())]
-    class_entries = [LineElement(; color=:black, linestyle=style)
-                     for style in class_styles]
-    blank = MarkerElement(; color=:transparent, marker=:circle)
-    Legend(figure[4, 1:2], [rig_entries, [level_entries; blank], [class_entries; blank]],
-        [collect(rig_label.(rig_names)),
-            [["$(round(Int, 100bound)) %" for bound in (rate.low, rate.high)]; " "],
-            [collect(cargo_value_sweep.classes); " "]],
-        ["rig", "discount rate (a)", "ship (b to d)"]; orientation=:horizontal,
-        titleposition=:top, nbanks=3)
-    space = maximum(tight_yticklabel_spacing!, sweep_axes)
-    foreach(axis -> axis.yticklabelspace = space, sweep_axes)
-    save_figure("cargo_interest", figure)
-end
-
-"""
-    interest_marker(level, colour)
-
-Marker attributes of a saving at cargo interest `level` (`:low` or `:high`) in `colour`.
-"""
-interest_marker(level, colour) = level == :high ?
-    (; color=(colour, 0.45), marker=:circle, markersize=1.3marker_size) :
-    (; color=:transparent, strokecolor=colour, strokewidth=pt(0.8), marker=:circle,
-        markersize=1.3marker_size)
-
-"the tow points of the tow point study with their labels, then a midship mast in a bay"
-tow_point_markers = (("bow", "bow"), ("centre", "lateral centre"),
-    ("midship", "midship"), ("midship_bay", "midship, mast in a deck bay"))
-
-"""
-    midship_bay_cargo(class, cargo)
-
-Cargo [t] of a ship of `class` that carries `cargo` [t] when its kite mast stands
-midship in a 40-foot bay of the deck stack and blocks that bay across the beam on every
-tier; `cargo` itself on ships without a deck stack or that fill their deadweight first.
-"""
-function midship_bay_cargo(class, cargo)
-    class.cargo_unit == :teu || return cargo
-    rows = floor(class.beam / assumptions[:container_row_pitch])
-    slots = class.unit_capacity - 2rows * class.deck_tiers
-    return min(cargo, slots * WindShipOpt.CargoUnit(:teu, assumptions).cargo)
-end
-
-"""
-    tow_point_savings(table, class, route, measure)
-
-Saving [%] in the column `measure` of the kite at each of `tow_point_markers` against
-no rig for `class` on `route`; the cost of the midship mast in a bay scales with the
-cargo [`midship_bay_cargo`](@ref) leaves.
-"""
-function tow_point_savings(table, class, route, measure)
-    reference = tow_point_value(table, class, route, "none", measure)
-    savings = Dict(tow => percent_saving(tow_point_value(table, class, route, tow,
-                       measure), reference) for (tow, _) in tow_point_markers[1:3])
-    cargo = tow_point_value(table, class, route, "midship", "cargo")
-    scale = measure == "cost" ? cargo / midship_bay_cargo(ship_classes()[class], cargo) : 1
-    savings["midship_bay"] = percent_saving(
-        scale * tow_point_value(table, class, route, "midship", measure), reference)
-    return savings
-end
-
-"Value in `column` of the tow point study's row for `class`, `route` and `tow`"
-tow_point_value(table, class, route, tow, column) =
-    only(table[column][rows(table, "class" => class, "route" => route, "tow" => tow)])
-
-"""
-    tow_point_figure()
-
-Fuel and cost saving of each class's kite towing from the hull's lateral centre and
-midship, and for container ships at midship with its mast in a deck bay, against the kite
-towing from the bow: the mean over the routes as a marker and the range over them as a bar.
-Prints the savings and the losses against the bow.
-"""
-function tow_point_figure()
-    table = read_table(study_file(:tow_point, "tow_point.csv"))
-    names = filter(name -> !isempty(rows(table, "class" => name, "tow" => "bow")),
-        class_order(table))
-    routes_seen = unique(table["route"])
-    figure = Figure(size=(page_width, 300))
-    panels = (("fuel", "(a) fuel saving"), ("cost", "(b) cost saving"))
-    for (column, (measure, title)) in enumerate(panels)
-        axis = Axis(figure[1, column]; title, xlabel="against the bow [% points]",
-            yticks=(eachindex(names), names), yreversed=true,
-            yticklabelsvisible=column == 1)
-        reference_line!(axis; vertical=true)
-        savings = [tow_point_savings(table, name, route, measure)
-                   for name in names, route in routes_seen]
-        markers = measure == "cost" ? tow_point_markers : tow_point_markers[1:3]
-        for (i, name) in enumerate(names)
-            container = ship_classes()[name].cargo_unit == :teu
-            tows = [tow for (tow, _) in markers[2:end] if container || tow != "midship_bay"]
-            for (j, tow) in enumerate(tows)
-                values = [saving[tow] - saving["bow"] for saving in savings[i, :]]
-                y = i + (j - (length(tows) + 1) / 2) * lane_offset
-                rangebars!(axis, [y], [minimum(values)], [maximum(values)];
-                    direction=:x, color=(category_colours[j], 0.6))
-                scatter!(axis, [mean(values)], [y]; color=category_colours[j])
-            end
-        end
-        print_tow_point(measure, names, savings, markers)
-    end
-    axislegend(content(figure[1, 2]),
-        [MarkerElement(marker=:circle, color=category_colours[j]) for j in 1:3],
-        ["lateral centre", "midship", "midship, mast in a bay"]; position=:lb)
-    save_figure("tow_point", figure)
-end
-
-"""
-    print_tow_point(measure, names, savings, markers)
-
-Print the mean saving in `measure` of each tow point of `markers` over all classes and
-routes of `savings`, its mean, least and largest loss [% points] against the bow, and
-the loss of the last of `markers` for each class of `names` on each route.
-"""
-function print_tow_point(measure, names, savings, markers)
-    for (tow, label) in markers
-        losses = [saving["bow"] - saving[tow] for saving in savings]
-        @printf("  %s saving at %s: %.1f %%, loss against the bow %.2f (%.2f to %.2f)\n",
-            measure, label, mean(saving[tow] for saving in savings), mean(losses),
-            extrema(losses)...)
-    end
-    tow, label = last(markers)
-    for (i, name) in enumerate(names)
-        losses = [saving["bow"] - saving[tow] for saving in savings[i, :]]
-        println("    $name, $measure loss at $label: ",
-            join(round.(losses; digits=1), ", "))
-    end
 end
 
 """
@@ -1917,18 +1728,19 @@ function median_units(table, class, drive, rig)
 end
 
 """
-    unit_count_axis(cell, row_limits)
+    unit_count_axis(cell, rigs, row_limits)
 
-Axis in `cell` with one column per rig, named upright in the rig's colour and just wide
-enough to keep the names apart, its rows `row_limits` matching the axis beside it.
+Axis in `cell` with one column per rig of `rigs`, pairs of index in `rig_names` and name,
+named upright in the rig's colour and just wide enough to keep the names apart, its rows
+`row_limits` matching the axis beside it.
 """
-function unit_count_axis(cell, row_limits)
-    return Axis(cell; width=length(rig_names) * (text_size + tick_gap),
-        xlabel="number of units", xticks=(eachindex(rig_names), collect(rig_names)),
+function unit_count_axis(cell, rigs, row_limits)
+    return Axis(cell; width=length(rigs) * (text_size + tick_gap),
+        xlabel="number\nof units", xticks=(eachindex(rigs), last.(rigs)),
         xticksvisible=false, xticklabelrotation=π / 2,
-        xticklabelcolor=palette[eachindex(rig_names)],
+        xticklabelcolor=palette[first.(rigs)],
         yticksvisible=false, yticklabelsvisible=false, yreversed=true,
-        limits=((0.5, length(rig_names) + 0.5), row_limits))
+        limits=((0.5, length(rigs) + 0.5), row_limits))
 end
 
 """
@@ -1940,7 +1752,7 @@ dashed line named in the legend, and beside each panel the median number of unit
 rig at its best size, each column named in the rig's colour.
 """
 function class_size_figure()
-    table = read_table(data_file("classes.csv"))
+    table = compared_table()
     names = class_order(table)
     routes_seen = unique(table["route"])
     figure = Figure(size=(page_width, 285))
@@ -1957,17 +1769,18 @@ function class_size_figure()
             yticks=(eachindex(names), names), yreversed=true,
             yticklabelsvisible=column == 1, limits=((100, area_limit), row_limits))
         vlines!(axis, kite_bound; color=palette[1], linestyle=:dash, linewidth=rule_width)
-        counts = unit_count_axis(figure[1, 2 * column], row_limits)
+        rigs = single_rigs(table)
+        counts = unit_count_axis(figure[1, 2 * column], rigs, row_limits)
         colgap!(figure.layout, 2 * column - 1, pt(4))
-        for (j, kind) in enumerate(rig_names), (i, name) in enumerate(names)
+        for (slot, (j, kind)) in enumerate(rigs), (i, name) in enumerate(names)
             areas = filter(isfinite, [best_area(table, name, route, drive, kind)
                                       for route in routes_seen])
             isempty(areas) && continue
-            y = i + rig_offset(j, 0.22)
+            y = i + rig_offset(slot, length(rigs), 0.22)
             rangebars!(axis, [y], [minimum(areas)], [maximum(areas)]; direction=:x,
                 color=(palette[j], 0.6))
             scatter!(axis, [geometric_mean(areas)], [y]; color=palette[j])
-            text!(counts, j, i; text=string(median_units(table, name, drive, kind)),
+            text!(counts, slot, i; text=string(median_units(table, name, drive, kind)),
                 fontsize=note_size, align=(:center, :center), color=palette[j])
         end
     end
@@ -1979,18 +1792,18 @@ end
 """
     winner_map_figure()
 
-The [`fleet_band`](@ref) of every ship class and route, deadweight-limited classes in the
-top row and space-limited ones below, one column per drive, coloured by the rig that
+The [`fleet_band`](@ref) of every ship class and route, classes with a free deck in the top
+row and those with cargo on deck below, one column per drive, coloured by the rig that
 leads, hatched in the colours of the two best where they are level and grey where no rig
 clearly saves, and labelled with the best cost saving [%].
 """
 function winner_map_figure()
-    table = class_table()
-    groups = limit_groups(table)
+    table = compared_table()
+    groups = deck_groups(table)
     route_names_seen = route_order
     bands = Set{String}()
     figure = Figure(size=(page_width, 400))
-    for (row, (limit, names)) in enumerate(groups), (column, (drive, title)) in
+    for (row, (label, names)) in enumerate(groups), (column, (drive, title)) in
                                                      enumerate(drive_panels)
         axis = Axis(figure[row, column];
             title=row == 1 ? title : "",
@@ -2000,7 +1813,7 @@ function winner_map_figure()
             yticklabelsvisible=column == 1, xticklabelsvisible=row == length(groups),
             xticksvisible=row == length(groups),
             xticklabelrotation=π / 4)
-        column == 1 && Label(figure[row, 0], "$limit-limited"; rotation=π / 2,
+        column == 1 && Label(figure[row, 0], label; rotation=π / 2,
             tellheight=false)
         cells = fleet_cells(table, drive)
         for (i, route) in enumerate(route_names_seen), (k, name) in enumerate(names)
@@ -2099,7 +1912,7 @@ function fleet_total_label(name, split, measure)
 end
 
 "colour of the rig `rig` of [`rig_names`](@ref)"
-rig_colour(rig) = palette[findfirst(==(rig), rig_names)]
+rig_colour(rig) = palette[findfirst(==(rig), class_rigs)]
 
 """
     level_fill(rig, other; background=(rig_colour(rig), 0.55))
@@ -2131,7 +1944,7 @@ fill_entry(fill::NamedTuple) = hatched_entry(fill.background, fill.stripe)
 band_entry(band) = fill_entry(fleet_colours()[band])
 
 "colours of the [`fleet_bands`](@ref): those of the rigs, level hatched, none grey"
-fleet_colours() = Dict((rig => rig_colour(rig) for rig in rig_names)...,
+fleet_colours() = Dict((rig => rig_colour(rig) for rig in class_rigs)...,
     "level" => level_fill("kite", "rotors"), "none" => RGBf(0.8, 0.8, 0.8))
 
 "pitch [figure units] of the stripes of [`hatch!`](@ref)"
@@ -2214,7 +2027,7 @@ The yearly cost of carrying the fleet's cargo split by the rig that lowers it mo
 and the yearly cost the rigs save there split by rig (b), a bar per drive with its total.
 """
 function fleet_share_figure()
-    table = class_table()
+    table = compared_table()
     splits = [(drive, fleet_split_of(table, drive)) for (drive, _) in drive_labels]
     figure = Figure(size=(page_width, 250))
     classes = length(first(fleet_work()))
@@ -2235,13 +2048,113 @@ function fleet_share_figure()
     shown = [band for band in fleet_bands
              if any(getfield(split[band], measure) > 0
                     for (_, split) in splits, (measure, _, _) in panels)]
-    names = Dict((rig => rig_label(rig) for rig in rig_names)...,
+    names = Dict((rig => rig_label(rig) for rig in class_rigs)...,
         "level" => "two rigs level within the error",
         "none" => "no rig saves beyond the error")
     Legend(figure[3, 1], [band_entry(band) for band in shown],
         [names[band] for band in shown]; orientation=:horizontal)
     rowgap!(figure.layout, 2, pt(3))
     save_figure("fleet_share", figure)
+end
+
+"""
+    fleet_margin_figure()
+
+Per drive, two bars for each rig of the [`fleet_margins`](@ref) of every rig of the class
+study: what it saves a year against no rig on the classes and routes it is fitted to, pale,
+and the part of that it saves over the next best rig, solid, with its error; and under it
+its [`rig_markets`](@ref) there, sold once, grey, and recurring, hatched, with its error.
+"""
+function fleet_margin_figure()
+    table = class_table()
+    figure = Figure(size=(column_width, 220))
+    for (k, (drive, title)) in enumerate(drive_panels)
+        margins = fleet_margins(fleet_cells(table, drive))
+        markets = rig_markets(table, margins)
+        rigs = [rig for rig in class_rigs if haskey(margins, rig)]
+        axis = Axis(figure[k, 1]; title, yticks=(eachindex(rigs), rig_label.(rigs)),
+            xlabel=k == length(drive_panels) ? "billion USD a year" : "",
+            ygridvisible=false, yticksize=0)
+        for (i, rig) in enumerate(rigs)
+            j = findfirst(==(rig), class_rigs)
+            margin_bar!(axis, i - 0.2, margins[rig], j)
+            market_bar!(axis, i + 0.2, markets[rig])
+        end
+        high = 1e-9maximum(entry.saved for entry in values(margins))
+        limits!(axis, 0, 1.9high, length(rigs) + 0.5, 0.5)
+    end
+    rowgap!(figure.layout, 1, pt(3))
+    save_figure("fleet_margin", figure)
+end
+
+"""
+    margin_bar!(axis, y, margin, j)
+
+Draw on `axis` at `y` the [`fleet_margins`](@ref) entry `margin` of the `j`th rig of
+[`class_rigs`](@ref): its saving against no rig, pale, and its margin over the next best,
+solid, with its error, labelled.
+"""
+function margin_bar!(axis, y, margin, j)
+    (; saved, margin, margin_error) = margin
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9saved, 0.34), range_colour(j))
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9margin, 0.34), palette[j])
+    error_bar!(axis, y, margin, margin_error)
+    text!(axis, 1e-9saved, y; text=margin_label(margin, margin_error, saved),
+        align=(:left, :center), fontsize=note_size,
+        offset=clear_offset((:left, :center), pt(2.5)))
+end
+
+"""
+    market_bar!(axis, y, market)
+
+Draw on `axis` at `y` the [`market_sum`](@ref) `market`: what the rig's makers sell a year
+once, grey, and recurring, hatched, with the error of the recurring, labelled.
+"""
+function market_bar!(axis, y, market)
+    (; once, recurring, error) = market
+    grey = style_colour("guide")
+    fill_rect!(axis, Rect2f(0, y - 0.17, 1e-9once, 0.34), grey)
+    fill_rect!(axis, Rect2f(1e-9once, y - 0.17, 1e-9recurring, 0.34),
+        (background=white, stripe=grey))
+    error_bar!(axis, y, once + recurring, error)
+    text!(axis, 1e-9(once + recurring + error), y; text=market_label(market),
+        align=(:left, :center), fontsize=note_size,
+        offset=clear_offset((:left, :center), pt(2.5)))
+end
+
+"draw on `axis` at `y` the error bar of `value` ± `error` [USD a year]"
+error_bar!(axis, y, value, error) =
+    rangebars!(axis, [y], [1e-9(value - error)], [1e-9(value + error)]; direction=:x,
+        color=:black, whiskerwidth=pt(3))
+
+"""
+    margin_label(margin, error, saved)
+
+Label of a rig's `margin` [USD a year] over the next best, as an [`estimate_text`](@ref),
+with its `error` to the same place, of its `saved` [USD a year] against no rig.
+"""
+margin_label(margin, error, saved) = @sprintf("USD %s bn of %s bn",
+    error_text(margin, error), estimate_text(1e-9saved))
+
+"""
+    market_label(market)
+
+Label of a [`market_sum`](@ref) `market` [USD a year]: what the rig's makers sell, and of
+that the recurring part with its error.
+"""
+market_label((; once, recurring, error)) = @sprintf("makers USD %s bn, %s recurring",
+    estimate_text(1e-9(once + recurring)), error_text(recurring, error))
+
+"""
+    error_text(value, error)
+
+`value` [USD] in billions as an [`estimate_text`](@ref), with its `error` to the same place
+where it does not round to 0 there.
+"""
+function error_text(value, error)
+    places = max(0, 1 - floor(Int, log10(abs(rounded_estimate(1e-9value)))))
+    iszero(round(1e-9error; digits=places)) && return estimate_text(1e-9value)
+    return @sprintf("%s ± %.*f", estimate_text(1e-9value), places, 1e-9error)
 end
 
 """
@@ -2267,8 +2180,9 @@ function season_figure()
     ship = ("drive" => "ammonia", "length" => 140.0)
     savings = Dict(name => month_savings(routes_table, departures, name, ship)
                    for name in unique(routes_table["route"]))
+    rigs = study_rigs(routes_table)
     names = [name for name in route_order if haskey(savings, name) &&
-                 all(!isempty(savings[name][rig]) for rig in rig_names)]
+                 all(!isempty(savings[name][rig]) for (_, rig) in rigs)]
     isempty(names) && error("no route of the 140 m e-ammonia ship has departures of " *
                             "every rig")
     figure = Figure(size=(column_width, 190))
@@ -2276,26 +2190,73 @@ function season_figure()
         title=join(route_label.(names), ", "), limits=((0.4, 12.6), nothing),
         xticks=(1:12, ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]))
     reference_line!(axis)
-    for (j, rig) in enumerate(rig_names)
+    for (slot, (j, rig)) in enumerate(rigs)
         route_means = [[mean(get(savings[name][rig], month, [NaN])) for name in names]
                        for month in 1:12]
         shown = findall(means -> all(isfinite, means), route_means)
-        x = shown .+ rig_offset(j, 0.22)
+        x = shown .+ rig_offset(slot, length(rigs), 0.22)
         rangebars!(axis, x, minimum.(route_means[shown]), maximum.(route_means[shown]);
             color=(palette[j], 0.6), whiskerwidth=pt(3))
-        lines!(axis, (1:12) .+ rig_offset(j, 0.22), mean.(route_means);
+        lines!(axis, (1:12) .+ rig_offset(slot, length(rigs), 0.22), mean.(route_means);
             color=(palette[j], 0.6), linewidth=pt(0.8))
         scatter!(axis, x, mean.(route_means[shown]); color=palette[j])
     end
-    Legend(figure[2, 1], [MarkerElement(color=palette[j], marker=:circle)
-                          for j in eachindex(rig_names)], collect(rig_label.(rig_names));
+    Legend(figure[2, 1], [MarkerElement(color=palette[j], marker=:circle) for (j, _) in rigs],
+        [rig_label(rig) for (_, rig) in rigs];
         orientation=:horizontal)
     rowgap!(figure.layout, 1, pt(4))
     save_figure("season", figure)
 end
 
+"""
+    speed_choice_figure()
+
+Cost-optimal speed of the 140 m ship in steady wind with each reference rig, a group of
+rows per drive, the median over the winds of speed_choice.csv: from the speed without a rig
+(line) to that with the rig (filled), with the rig's force held at its value at the speed
+without a rig (ring) and the speed that held force alone gives (cross).
+"""
+function speed_choice_figure()
+    table = read_table(data_file("speed_choice.csv"))
+    rigs = filter(((_, rig),) -> rig != "none", study_rigs(table))
+    median_speed(drive, rig, column) =
+        median(table[column][rows(table, "drive" => drive, "rig" => rig)])
+    group = length(rigs) + 1
+    row(k, i) = (k - 1) * group + i
+    figure = Figure(size=(column_width, 170))
+    axis = Axis(figure[1, 1]; xlabel="speed [kn]", yreversed=true, ygridvisible=false,
+        yticks=([row(k, i) for k in eachindex(drive_labels) for i in eachindex(rigs)],
+            repeat(rig_label.(last.(rigs)), length(drive_labels))))
+    for (k, (drive, label)) in enumerate(drive_labels)
+        bare = median_speed(drive, last(first(rigs)), "bare")
+        lines!(axis, [bare, bare], [row(k, 0.5), row(k, length(rigs) + 0.5)];
+            color=:black, linewidth=goal_width)
+        text!(axis, bare, row(k, 1); text=label, align=(:right, :center),
+            fontsize=note_size, offset=clear_offset((:right, :center), pt(3)))
+        for (i, (j, rig)) in enumerate(rigs)
+            speed(column) = median_speed(drive, rig, column)
+            lines!(axis, [bare, speed("free")], fill(row(k, i), 2); color=palette[j],
+                linewidth=line_width)
+            scatter!(axis, speed("held"), row(k, i); color=white, strokecolor=palette[j],
+                strokewidth=outline_width, markersize=mean_marker_size)
+            scatter!(axis, speed("sailing"), row(k, i); color=palette[j], marker=:xcross)
+            scatter!(axis, speed("free"), row(k, i); color=palette[j])
+        end
+    end
+    ylims!(axis, row(length(drive_labels), length(rigs)) + 0.6, row(1, 0.4))
+    grey = :gray30
+    Legend(figure[2, 1],
+        [LineElement(color=:black, linewidth=goal_width), MarkerElement(color=grey,
+             marker=:circle), MarkerElement(color=white, strokecolor=grey, marker=:circle,
+             strokewidth=outline_width, markersize=mean_marker_size),
+         MarkerElement(color=grey, marker=:xcross)],
+        ["no rig", "with rig", "force held", "force alone"]; orientation=:horizontal)
+    rowgap!(figure.layout, 1, pt(4))
+    save_figure("speed_choice", figure)
+end
+
 "routes in the order the paper names them"
-route_order = ["caribbean", "new_york", "bilbao", "dakar", "houston", "tubarao"]
+route_order =["caribbean", "new_york", "bilbao", "dakar", "houston", "tubarao"]
 
 """
     month_savings(routes_table, departures, name, ship)
@@ -2331,27 +2292,6 @@ departure_costs(table, conditions...) =
     Dict(Date(table["date"][k]) => table["cost"][k] for k in rows(table, conditions...))
 
 """
-    spread_labels(positions, gap, low, high)
-
-`positions` moved apart where needed so that neighbours stand at least `gap` apart, in the
-same order, each group centred where it was and then pushed within `low` to `high`.
-"""
-function spread_labels(positions, gap, low, high)
-    order = sortperm(positions)
-    placed = positions[order]
-    for _ in eachindex(placed), i in 2:length(placed)
-        overlap = gap - (placed[i] - placed[i - 1])
-        overlap > 0 || continue
-        placed[i - 1] -= overlap / 2
-        placed[i] += overlap / 2
-    end
-    count = length(placed)
-    placed .= min.(placed, high .- (count .- (1:count)) .* gap)
-    placed .= max.(placed, low .+ (0:(count - 1)) .* gap)
-    return placed[invperm(order)]
-end
-
-"""
     premium_figure()
 
 Share of the cost premium of an e-ammonia ship over a VLSFO ship without a rig that the
@@ -2360,8 +2300,9 @@ a bar over the shares at the corners of the ranges of the e-ammonia and VLSFO pr
 """
 function premium_figure()
     designs = read_table(data_file("designs.csv"))
-    corners = [fuel_repriced(designs, Dict("ammonia" => ammonia, "vlsfo" => vlsfo))
-               for ammonia in (:low, :high), vlsfo in (:low, :high)]
+    corners = [fuel_repriced(designs, fuel_factor.(designs["drive"], Ref(bounds)))
+               for bounds in (Dict("ammonia" => ammonia, "vlsfo" => vlsfo)
+                              for ammonia in (:low, :high), vlsfo in (:low, :high))]
     figure = Figure(size=(column_width, 165))
     lengths = sort(unique(designs["length"]))
     axis = Axis(figure[1, 1]; xlabel="ship length [m]",
@@ -2407,27 +2348,14 @@ fuel_factor(drive, bounds) =
     haskey(bounds, drive) ? input_factor(fuel_price_inputs[drive], bounds[drive]) : 1.0
 
 """
-    fuel_repriced(designs, bounds)
-
-`designs` with the cost of each row of a drive in `bounds`, a Dict of drive to `:low` or
-`:high`, at that bound of the price of its fuel.
-"""
-function fuel_repriced(designs, bounds)
-    repriced = copy(designs)
-    factors = fuel_factor.(designs["drive"], Ref(bounds))
-    repriced["cost"] = designs["cost"] .+ designs["fuel_cost"] .* (factors .- 1)
-    return repriced
-end
-
-"""
     breakdown_factors(drive, bound)
 
-Factors on the parts of the [`breakdown_figure`](@ref) with the fuel price of `drive`, the
-crew cost and the cargo interest at `bound`, `:low` or `:high`.
+Factors on the parts of the [`breakdown_figure`](@ref) with the fuel price of `drive` and
+the cargo interest at `bound`, `:low` or `:high`.
 """
-breakdown_factors(drive, bound) = [input_factor(fuel_price_inputs[drive], bound), 1, 1,
-    input_factor(:crew_cost, bound), 1,
-    input_factor(:cargo_value, bound) * input_factor(:discount_rate, bound)]
+breakdown_factors(drive, bound) =
+    [input_factor(fuel_price_inputs[drive], bound), 1, 1, 1, 1,
+        input_factor(:cargo_value, bound) * input_factor(:discount_rate, bound)]
 
 """
     breakdown_figure()
@@ -2505,28 +2433,30 @@ end
 """
     cargo_cost_figure()
 
-Cost saving of the best size of each rig on e-ammonia for each ship class, per cargo-limit
-group: the saving as it stands, solid, and what the cargo its rig displaces costs, pale,
-which together make the saving if the ship carried its cargo as without a rig.
+Cost saving of the best size of each rig on e-ammonia for each ship class, per
+[`deck_groups`](@ref) group: the saving as it stands, solid, and what the cargo its rig
+displaces costs, pale, which together make the saving if the ship carried its cargo as
+without a rig.
 """
 function cargo_cost_figure()
-    table = read_table(data_file("classes.csv"))
-    groups = limit_groups(table)
+    table = compared_table()
+    groups = deck_groups(table)
+    rigs = single_rigs(table)
     figure = Figure(size=(page_width, 235))
     largest = maximum(length.(last.(groups)))
     cells = [figure[1, 1], GridLayout(figure[1, 2])]
-    axes = map(enumerate(groups)) do (column, (limit, names))
+    axes = map(enumerate(groups)) do (column, (label, names))
         axis = Axis(column == 1 ? cells[1] : cells[2][1, 1];
-            title="($(Char('a' + column - 1))) $limit-limited", xlabel="cost saving [%]",
+            title="($(Char('a' + column - 1))) $label", xlabel="cost saving [%]",
             yticks=(eachindex(names), names), yreversed=true,
             limits=(nothing, (0.45, length(names) + 0.55)))
-        for (j, rig) in enumerate(rig_names), (i, name) in enumerate(names)
+        for (slot, (j, rig)) in enumerate(rigs), (i, name) in enumerate(names)
             gross, net = gross_and_net_saving(table, name, "ammonia", rig)
-            y = i + rig_offset(j, 0.26)
+            y = i + rig_offset(slot, length(rigs), 0.26)
             barplot!(axis, [y], [net]; direction=:x, color=palette[j],
-                width=rig_bar_width(0.26))
+                width=rig_bar_width(0.26, length(rigs)))
             barplot!(axis, [y], [gross]; direction=:x, fillto=net, color=(palette[j], 0.3),
-                width=rig_bar_width(0.26))
+                width=rig_bar_width(0.26, length(rigs)))
         end
         reference_line!(axis; vertical=true)
         xlims!(axis, 0, nothing)
@@ -2534,9 +2464,9 @@ function cargo_cost_figure()
     end
     linkxaxes!(axes...)
     Legend(cells[2][2, 1],
-        [[PolyElement(color=palette[j]) for j in eachindex(rig_names)],
-         [PolyElement(color=(palette[j], 0.3)) for j in eachindex(rig_names)]],
-        fill(collect(rig_label.(rig_names)), 2), ["saving", "lost to cargo"];
+        [[PolyElement(color=palette[j]) for (j, _) in rigs],
+         [PolyElement(color=(palette[j], 0.3)) for (j, _) in rigs]],
+        fill([rig_label(rig) for (_, rig) in rigs], 2), ["saving", "lost to cargo"];
         orientation=:horizontal, nbanks=3, titleposition=:top, tellheight=false,
         halign=:right, valign=:bottom, margin=(0, 0, 0, 0))
     Makie.update_state_before_display!(figure)
@@ -2552,7 +2482,7 @@ wings built, and the median number of wing and rotor units against the most roto
 service, the geometric mean over the routes and its range for the area.
 """
 function large_rigs_figure()
-    table = read_table(data_file("classes.csv"))
+    table = read_classes(data_file("classes.csv"))
     names = class_order(table)
     routes_seen = unique(table["route"])
     flat_per_projected = 160 / 125
@@ -2560,13 +2490,13 @@ function large_rigs_figure()
     designed = (1000 / flat_per_projected, 1040)
     marks = ((flown, "flown"), (first(designed), "designed"))
     rotors_in_service = 5
-    foot, gap, cut_size = length(names) + 0.5, pt(3), pt(5)
+    gap, cut_size = pt(3), pt(5)
     rows = (-1.2, length(names) + 0.7)
     figure = Figure(size=(page_width, 225))
     areas = Axis(figure[1, 1]; title="(a) best kite area",
-        doubling_axis(:x, 125, 32000)..., xlabel=square_metres("projected area [", "]"),
+        doubling_axis(:x, 125, bound)..., xlabel=square_metres("projected area [", "]"),
         yticks=(eachindex(names), names), yreversed=true,
-        limits=((100, 40000), rows))
+        limits=((100, 1.4bound), rows))
     units = Axis(figure[1, 2]; title="(b) deck units at the best size", xlabel="units",
         yticks=(eachindex(names), names), yreversed=true, yticklabelsvisible=false,
         limits=((0, nothing), rows))
@@ -2577,8 +2507,8 @@ function large_rigs_figure()
         text!(areas, area, first(rows); text=label, align=(:right, :top),
             offset=(-gap, -gap), fontsize=note_size, color=:gray35)
     end
-    text!(areas, bound, foot; text="upper bound of the search", rotation=π / 2,
-        align=(:left, :top), offset=(gap, 0), fontsize=note_size, color=:gray35)
+    text!(areas, bound, first(rows); text="upper bound of the search", rotation=π / 2,
+        align=(:right, :bottom), offset=(-gap, -gap), fontsize=note_size, color=:gray35)
     for (k, (drive, _)) in enumerate(drive_panels)
         for (i, name) in enumerate(names)
             values = filter(isfinite, [best_area(table, name, route, drive, "kite")
@@ -2596,12 +2526,12 @@ function large_rigs_figure()
         end
     end
     reference_line!(units, rotors_in_service; vertical=true)
-    text!(units, rotors_in_service, foot; text="most rotors in service",
-        rotation=π / 2, align=(:left, :bottom), offset=(-gap, 0), fontsize=note_size,
-        color=:gray35)
-    for (i, name) in enumerate(names), (j, rig) in enumerate(deck_rig_names)
+    text!(units, rotors_in_service, first(rows); text="most rotors in service",
+        align=(:left, :top), offset=(gap, -gap), fontsize=note_size, color=:gray35)
+    deck_rigs = filter(in(table["rig"]), deck_rig_names)
+    for (i, name) in enumerate(names), (j, rig) in enumerate(deck_rigs)
         scatter!(units, [median_units(table, name, "ammonia", rig)],
-            [i + (j - (length(deck_rig_names) + 1) / 2) * 0.25]; color=rig_colour(rig),
+            [i + (j - (length(deck_rigs) + 1) / 2) * 0.25]; color=rig_colour(rig),
             strokecolor=:white, strokewidth=rule_width)
     end
     xlims!(units, 0, nothing)
@@ -2610,8 +2540,8 @@ function large_rigs_figure()
         MarkerElement(marker=:circle, color=palette[1])], ["VLSFO", "e-ammonia"];
         position=(0.75, 1))
     axislegend(units, [MarkerElement(marker=:circle, color=rig_colour(rig))
-                       for rig in deck_rig_names],
-        collect(rig_label.(deck_rig_names)); position=:rt, orientation=:horizontal)
+                       for rig in deck_rigs],
+        collect(rig_label.(deck_rigs)); position=(1, 0.2), orientation=:horizontal)
     save_figure("large_rigs", figure)
 end
 
@@ -2633,14 +2563,15 @@ end
     capital_figure()
 
 Capital of an 85 m and a 170 m ship split into the hull with its basic drive, the extra
-cost of a dual-fuel e-ammonia engine, and the rig, with the range of each part over the
-bounds of the inputs one at a time; the fuel tank, sized by the route, is left out.
+cost of a dual-fuel e-ammonia engine, and each rig at half its size on the 140 m ship
+([`reference_rigs`](@ref)), with the range of each part over the bounds of the inputs one
+at a time; the fuel tank, sized by the route, is left out.
 """
 function capital_figure()
+    areas = Dict(rig => area / 2 for (rig, area) in reference_rigs)
     cases = [("VLSFO", :vlsfo, (;)); ("e-ammonia", :ammonia, (;));
-        [("+ $(rig_label(rig)) $(round(Int, area)) ", :ammonia, rig_size(rig, area))
-         for (rig, area) in (("kite", 1600.0), ("wings", 800.0), ("rotors", 400.0),
-             ("suction", 400.0))]]
+        [("+ $(rig_label(rig)) $(round(Int, areas[rig])) ", :ammonia,
+          rig_size(rig, areas[rig])) for rig in rig_names]]
     labels = Any[]
     values = Matrix{Float64}(undef, 0, 3)
     lows, highs = similar(values), similar(values)
@@ -2759,10 +2690,13 @@ function print_leaders(name, input, positions, savings, to_value)
                                                 leads], ", "))
 end
 
-"legend entries of the best size of each rig: a line, with a marker where `markers`"
-rig_entries(markers) = [markers ? [LineElement(; color),
-                            MarkerElement(; color, marker=:circle)] :
-                        LineElement(; color) for color in palette[eachindex(rig_names)]]
+"""
+legend entries of the best size of each rig of `rigs`, pairs of index in `rig_names` and
+name: a line, with a marker where `markers`
+"""
+rig_entries(markers, rigs) = [markers ? [LineElement(; color),
+                                  MarkerElement(; color, marker=:circle)] :
+                              LineElement(; color) for color in palette[first.(rigs)]]
 
 """
     doubling_ticks(low, high; base=125)
@@ -2884,9 +2818,10 @@ function situations_figure()
         MarkerElement(color=linestyle == :solid ? :black : :white, strokecolor=:black,
             strokewidth=rule_width, marker=:circle)]
              for (_, _, linestyle) in situation_ships]
+    rigs = study_rigs(table)
     Legend(figure[2, 3:4],
-        [rig_entries(true); ships; LineElement(color=:gray50, linewidth=rule_width)],
-        ["best " .* rig_label.(collect(rig_names));
+        [rig_entries(true, rigs); ships; LineElement(color=:gray50, linewidth=rule_width)],
+        ["best " .* rig_label.(last.(rigs));
             ["140 m, Guadeloupe", "Kamsarmax, Tubarão", "base input"]];
         tellheight=false, tellwidth=false,
         halign=:left, valign=:bottom)
@@ -2951,7 +2886,8 @@ function fuel_figure()
         return axis
     end
     rowgap!(figure.layout, 1, pt(3))
-    axislegend(axes[2], rig_entries(false), collect(rig_label.(rig_names));
+    rigs = study_rigs(table)
+    axislegend(axes[2], rig_entries(false, rigs), rig_label.(last.(rigs));
         position=:lt, orientation=:horizontal)
     styles = [fuel_styles[drive] for (_, drive) in fuel_drives]
     axislegend(axes[1], [LineElement(; color=:black, linestyle) for (_, linestyle) in styles],
@@ -2988,7 +2924,7 @@ from each band per route; (d) mean thrust over the rig's cost per day at sea.
 function wind_angle_figure()
     table = read_table(data_file("wind_angle.csv"))
     names = route_order
-    rigs = [(rig, round(Int, area)) for (rig, area) in reference_rigs]
+    rigs = [(rig, round(Int, area)) for (rig, area) in reference_rigs if rig in table["rig"]]
     figure = Figure(size=(page_width, 380))
     ticks = (eachindex(names), route_label.(names))
     time_axis = Axis(figure[1, 1]; title="(a) time at sea without a rig, out and home",
@@ -3003,39 +2939,32 @@ function wind_angle_figure()
         ylabel="thrust [kN]", yautolimitmargin=(0, 0.05),
         xticks=(eachindex(angle_bands), ["$(round(Int, low))–$(round(Int, high))°\n$name"
                                          for (name, low, high) in angle_bands]))
-    for (j, (rig, _)) in enumerate(rigs)
+    for (slot, (rig, _)) in enumerate(rigs)
         thrust = band_totals(table, rig, "thrust_hours") ./ band_totals(table, rig, "hours")
-        barplot!(thrust_axis, eachindex(angle_bands) .+ rig_offset(j, 0.27), thrust;
-            width=rig_bar_width(0.27), color=palette[j])
+        barplot!(thrust_axis, eachindex(angle_bands) .+ rig_offset(slot, length(rigs), 0.27),
+            thrust; width=rig_bar_width(0.27, length(rigs)), color=rig_colour(rig))
     end
     work_axis = Axis(figure[2, 1]; title="(c) share of each rig’s work by band",
         ylabel="share of work [%]", xticks=ticks, xticklabelrotation=π / 6)
     cost_axis = Axis(figure[2, 2]; title="(d) mean thrust per rig cost",
         ylabel="thrust per cost\n[kN per 1000 USD/day]", xticks=ticks,
         xticklabelrotation=π / 6, yautolimitmargin=(0, 0.05))
-    fixed = Dict((rig, bound) => rig_fixed_cost(rig, area, bound)
-                 for (rig, area) in reference_rigs for bound in (:value, :low, :high))
     for (i, name) in enumerate(names)
         cost(rig) = first(table["rig_cost"][rows(table, "rig" => rig, "route" => name)])
-        spread = mean(cost(rig) / fixed[(rig, :value)] for rig in deck_rig_names)
-        for (j, (rig, _)) in enumerate(rigs)
+        for (slot, (rig, _)) in enumerate(rigs)
             work = band_totals(table, rig, "work"; route=name)
-            stacked_bar!(work_axis, i + rig_offset(j, lane_offset), 100 .* work ./ sum(work),
-                rig_bar_width(lane_offset), palette[j])
+            stacked_bar!(work_axis, i + rig_offset(slot, length(rigs), lane_offset),
+                100 .* work ./ sum(work), rig_bar_width(lane_offset, length(rigs)),
+                rig_colour(rig))
             chosen = rows(table, "rig" => rig, "route" => name)
             thrust = sum(table["thrust_hours"][chosen]) / sum(table["hours"][chosen])
-            per_day(bound) = 24e-3 * (cost(rig) +
-                                      spread * (fixed[(rig, bound)] - fixed[(rig, :value)]))
-            x = i + rig_offset(j, 0.27)
-            barplot!(cost_axis, [x], [thrust / per_day(:value)]; width=rig_bar_width(0.27),
-                color=palette[j])
-            bounds = thrust ./ per_day.((:high, :low))
-            rangebars!(cost_axis, [x], [bounds[1]], [bounds[2]]; color=:black,
-                linewidth=rule_width, whiskerwidth=pt(2.5))
+            barplot!(cost_axis, [i + rig_offset(slot, length(rigs), 0.27)],
+                [thrust / (24e-3 * cost(rig))];
+                width=rig_bar_width(0.27, length(rigs)), color=rig_colour(rig))
         end
     end
     hidexdecorations!(time_axis; ticks=false, ticklabels=false)
-    Legend(figure[3, 1:2], [PolyElement(color=palette[j]) for j in eachindex(rigs)],
+    Legend(figure[3, 1:2], [PolyElement(color=rig_colour(rig)) for (rig, _) in rigs],
         [square_metres("$(rig_label(rig)) $area ") for (rig, area) in rigs];
         orientation=:horizontal)
     Legend(figure[4, 1:2], [PolyElement(color=(:gray25, alpha)) for alpha in band_alphas],
@@ -3044,19 +2973,6 @@ function wind_angle_figure()
         "true wind angle, darkest upwind in each colour";
         orientation=:horizontal, titleposition=:left)
     save_figure("wind_angle", figure)
-end
-
-"""
-    rig_fixed_cost(rig, area, bound)
-
-Fixed annual cost [USD] that `area` [m^2] of `rig` adds to the 140 m e-ammonia ship, with
-its [`rig_price_inputs`](@ref) at `bound` (`:value`, `:low` or `:high`).
-"""
-function rig_fixed_cost(rig, area, bound)
-    inputs = at_bound(assumptions, rig_price_inputs[rig], bound)
-    ship = Ship(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...), inputs)
-    bare = Ship(ShipDesign(:ammonia, 140.0), inputs)
-    return ShipCosts(ship, inputs).fixed_annual - ShipCosts(bare, inputs).fixed_annual
 end
 
 """
@@ -3132,7 +3048,7 @@ function abatement_figure()
 end
 
 "markers of the rigs, in the order of `rig_names`, told apart by shape"
-rig_markers = (:circle, :rect, :utriangle, :diamond, :dtriangle)
+rig_markers = (:circle, :rect, :utriangle, :diamond, :dtriangle, :hexagon, :star5)
 
 "marker size [figure units] of a rig of `area` [m²], growing with its logarithm"
 area_marker_size(area) = pt(1.5) + pt(0.9) * log2(area / 100)
@@ -3155,13 +3071,15 @@ end
 rig_label(rig) = get(rig_short_names, rig, rig)
 
 """
-    development_panel!(axis, table, ships, levers, rig, column)
+    development_panel!(axis, table, bias, ships, levers, rig, column)
 
 Bars in `axis` of the change of the saving of `rig` in `column` between the low and high
 bound of each of `levers`, one per ship in the colours of `category_colours`, with the
-high bound marked, and a tick in the ship's colour where neither bound moves it.
+high bound marked, a one-sided whisker at a recosted bound for what routing anew would
+gain by the recosting bias table `bias` ([`recosting_error`](@ref)), and a tick in the
+ship's colour where neither bound moves it.
 """
-function development_panel!(axis, table, ships, levers, rig, column)
+function development_panel!(axis, table, bias, ships, levers, rig, column)
     reference_line!(axis; vertical=true)
     for (k, entry) in enumerate(levers), (j, ship) in enumerate(ships)
         low, high = bound_changes(table, ship, rig, string(entry.input); column)
@@ -3175,6 +3093,13 @@ function development_panel!(axis, table, ships, levers, rig, column)
         barplot!(axis, [y], [high - low]; offset=low, direction=:x, width=0.22,
             color=category_colours[j])
         scatter!(axis, [high], [y]; marker=:vline, color=:black, markersize=pt(7))
+        for (change, bound) in ((low, :low), (high, :high))
+            gain = recosting_error(bias, string(entry.input),
+                bound_change(entry.input, bound), rig; column)
+            abs(gain) > 0.005 || continue
+            errorbars!(axis, [change], [y], [max(-gain, 0.0)], [max(gain, 0.0)];
+                direction=:x, color=:black, whiskerwidth=pt(3), linewidth=rule_width)
+        end
     end
 end
 
@@ -3184,31 +3109,37 @@ input_row_height = pt(12)
 """
     sensitivity_figure()
 
-Where development pays: for each rig the inputs of [`development_inputs`](@ref) that move
-it, largest effect on top, with the change of its saving of cost per tonne-km (left) and of
-CO2 per tonne-km (right) between the bounds of each input on each ship of the study, on one
-scale per column.
+Where development pays: for each rig of the study the inputs of
+[`development_inputs`](@ref) it varied for that rig, largest effect on top, with the change
+of its saving of cost per tonne-km (left) and of CO2 per tonne-km (right) between the
+bounds of each input on each ship of the study, on one scale per column, and at a recosted
+bound the one-sided gain of routing anew.
 """
 function sensitivity_figure()
     table = read_table(data_file("sensitivity.csv"))
+    bias = read_table(data_file("recosting_bias.csv"))
     ships = unique(table["ship"])
-    panels = [filter(entry -> rig in lever_rigs(entry), development_inputs)
-              for rig in rig_names]
-    for (levers, rig) in zip(panels, rig_names)
+    rigs = last.(study_rigs(table))
+    panels = [filter(entry -> rig in lever_rigs(entry) &&
+                                  any(ship -> all(isfinite, bound_changes(table, ship, rig,
+                                          string(entry.input))), ships),
+                  development_inputs)
+              for rig in rigs]
+    for (levers, rig) in zip(panels, rigs)
         sort!(levers; by=entry -> maximum(ship -> abs(-(bound_changes(table, ship, rig,
             string(entry.input))...)), ships))
     end
     figure = Figure(size=(page_width, page_width))
-    columns = [("cost", "change of cost saving [points]"),
-        ("carbon", rich("change of CO", subscript("2"), " saving [points]"))]
-    for (column, (name, label)) in enumerate(columns)
-        changes = [change for (levers, rig) in zip(panels, rig_names) for entry in levers
+    columns = [("cost", "change of cost saving [points]", 2),
+        ("carbon", rich("change of CO", subscript("2"), " saving [points]"), 5)]
+    for (column, (name, label, step)) in enumerate(columns)
+        changes = [change for (levers, rig) in zip(panels, rigs) for entry in levers
                    for ship in ships
                    for change in bound_changes(table, ship, rig, string(entry.input);
                        column=name) if isfinite(change)]
         low, high = min(minimum(changes), 0), max(maximum(changes), 0)
         margin = 0.06 * (high - low)
-        for (row, (rig, levers)) in enumerate(zip(rig_names, panels))
+        for (row, (rig, levers)) in enumerate(zip(rigs, panels))
             letter = 'a' + 2 * (row - 1) + column - 1
             title = column == 1 ?
                     rich("($letter) $(rig_label(rig)), cost",
@@ -3217,16 +3148,19 @@ function sensitivity_figure()
             axis = Axis(figure[row, column]; title,
                 yticks=(eachindex(levers), [entry.label for entry in levers]),
                 yticksvisible=column == 1, yticklabelsvisible=column == 1,
-                xlabel=row == length(rig_names) ? label : "",
+                xlabel=row == length(rigs) ? label : "",
+                xticks=step * (ceil(low / step):floor(high / step)),
                 limits=((low - margin, high + margin), (0.4, length(levers) + 0.6)))
-            development_panel!(axis, table, ships, levers, rig, name)
+            development_panel!(axis, table, bias, ships, levers, rig, name)
             rowsize!(figure.layout, row, Fixed(length(levers) * input_row_height))
         end
     end
-    Legend(figure[length(rig_names) + 1, 1:2],
+    Legend(figure[length(rigs) + 1, 1:2],
         [[PolyElement(color=category_colours[j]) for j in eachindex(ships)];
-            [MarkerElement(marker=:vline, color=:black, markersize=pt(7))]],
-        [short_ship.(ships); "high end of range"]; orientation=:horizontal)
+            [MarkerElement(marker=:vline, color=:black, markersize=pt(7)),
+                LineElement(color=:black, linewidth=rule_width)]],
+        [short_ship.(ships); "high end of range"; "gain of routing anew"];
+        orientation=:horizontal)
     resize_to_layout!(figure)
     save_figure("sensitivity", figure)
 end
@@ -3235,10 +3169,8 @@ end
 forecast_figure_plans = (("false", "perfect foresight"),
     ("live", "re-planned on the forecasts"))
 
-"the `k`th of one strip per rig, from the left, of the unit square of a legend patch"
-rig_patch(k) = let n = length(rig_names)
-    Point2f[((k - 1) / n, 0), (k / n, 0), (k / n, 1), ((k - 1) / n, 1)]
-end
+"the `k`th of `n` strips, from the left, of the unit square of a legend patch"
+rig_patch(k, n) = Point2f[((k - 1) / n, 0), (k / n, 0), (k / n, 1), ((k - 1) / n, 1)]
 
 """
     forecast_figure()
@@ -3251,21 +3183,22 @@ climatology and of the climatology; (d) the forecast's mean weight in the blend.
 """
 function forecast_figure()
     table = read_table(data_file("forecast_result.csv"))
+    rigs = study_rigs(table)
     figure = Figure(size=(page_width, 300))
-    axis = Axis(figure[1, 1]; xticks=(eachindex(rig_names), collect(rig_label.(rig_names))),
+    axis = Axis(figure[1, 1]; xticks=(eachindex(rigs), rig_label.(last.(rigs))),
         ylabel="cost saving [%]", title="(a) saving")
     plan_alphas = (1.0, 0.6, 0.3)[eachindex(forecast_figure_plans)]
     tops = Float64[]
     for (j, (plan, _)) in enumerate(forecast_figure_plans)
-        savings = [forecast_saving(table, rig, plan) for rig in rig_names]
+        savings = [forecast_saving(table, rig, plan) for (_, rig) in rigs]
         spreads = [100std(ratios) / sqrt(length(ratios))
-                   for ratios in forecast_ratios.(Ref(table), rig_names, plan)]
-        positions = eachindex(rig_names) .+
+                   for ratios in forecast_ratios.(Ref(table), last.(rigs), plan)]
+        positions = eachindex(rigs) .+
                     (j - (length(forecast_figure_plans) + 1) / 2) * 0.27
         routed = isfinite.(savings)
         means, errors = savings[routed], spreads[routed]
         barplot!(axis, positions[routed], means; width=0.25,
-            color=[(palette[rig], plan_alphas[j]) for rig in findall(routed)])
+            color=[(palette[k], plan_alphas[j]) for (k, _) in rigs[routed]])
         errorbars!(axis, positions[routed], means, errors; color=:black,
             whiskerwidth=pt(3), linewidth=rule_width)
         append!(tops, means .+ errors)
@@ -3274,8 +3207,9 @@ function forecast_figure()
             rotation=pi / 2, align=(:left, :center), fontsize=note_size, color=:gray30)
     end
     ylims!(axis, 0, 1.7 * maximum(tops))
-    axislegend(axis, [[PolyElement(color=(palette[rig], alpha), points=rig_patch(rig))
-                       for rig in eachindex(rig_names)] for alpha in plan_alphas],
+    axislegend(axis, [[PolyElement(color=(palette[k], alpha),
+                           points=rig_patch(slot, length(rigs)))
+                       for (slot, (k, _)) in enumerate(rigs)] for alpha in plan_alphas],
         collect(last.(forecast_figure_plans)); position=:lt)
     errors = read_table(data_file("forecast_error.csv"))
     days = errors["lead_days"]
@@ -3306,172 +3240,209 @@ end
 forecast_error_lines = (("forecast", (; color=:black)), ("blend", (; color=palette[1])),
     ("climate", (; color=:gray50, linestyle=:dash)))
 
-"rigs of the combination figure with their legend labels and colours"
-combination_rigs = (("kite", "best kite", palette[1]),
-    ("rotors", "best rotors", palette[3]),
-    ("kite+rotors", "best kite and rotors together", level_fill("kite", "rotors")))
+"""
+    effect(rig, low, high; centre=NaN, directed=true, points=Float64[])
+
+One rig's effect on a row of an effect figure [points]: its range, its best value where one
+is known or the range is a single value, whether it has a direction or scatters either way,
+and the cases it spans.
+"""
+effect(rig, low, high; centre=low == high ? low : NaN, directed=true, points=Float64[]) =
+    (; rig, low, high, centre, directed, points)
 
 """
-    combination_figure()
+    effect_rows!(axis, entries, rigs)
 
-Cost saving against no rig of the best kite, the best rotors and the best of the pairs on
-each class and drive of combination_pairs.csv, and that pair's saving over the better
-single rig against twice its noise, the root mean square of [`pair_gain_errors`](@ref), each
-as the mean over the routes with their range. Prints the means, the share of the summed
-savings the pair keeps and the noise.
+Draw on `axis` each row of `entries`, label => [`effect`](@ref)s, as one range bar per rig
+of `rigs` in its colour, with its cases as small dots and its best value as a marker, hollow
+where the effect has no direction, around a line at zero.
 """
-function combination_figure()
-    table = read_table(data_file("combination_pairs.csv"))
-    groups = vec([(ship, drive) for drive in ("vlsfo", "ammonia"), ship in pair_classes])
-    labels = ["$(replace(ship, " bulk carrier" => ""))\n$(Dict(drive_labels)[drive])"
-              for (ship, drive) in groups]
-    figure = Figure(size=(page_width, 310))
-    saving_axis = Axis(figure[1, 1]; title="(a) cost saving against no rig",
-        ylabel="cost saving [%]")
-    gain_axis = Axis(figure[2, 1]; title="(b) pair over the better single rig",
-        xticks=(eachindex(groups), labels), ylabel="extra saving [% points]")
-    linkxaxes!(saving_axis, gain_axis)
-    hidexdecorations!(saving_axis)
-    rowsize!(figure.layout, 2, Relative(0.4))
-    errors = pair_gain_errors(read_table(data_file("combination_departures.csv")))
-    gain_noise = sqrt(mean(abs2, errors))
-    hspan!(gain_axis, -2gain_noise, 2gain_noise; color=(:gray50, 0.15))
-    tops = Float64[]
-    for (group, (ship, drive)) in enumerate(groups)
-        savings = [rig_savings(table, first.(combination_rigs), "ship" => ship,
-                       "route" => string(route), "drive" => drive) for route in pair_routes]
-        for (k, (rig, _, colour)) in enumerate(combination_rigs)
-            values = [saving[rig] for saving in savings]
-            range_bar!(saving_axis, group + 0.27(k - 2), values, 0.2, colour)
-            push!(tops, maximum(values))
+function effect_rows!(axis, entries, rigs)
+    reference_line!(axis; vertical=true)
+    for (i, (_, effects)) in enumerate(entries), drawn in effects
+        y = i + rig_offset(findfirst(==(drawn.rig), rigs), length(rigs), 0.22)
+        colour = rig_colour(drawn.rig)
+        rangebars!(axis, [y], [drawn.low], [drawn.high]; direction=:x, color=colour,
+            linewidth=goal_width, whiskerwidth=whisker_width)
+        isempty(drawn.points) || scatter!(axis, drawn.points, fill(y, length(drawn.points));
+            color=colour, strokecolor=:white, strokewidth=rule_width,
+            markersize=0.7marker_size)
+        isfinite(drawn.centre) && scatter!(axis, [drawn.centre], [y];
+            color=drawn.directed ? colour : :white, strokecolor=colour,
+            strokewidth=outline_width)
+    end
+end
+
+"""
+    effect_figure(name, panels, rigs)
+
+Save as `name` a figure of one [`effect_rows!`](@ref) axis per panel of `panels`, (title,
+x label, entries, width), side by side, over a legend of `rigs` and of an effect with no
+direction.
+"""
+function effect_figure(name, panels, rigs)
+    rows_drawn = maximum(length(panel[3]) for panel in panels)
+    figure = Figure(size=(page_width, 60 + 16rows_drawn))
+    for (column, (title, xlabel, entries, width)) in enumerate(panels)
+        axis = Axis(figure[1, column]; title, xlabel, yreversed=true,
+            xticks=WilkinsonTicks(4; k_min=3, k_max=5,
+                Q=[(1.0, 1.0), (2.0, 0.7), (5.0, 0.5)]),
+            yticks=(eachindex(entries), first.(entries)),
+            limits=(nothing, (0.5, length(entries) + 0.5)))
+        colsize!(figure.layout, column, width)
+        effect_rows!(axis, entries, rigs)
+    end
+    Legend(figure[2, 1:length(panels)],
+        [[MarkerElement(marker=:circle, color=rig_colour(rig)) for rig in rigs];
+            MarkerElement(marker=:circle, color=:white, strokecolor=:gray35,
+                strokewidth=outline_width)],
+        [rig_label.(rigs); "either way"]; orientation=:horizontal)
+    rowgap!(figure.layout, 1, pt(4))
+    save_figure(name, figure)
+end
+
+"rigs of the effect figures, the three main ones"
+effect_rigs = ["kite", "wings", "rotors"]
+
+"""
+Errors of a rig's cost saving [points], as the stated saving less the better estimate, that
+method studies measured and whose code has left the repository, by row label.
+"""
+recorded_errors = [
+    "router's grid and search" =>
+        [effect("kite", -2.9, -2.4), effect("rotors", -1.3, -1.2)],
+    "one speed per edge" => [effect("kite", -3.0, -1.8; centre=-2.4),
+        effect("wings", -0.2, 0.0), effect("rotors", -0.2, 0.0)],
+    "units picked by a score" => [effect("wings", -0.3, 0.0), effect("rotors", -0.8, 0.0)],
+    "kite's pattern search" => [effect("kite", -0.34, 0.34; centre=0.0, directed=false)]]
+
+"""
+Changes of a rig's cost saving [points] if one limit of the model were otherwise, measured
+by method studies whose code has left the repository, by row label.
+"""
+recorded_limits = ["no flight drag on the kite" => [effect("kite", 1.4, 2.0)],
+    "rails and winches as on TR Lady" => [effect("rotors", -1.0, 0.0)]]
+
+"""
+    departure_errors()
+
+Standard error [points] of the mean cost saving over the departures of each of
+[`effect_rigs`](@ref) at its reference size on the 140 m e-ammonia ship to Guadeloupe, as an
+[`effect`](@ref) with no direction.
+"""
+function departure_errors()
+    table = read_table(data_file("route_departures.csv"))
+    ship = ("route" => "caribbean", "drive" => "ammonia", "length" => 140.0)
+    bare = departure_costs(table, ship..., "rig" => "none")
+    return map(effect_rigs) do rig
+        costs = departure_costs(table, ship..., "rig" => rig,
+            "area" => Dict(reference_rigs)[rig])
+        savings = [percent_saving(costs[date], bare[date]) for date in keys(costs)]
+        spread = std(savings) / sqrt(length(savings))
+        effect(rig, -spread, spread; centre=0.0, directed=false)
+    end
+end
+
+"""
+    forecast_errors()
+
+Cost saving [points] with perfect foresight less that re-planned on the forecasts, mean and
+standard error over the departures of the forecast result, per rig of
+[`effect_rigs`](@ref).
+"""
+function forecast_errors()
+    table = read_table(data_file("forecast_result.csv"))
+    return map(effect_rigs) do rig
+        gaps = 100 .* (forecast_ratios(table, rig, "live") .-
+                       forecast_ratios(table, rig, "false"))
+        centre, spread = mean(gaps), std(gaps) / sqrt(length(gaps))
+        effect(rig, centre - spread, centre + spread; centre)
+    end
+end
+
+"""
+    known_errors_figure()
+
+Each known error of a rig's saving, as the stated saving less the better estimate
+[points] of the method, on the 140 m e-ammonia ship to Guadeloupe where the paper run holds
+it, from the departures sampled, the [`recorded_errors`](@ref), the forecast result and the
+hull's side-force slope at its low bound.
+"""
+function known_errors_figure()
+    method = ["departures sampled" => departure_errors(); recorded_errors;
+        "forecasts, not foresight" => forecast_errors();
+        "hull's side force at its low bound" =>
+            [effect(rig, extrema(weak_hull_losses(rig))...) for rig in effect_rigs]]
+    effect_figure("known_errors",
+        [("", "stated less better estimate [points]", method, Auto())], effect_rigs)
+end
+
+"""
+    offered_unit_changes()
+
+Change of the cost saving [points] of wing sails and rotors on each class of
+[`offered_units`](@ref) on e-ammonia, from their cheapest size to the best with no more
+units than offered, as one [`effect`](@ref) per rig over the classes.
+"""
+function offered_unit_changes()
+    all_rows = class_rows(dirname(data_file("classes.csv")))
+    cheapest = cheapest_rows(all_rows)
+    return map(("wings", "rotors")) do rig
+        changes = map(collect(offered_units)) do (name, units)
+            ours = [row for row in all_rows if row.class == name && row.drive == "ammonia"]
+            bare = Dict(row.route => row for row in ours if row.rig == "none")
+            best = mean(saving(cheapest[(name, "ammonia", route, rig)], bare[route])
+                        for route in keys(bare))
+            100(offered_saving([row for row in ours if row.rig == rig], bare, units) - best)
         end
-        gains = pair_gain.(savings)
-        range_bar!(gain_axis, group, gains, 0.32, level_fill("kite", "rotors"))
-        print_combination(ship, drive, savings, gains)
+        effect(rig, extrema(changes)...; points=changes)
     end
-    @printf("  noise of the extra saving %.2f points, %.2f to %.2f by design\n",
-        gain_noise, extrema(errors)...)
-    for axis in (saving_axis, gain_axis)
-        reference_line!(axis)
-    end
-    ylims!(saving_axis, nothing, 1.4maximum(tops))
-    ylims!(gain_axis, -1.6 * 2gain_noise, nothing)
-    text!(gain_axis, length(groups) + 0.5, -2gain_noise;
-        text="twice its standard error", align=(:right, :top),
-        offset=clear_offset((:right, :top), pt(2)), fontsize=note_size, color=:gray35)
-    capped = Point2f[(0.35, 0), (0.65, 0), (0.5, 0), (0.5, 1), (0.35, 1), (0.65, 1)]
-    entries = [[fill_entry(colour) for (_, _, colour) in combination_rigs];
-        LineElement(points=capped, color=:black, linewidth=0.8)]
-    axislegend(saving_axis, entries, [collect(getindex.(combination_rigs, 2));
-        "range over the two routes"]; position=:lt)
-    save_figure("combination", figure)
 end
 
 """
-    range_bar!(axis, x, values, width, fill)
+    model_limits_figure()
 
-Bar of `width` at `x` to the mean of `values`, filled by [`fill_rect!`](@ref) with `fill`,
-with a range bar from their least to their largest.
+Change of each rig's cost saving [points] if one limit of the model were otherwise: the
+kite with no extra launch wind in a rough sea over the sea-effect study's ships, the kite on
+the power law fitted to ERA5 instead of its hourly wind on the wind height study's
+departures, wing sails and rotors with no more units than makers offer, and the
+[`recorded_limits`](@ref).
 """
-function range_bar!(axis, x, values, width, fill)
-    fill_rect!(axis, Rect2f(x - width / 2, 0, width, mean(values)), fill;
-        strokecolor=:gray20, strokewidth=rule_width)
-    rangebars!(axis, [x], [minimum(values)], [maximum(values)]; color=:black,
-        whiskerwidth=4, linewidth=0.8)
+function model_limits_figure()
+    sea = read_table(study_file(:sea_effect, "sea_effect.csv"))
+    sea_changes = [sea_effect_saving(sea, ship, "none") -
+                   sea_effect_saving(sea, ship, "model") for ship in unique(sea["ship"])]
+    entries = ["no rough-sea launch wind" =>
+            [effect("kite", extrema(sea_changes)...; points=sea_changes)];
+        "one wind profile for the kite" => [wind_profile_change()];
+        "no more deck units than offered" => collect(offered_unit_changes());
+        recorded_limits]
+    effect_figure("model_limits",
+        [("", "change of cost saving [points]", entries, Auto())], effect_rigs)
 end
 
 """
-    print_combination(ship, drive, savings, gains)
+    wind_profile_change()
 
-Print the mean savings [%] of the rigs of `combination_rigs` over the routes, the mean
-and range of the combination's extra saving `gains` [% points] and the mean share of the
-summed single-rig savings it keeps where both single rigs save.
+Change of the kite's cost saving [points] over the wind height study's departures when it
+flies on the power law fitted to ERA5's mean along the routes instead of ERA5's hourly
+wind at its height, as an [`effect`](@ref) of its mean and standard error.
 """
-function print_combination(ship, drive, savings, gains)
-    means = [mean(saving[rig] for saving in savings) for (rig, _, _) in combination_rigs]
-    kept = [saving["kite+rotors"] / (saving["kite"] + saving["rotors"])
-            for saving in savings if saving["kite"] > 0 && saving["rotors"] > 0]
-    @printf("  %s, %s: saving kite %.1f, rotors %.1f, both %.1f %%; ", ship, drive,
-        means...)
-    @printf("extra %.1f (%.1f to %.1f) points; ", mean(gains), extrema(gains)...)
-    println(isempty(kept) ? "no route where both single rigs save" :
-            @sprintf("keeps %.0f %% of the summed savings", 100mean(kept)))
-end
-
-"""
-    speed_size_figure()
-
-Fuel saved by a kite free of running cost, in relative and absolute terms, and cost saved by
-the priced kite, against held ship speed at each kite size, for each ship and fuel of
-speed_size.csv: speed_size.pdf.
-"""
-function speed_size_figure()
-    table = read_table(data_file("speed_size.csv"))
-    figure = Figure(size=(page_width, 430))
-    panels = (("fuel saved [%]", "free", :fuel_percent),
-        ("fuel saved [GJ/round trip]", "free", :fuel), ("cost saved [%]", "priced",
-            :cost_percent))
-    designs = [(grid, string(drive)) for grid in speed_size_grid for drive in grid.drives]
-    labelled = []
-    for (row, (grid, drive)) in enumerate(designs)
-        shades = cgrad(:Blues, length(grid.kites) + 3; categorical=true)
-        for (column, (label, pricing, quantity)) in enumerate(panels)
-            letter = Char('a' + length(panels) * (row - 1) + column - 1)
-            short_ship = replace(grid.ship, " container ship" => "")
-            design = column == 1 ? " $short_ship, $(Dict(drive_labels)[drive])" : ""
-            axis = Axis(figure[row, column]; title="($letter)$design",
-                xlabel=row == length(designs) ? "ship speed [kn]" : "", ylabel=label,
-                xticks=collect(grid.speeds))
-            ends, drawn = Float64[], Float64[]
-            for (k, area) in enumerate(grid.kites)
-                savings = [speed_size_saving(table, grid.ship, drive,
-                               speed_size_routes(table, grid, drive, knots), "kite", area,
-                               pricing, knots) for knots in grid.speeds]
-                held = findall(!isnothing, savings)
-                values = [getproperty(savings[i], quantity) for i in held]
-                scatterlines!(axis, collect(grid.speeds)[held], values;
-                    color=shades[k + 3])
-                push!(ends, last(values))
-                append!(drawn, values)
-            end
-            column == length(panels) || continue
-            margin = 0.05 * (maximum(drawn) - minimum(drawn))
-            ylims!(axis, minimum(drawn) - margin, maximum(drawn) + margin)
-            xlims!(axis, first(grid.speeds) - 0.3,
-                last(grid.speeds) + 0.55 * (last(grid.speeds) - first(grid.speeds)))
-            push!(labelled, (axis, grid, shades, ends))
-        end
-    end
-    Makie.update_state_before_display!(figure)
-    for (axis, grid, shades, ends) in labelled
-        end_labels!(axis, last(grid.speeds), ends,
-            [square_metres("$(round(Int, area)) ") for area in grid.kites],
-            shades[(1:length(grid.kites)) .+ 3])
-    end
-    save_figure("speed_size", figure)
-end
-
-"""
-    end_labels!(axis, x, ends, texts, colours)
-
-Labels `texts` in `colours` right of the line ends at `x` and heights `ends` in `axis`,
-moved apart where they would touch and kept within its limits; the figure laid out.
-"""
-function end_labels!(axis, x, ends, texts, colours)
-    anchors = Point2f.(x, ends)
-    label = text!(axis, anchors; text=texts, color=colours, fontsize=note_size,
-        align=(:left, :center), offset=(5, 0))
-    reach = maximum(zip(Makie.string_boundingboxes(label), anchors)) do (box, anchor)
-        centre = pixel_point(axis.scene, anchor)[2]
-        max(centre - minimum(box)[2], maximum(box)[2] - centre)
-    end
-    limits = axis.finallimits[]
-    low, high = minimum(limits)[2], maximum(limits)[2]
-    per_unit = (high - low) / height(axis.scene.viewport[])
-    half = reach * per_unit
-    spread = spread_labels(ends, 2half + label_clearance * per_unit, low + half,
-        high - half)
-    label[1] = Point2f.(x, spread)
+function wind_profile_change()
+    table = read_table(study_file(:wind_height, "wind_height.csv"))
+    shear = read_table(study_file(:wind_height, "wind_shear.csv"))
+    fitted = shear["exponent"][only(rows(shear, "place" => "routes"))]
+    exponents = unique(table["exponent"][rows(table, "wind" => "profile")])
+    exponent = exponents[argmin(abs.(exponents .- fitted))]
+    cost(wind, exponent, rig) = Dict(table["departure"][row] => table["cost"][row]
+        for row in rows(table, "wind" => wind, "exponent" => exponent, "rig" => rig))
+    bare = cost("hourly", 0.0, "none")
+    days = sort(collect(keys(bare)))
+    savings(costs) = [percent_saving(costs[day], bare[day]) for day in days]
+    change = savings(cost("profile", exponent, "kite")) .-
+             savings(cost("hourly", 0.0, "kite"))
+    centre, spread = mean(change), std(change) / sqrt(length(change))
+    return effect("kite", centre - spread, centre + spread; centre)
 end
 
 """
@@ -3480,7 +3451,7 @@ end
 Lowest apparent wind against projected area for the kite of the design aspect ratio: the
 crosswind and climbing bounds at the lowest elevation, and the calm-sea launch wind the
 model uses, the larger of the climbing bound and the reported launch wind, with its range
-over the bounds of the reported launch wind and the elevation in turn.
+over the range of the reported launch wind.
 """
 function min_wind_figure()
     figure = Figure(size=(column_width, 190))
@@ -3488,16 +3459,13 @@ function min_wind_figure()
         xlabel=square_metres("projected kite area [", "]"),
         ylabel="lowest apparent wind [m/s]")
     areas = exp.(range(log(500), log(16000); length=40))
-    elevation = assumptions.entries[:kite_min_elevation]
-    elevations = deg2rad.((elevation.value, elevation.low, elevation.high))
-    bounds = one_at_a_time(assumptions, (:kite_launch_min_wind, :kite_min_elevation))
+    elevation = deg2rad(assumptions[:kite_min_elevation])
+    bounds = one_at_a_time(assumptions, (:kite_launch_min_wind,))
     winds = map(areas) do area
         model, _, _ = WindShipOpt.kite_model(area, design_aspect_ratio, assumptions)
         launches = [WindShipOpt.launch_min_wind(model, inputs) for inputs in bounds]
-        cross = [WindShipOpt.crosswind_min_wind(model, angle) for angle in elevations]
-        climb = [WindShipOpt.climbing_min_wind(model, angle) for angle in elevations]
-        (cross=cross[1], cross_low=minimum(cross), cross_high=maximum(cross),
-            climb=climb[1], climb_low=minimum(climb), climb_high=maximum(climb),
+        (cross=WindShipOpt.crosswind_min_wind(model, elevation),
+            climb=WindShipOpt.climbing_min_wind(model, elevation),
             launch=WindShipOpt.launch_min_wind(model, assumptions),
             launch_low=minimum(launches), launch_high=maximum(launches))
     end
@@ -3506,16 +3474,13 @@ function min_wind_figure()
         color=(launch_colour, 0.25))
     curves = ((:launch, launch_colour, pt(3.5)), (:climb, category_colours[2], line_width),
         (:cross, category_colours[3], line_width))
-    for (key, color, _) in curves[2:end]
-        band!(axis, areas, getindex.(winds, Symbol(key, :_low)),
-            getindex.(winds, Symbol(key, :_high)); color=(color, 0.15))
-    end
     for (key, color, linewidth) in curves
         lines!(axis, areas, getindex.(winds, key); color, linewidth)
     end
     ylims!(axis, 0, 1.35 * maximum(getindex.(winds, :launch_high)))
-    entries = [[PolyElement(color=(color, key == :launch ? 0.25 : 0.15)),
-                   LineElement(; color, linewidth)] for (key, color, linewidth) in curves]
+    entries = [key == :launch ?
+               [PolyElement(color=(color, 0.25)), LineElement(; color, linewidth)] :
+               LineElement(; color, linewidth) for (key, color, linewidth) in curves]
     axislegend(axis, entries, ["launch", "climb", "crosswind"]; position=:lt,
         orientation=:horizontal)
     save_figure("min_wind", figure)
@@ -3528,7 +3493,7 @@ Cost saving of each rig against the canopy life, the canopy price and the share 
 service, for each ship of the development study with its rig sizes held: the kite's saving
 over the swept canopy inputs, the other rigs' at their goals, and every rig's over its
 share out of service. Each goal is a vertical line over the shaded range of its input,
-and the canopy price, an estimate, a dotted line over its range.
+and the canopy price, an estimate with no range, a dotted line.
 """
 function missed_goals_figure()
     sizes = read_table(data_file("goal_sizes.csv"))
@@ -3537,16 +3502,17 @@ function missed_goals_figure()
     prices = read_table(data_file("canopy_price.csv"))
     ships = unique(service["ship"])
     sweeps = ((lives, "life"), (prices, "price"))
+    rigs = study_rigs(sizes)
     service_inputs = [assumptions.entries[Symbol(out_of_service_inputs[rig])]
-                      for rig in rig_names]
+                      for (_, rig) in rigs]
     service_goal = only(unique(input.value for input in service_inputs))
     figure = Figure(size=(page_width, 410))
     for (column, ship) in enumerate(ships)
         bare = bare_cost(sizes, ship)
-        curves = Dict(rig => share_costs(service, ship, rig) for rig in rig_names)
+        curves = Dict(rig => share_costs(service, ship, rig) for (_, rig) in rigs)
         goal = Dict(rig => percent_saving(curve_cost(curves[rig],
                 assumptions[Symbol(out_of_service_inputs[rig])]), bare)
-                    for rig in rig_names)
+                    for (_, rig) in rigs)
         axes = [Axis(figure[row, column]; xlabel, ylabel=column == 1 ? "saving [%]" : "",
                     title=row == 1 ? "($('a' + column - 1)) $ship" : "", xscale, xticks,
                     yticks=WilkinsonTicks(4; Q=[(1.0, 1.0), (5.0, 0.9), (2.0, 0.7)]),
@@ -3558,8 +3524,8 @@ function missed_goals_figure()
                     ("out of service [%]", Makie.pseudolog10,
                         [0, 1, 2, 4, 8, 16, 32, 64])))]
         goal_marks!(axes[1], assumptions.entries[:canopy_life])
-        goal_marks!(axes[2], reference_canopy_price(assumptions), canopy_price_at(:low),
-            canopy_price_at(:high); linestyle=:dot, shade=(palette[1], 0.1))
+        vlines!(axes[2], reference_canopy_price(assumptions); color=:black,
+            linewidth=goal_width, linestyle=:dot)
         goal_marks!(axes[3], 100service_goal,
             100minimum(input.low for input in service_inputs),
             100maximum(input.high for input in service_inputs))
@@ -3568,21 +3534,21 @@ function missed_goals_figure()
             picked = rows(table, "ship" => ship)
             order = sortperm(table[input][picked])
             values = table[input][picked][order]
-            for (k, rig) in enumerate(rig_names)
+            for (k, rig) in rigs
                 rig == "kite" && continue
                 hlines!(axis, goal[rig]; color=palette[k], linestyle=:dash, linewidth=1)
             end
             scatterlines!(axis, values, percent_saving.(table["cost"][picked][order], bare);
                 color=palette[1])
         end
-        for (k, rig) in enumerate(rig_names)
+        for (k, rig) in rigs
             shares, costs = curves[rig]
             scatterlines!(axes[3], 100shares, percent_saving.(costs, bare);
                 color=palette[k])
         end
         if column == 1
             price_high = maximum(prices["price"])
-            for (k, rig) in enumerate(rig_names)
+            for (k, rig) in rigs
                 rig == "kite" && continue
                 align = rig == "rotors" ? (:right, :top) : (:right, :bottom)
                 text!(axes[2], price_high, goal[rig];
@@ -3591,35 +3557,35 @@ function missed_goals_figure()
                     offset=clear_offset(align, pt(2)))
             end
             picked = rows(prices, "ship" => ship)
-            middle = picked[argmin(abs.(prices["price"][picked] .- price_high / 1.4))]
-            text!(axes[2], prices["price"][middle],
-                percent_saving(prices["cost"][middle], bare); text="kite",
+            inner = picked[sortperm(prices["price"][picked])][2:end-1]
+            savings = percent_saving.(prices["cost"][inner], bare)
+            deck_goals = [goal[rig] for (_, rig) in rigs if rig != "kite"]
+            clear = argmax([minimum(abs.(saving .- deck_goals)) for saving in savings])
+            text!(axes[2], prices["price"][inner[clear]], savings[clear]; text="kite",
                 color=palette[1], fontsize=note_size, align=(:left, :bottom),
                 offset=clear_offset((:left, :bottom), pt(3)))
         end
         column == 2 && axislegend(axes[2],
             [[PolyElement(color=(:gray50, 0.15)),
                     LineElement(color=:black, linewidth=goal_width)],
-                [PolyElement(color=(palette[1], 0.1)),
-                    LineElement(color=:black, linewidth=goal_width, linestyle=:dot)]],
-            ["goal, its range", "estimate, its range"]; position=(1, 0.6))
+                LineElement(color=:black, linewidth=goal_width, linestyle=:dot)],
+            ["goal, its range", "estimate"]; position=(1, 0.75))
     end
     save_figure("missed_goals", figure)
 end
 
 """
-    goal_marks!(axis, value, low, high; linestyle=:solid, shade=(:gray50, 0.15))
+    goal_marks!(axis, value, low, high)
 
-A vertical goal line at `value` in `linestyle` over the range from `low` to `high` shaded
-in `shade`; `goal_marks!(axis, input)` for an input of the assumptions.
+A vertical goal line at `value` over the range from `low` to `high` shaded grey;
+`goal_marks!(axis, input)` for an input of the assumptions.
 """
-function goal_marks!(axis, value, low, high; linestyle=:solid, shade=(:gray50, 0.15))
-    vspan!(axis, low, high; color=shade)
-    vlines!(axis, value; color=:black, linewidth=goal_width, linestyle)
+function goal_marks!(axis, value, low, high)
+    vspan!(axis, low, high; color=(:gray50, 0.15))
+    vlines!(axis, value; color=:black, linewidth=goal_width)
 end
 
-goal_marks!(axis, input; kwargs...) =
-    goal_marks!(axis, input.value, input.low, input.high; kwargs...)
+goal_marks!(axis, input) = goal_marks!(axis, input.value, input.low, input.high)
 
 """
     reference_line!(axis, value=0; vertical=false, linestyle=:solid)
@@ -3630,22 +3596,24 @@ reference_line!(axis, value=0; vertical=false, linestyle=:solid) =
     (vertical ? vlines! : hlines!)(axis, value; color=style_colour("guide"),
         linewidth=rule_width, linestyle)
 
-"inputs of the mass of a soft kite without its tether, each with its bound that lightens it"
-soft_mass_inputs = (canopy_flat_area_ratio=:low, canopy_rib_cloth_ratio=:low,
-    canopy_cell_width=:high, canopy_mass_overhead=:low, control_unit_mass_per_force=:low)
-
 """
-    soft_mass_bound(lightest)
+    bound_corners(names)
 
-`assumptions` with every one of [`soft_mass_inputs`](@ref) at the bound that makes a soft
-kite lightest, or heaviest where `lightest` is false.
+`assumptions` at each combination of the low and high bounds of the inputs `names`.
 """
-function soft_mass_bound(lightest)
-    return foldl(pairs(soft_mass_inputs); init=assumptions) do inputs, (name, light)
-        bound = lightest ? light : (light == :low ? :high : :low)
-        with_value(inputs, name, getfield(inputs.entries[name], bound))
-    end
+function bound_corners(names)
+    corners = Iterators.product(ntuple(_ -> (:low, :high), length(names))...)
+    return vec([foldl(zip(names, corner); init=assumptions) do inputs, (name, bound)
+                    with_value(inputs, name, getfield(inputs.entries[name], bound))
+                end for corner in corners])
 end
+
+"inputs with a range of the mass of a soft kite without its tether"
+soft_mass_inputs = (:canopy_flat_area_ratio, :canopy_chord_cells, :canopy_cloth_margin)
+
+"inputs with a range of the price of a ram-air canopy"
+canopy_price_ranged = (:canopy_cloth_base_price, :canopy_cloth_price_per_weight,
+    :canopy_cloth_series_ratio, :canopy_chord_cells, :canopy_cloth_margin)
 
 """
     soft_kite_mass(area, inputs)
@@ -3675,45 +3643,68 @@ end
 "marker of a published wing or kite that flew, was built, or was only designed"
 status_markers = Dict("flown" => :circle, "built" => :rect, "designed" => :utriangle)
 
-"the assumptions at each pair of bounds of the VTOL kite's mass and its exponent"
-rigid_mass_bounds() = [with_value(with_value(assumptions, :rigid_mass,
-                           getfield(assumptions.entries[:rigid_mass], mass)),
-                           :rigid_mass_exponent,
-                           getfield(assumptions.entries[:rigid_mass_exponent], exponent))
-                       for mass in (:low, :high), exponent in (:low, :high)]
+"""
+    lei_kite_mass(area, inputs)
+
+Mass [kg] of a leading-edge inflatable kite of projected `area` [m^2] without its tether, at
+`inputs`.
+"""
+lei_kite_mass(area, inputs) = WindShipOpt.soft_kite_mass(area, inputs[:lei_aspect_ratio],
+    1e3inputs[:lei_max_force_per_area] * area, inputs, WindShipOpt.TubeFrame())
+
+"""
+    single_skin_mass(area, inputs)
+
+Mass [kg] of a single-skin kite of projected `area` [m^2] without its tether, at `inputs`.
+"""
+single_skin_mass(area, inputs) = WindShipOpt.soft_kite_mass(area,
+    inputs[:kite_aspect_ratio], 1e3inputs[:kite_max_force_per_area] * area, inputs,
+    WindShipOpt.SingleSkin())
 
 """
     kite_mass_figure()
 
-Mass per area against area of VTOL kites and soft kites without their tether: each law at
-base inputs between its bounds, dashed beyond the largest soft kite flown and beyond MX2,
-which the VTOL kite's law is scaled from, and the published wings and kites of
-data/kite_masses.csv, its `kind`, `status`, `area` [m^2] and `mass_low` to `mass_high` [kg].
+(a) Mass per area against area of VTOL kites and the three soft kites without their tether:
+each law at base inputs between its bounds where it has them, dashed beyond the largest kite
+of its kind flown and beyond MX2, which the VTOL kite's law is scaled from, and the
+published wings and kites of data/kite_masses.csv, its `kind`, `status`, `area` [m^2] and
+`mass_low` to `mass_high` [kg]. (b) Price per area of each soft kite's canopy at base
+inputs.
 """
 function kite_mass_figure()
     published = read_table(joinpath(root, "data", "kite_masses.csv"))
-    rigid_colour, soft_colour = style_colour("vtol"), palette[1]
-    figure = Figure(size=(column_width, 200))
-    axis = Axis(figure[1, 1]; doubling_axis(:x, 2.5, 5120; base=2.5)...,
-        doubling_axis(:y, 0.125, 2048; base=0.125)...,
+    rigid_colour, soft_colour, lei_colour = style_colour("vtol"), palette[1],
+    style_colour("lei")
+    figure = Figure(size=(page_width, 210))
+    axis = Axis(figure[1, 1]; title="(a) mass", doubling_axis(:x, 2.5, 5120; base=2.5)...,
+        doubling_axis(:y, 0.125, 65536; base=0.125)...,
         xlabel=square_metres("projected area [", "]"),
-        ylabel=square_metres("mass per area [kg/", "]"), limits=(nothing, (0.08, 3000)))
+        ylabel=square_metres("mass per area [kg/", "]"), limits=(nothing, (0.08, 100000)))
     flew = published["status"] .!= "designed"
     soft = published["kind"] .== "soft"
+    largest_soft = maximum(published["area"][flew .& soft])
+    largest_lei = maximum(published["area"][published["kind"] .== "lei"])
     rigid_areas = exp.(range(log(10), log(2000); length=50))
     rigid_per_area(inputs) = WindShipOpt.rigid_kite_mass.(rigid_areas, Ref(inputs)) ./
                              rigid_areas
-    bounds = rigid_per_area.(rigid_mass_bounds())
+    bounds = rigid_per_area.(bound_corners((:rigid_mass, :rigid_mass_exponent)))
     mass_law!(axis, rigid_areas, rigid_per_area(assumptions), min.(bounds...),
         max.(bounds...), assumptions[:rigid_reference_area], rigid_colour)
     soft_areas = exp.(range(log(5), log(5000); length=50))
     per_area(inputs) = soft_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
-    mass_law!(axis, soft_areas, per_area(assumptions), per_area(soft_mass_bound(true)),
-        per_area(soft_mass_bound(false)), maximum(published["area"][flew .& soft]),
-        soft_colour)
+    soft_bounds = per_area.(bound_corners(soft_mass_inputs))
+    mass_law!(axis, soft_areas, per_area(assumptions), min.(soft_bounds...),
+        max.(soft_bounds...), largest_soft, soft_colour)
+    lei_per_area(inputs) = lei_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
+    lei_bounds = lei_per_area.(bound_corners((:lei_max_force_per_area,)))
+    mass_law!(axis, soft_areas, lei_per_area(assumptions), min.(lei_bounds...),
+        max.(lei_bounds...), largest_lei, lei_colour)
+    single = single_skin_mass.(soft_areas, Ref(assumptions)) ./ soft_areas
+    lines!(axis, soft_areas, single; color=soft_colour, linestyle=:dot)
+    kind_colours = Dict("soft" => soft_colour, "lei" => lei_colour,
+        "propellers" => rigid_colour)
     for row in eachindex(published["name"])
-        color = published["kind"][row] == "soft" ? soft_colour :
-                published["kind"][row] == "propellers" ? rigid_colour : category_colours[2]
+        color = get(kind_colours, published["kind"][row], category_colours[2])
         area = published["area"][row]
         low, high = published["mass_low"][row], published["mass_high"][row]
         rangebars!(axis, [area], [low / area], [high / area]; color)
@@ -3723,12 +3714,42 @@ function kite_mass_figure()
     statuses = ["flown", "built", "designed"]
     markers = [MarkerElement(color=:black, marker=status_markers[status])
                for status in statuses]
-    entries = [LineElement(color=rigid_colour),
-        LineElement(color=soft_colour), LineElement(color=:black, linestyle=:dash),
-        markers...]
-    axislegend(axis, entries, ["VTOL kite", "soft kite", "extrapolated", statuses...];
+    entries = [LineElement(color=rigid_colour), LineElement(color=soft_colour),
+        LineElement(color=lei_colour), LineElement(color=soft_colour, linestyle=:dot),
+        LineElement(color=:black, linestyle=:dash), markers...]
+    axislegend(axis, entries, ["VTOL kite", "ram-air kite", "LEI kite", "single-skin kite",
+            "extrapolated", statuses...];
         position=:lt, nbanks=3, rowgap=0, colgap=pt(6),
         patchsize=(pt(12), pt(6)))
+    price_axis = Axis(figure[1, 2]; title="(b) canopy price",
+        doubling_axis(:x, 20, 20480; base=20)...,
+        xlabel=square_metres("projected area [", "]"),
+        ylabel=square_metres("price per area [USD/", "]"), limits=((14, 30000), (0, 800)))
+    price_areas = exp.(range(log(14), log(30000); length=60))
+    for (frame, aspect_ratio, largest, color, linestyle) in (
+        (nothing, assumptions[:kite_aspect_ratio], largest_soft, soft_colour, :solid),
+        (WindShipOpt.TubeFrame(), assumptions[:lei_aspect_ratio], largest_lei, lei_colour,
+            :solid),
+        (WindShipOpt.SingleSkin(), assumptions[:kite_aspect_ratio], largest_soft,
+            soft_colour, :dot))
+        price_at(inputs) = WindShipOpt.canopy_price.(Ref(inputs), price_areas,
+            aspect_ratio, Ref(frame))
+        price = price_at(assumptions)
+        if isnothing(frame)
+            bounds = price_at.(bound_corners(canopy_price_ranged))
+            band!(price_axis, price_areas, min.(bounds...), max.(bounds...);
+                color=(color, 0.18))
+        end
+        built = price_areas .<= largest
+        lines!(price_axis, price_areas, ifelse.(built, price, NaN); color, linestyle)
+        lines!(price_axis, price_areas, ifelse.(built, NaN, price); color,
+            linestyle=linestyle == :solid ? :dash : :dot)
+    end
+    axislegend(price_axis, [LineElement(color=soft_colour), LineElement(color=lei_colour),
+            LineElement(color=soft_colour, linestyle=:dot),
+            LineElement(color=:black, linestyle=:dash)],
+        ["ram-air kite", "LEI kite", "single-skin kite", "extrapolated"]; position=:lt,
+        rowgap=0, patchsize=(pt(12), pt(6)))
     save_figure("kite_mass", figure)
 end
 
@@ -3769,6 +3790,245 @@ function deck_mass_figure()
     save_figure("deck_mass", figure)
 end
 
+"""
+    tank_coefficient(test, speed)
+
+Total resistance coefficient on the measured wetted surface of the model hull of the same
+dimensions, block and midship coefficients and centre of buoyancy as the towing-tank model
+`test`, a row
+of data/tank_tests.csv, at `speed` [m/s], without the correlation allowance only a
+full-size ship carries.
+"""
+function tank_coefficient(test, speed)
+    hull = Hull(test.length, test.beam, test.draft, test.block, assumptions;
+        test.centre_of_buoyancy, test.midship, test.waterline_length)
+    env = Environment(assumptions)
+    dynamic_pressure = 0.5env.water_density * speed^2
+    allowance = WindShipOpt.correlation_allowance(hull, WindShipOpt.WaveCoefficients(hull))
+    correlation = dynamic_pressure * WindShipOpt.wetted_surface(hull) * allowance
+    return (WindShipOpt.resistance(hull, env, speed) - correlation) /
+           (dynamic_pressure * test.wetted_surface)
+end
+
+"""
+    resistance_panel!(cell)
+
+Total resistance coefficient against Froude number on the waterline of each towing-tank
+model of data/tank_tests.csv, measured and of the model's hull, in the grid cell `cell`.
+"""
+function resistance_panel!(cell)
+    tests = read_rows(joinpath(root, "data", "tank_tests.csv"))
+    axis = Axis(cell; xlabel="Froude number", ylabel=L"C_T \times 10^3",
+        title="(a) calm-water resistance", limits=(nothing, (3.3, 7.0)))
+    froude(test, speed) = speed / sqrt(9.81test.waterline_length)
+    for (k, hull) in enumerate(unique(test.hull for test in tests))
+        measured = filter(test -> test.hull == hull, tests)
+        test, colour = first(measured), category_colours[k]
+        speeds = range(0.8minimum(t.speed for t in measured),
+            maximum(t.speed for t in measured); length=40)
+        lines!(axis, froude.(Ref(test), speeds),
+            1e3tank_coefficient.(Ref(test), speeds); color=colour, label=hull)
+        scatter!(axis, [froude(t, t.speed) for t in measured],
+            [t.total_coefficient for t in measured]; color=colour, label=hull)
+    end
+    axislegend(axis; position=:rt, merge=true)
+    return axis
+end
+
+"""
+    engine_panel!(cell)
+
+Specific fuel over that at full load against load of the curves of
+data/engine_part_load_tests.csv and of the model's part-load law, in the grid cell `cell`.
+"""
+function engine_panel!(cell)
+    curves = read_rows(joinpath(root, "data", "engine_part_load_tests.csv"))
+    axis = Axis(cell; xlabel="load [%]", ylabel="fuel per kWh over full load",
+        title="(b) engine at part load")
+    for name in unique(curve.curve for curve in curves)
+        points = filter(curve -> curve.curve == name, curves)
+        full = only(point.specific_fuel for point in points if point.load == 1)
+        scatterlines!(axis, [100point.load for point in points],
+            [point.specific_fuel / full for point in points]; color=:gray60,
+            markercolor=:gray60)
+    end
+    engine = WindShipOpt.Powertrain(; installed_power=1e6, unit_count=1,
+        peak_efficiency=1.0, part_load_penalty=assumptions[:part_load_penalty],
+        transmission_efficiency=1.0, hotel_load=0.0)
+    loads = range(0.25, 1; length=40)
+    lines!(axis, 100loads, inv.(WindShipOpt.unit_efficiency.(Ref(engine), loads));
+        color=:black)
+    axislegend(axis, [LineElement(color=:black),
+            [LineElement(color=:gray60), MarkerElement(color=:gray60, marker=:circle)]],
+        ["model", "MAN L21/31 test bed"]; position=:rt)
+    return axis
+end
+
+"""
+    side_force_panels!(force_cell, drag_cell)
+
+Side-force coefficient against leeway of the hulls of data/hull_centre_tests.csv, measured,
+and of data/hull_drift_tests.csv, as their fit, beside the model's hull of the same
+dimensions, in `force_cell`; the induced drag against side force of the latter, their fit
+and the model's, in `drag_cell`.
+"""
+function side_force_panels!(force_cell, drag_cell)
+    force = Axis(force_cell; xlabel="leeway [°]", ylabel=L"C_Y",
+        title="(c) hull side force")
+    drag = Axis(drag_cell; xlabel=L"C_Y", ylabel=L"C_X",
+        title="(d) drag of the leeway")
+    angles = range(0, 12; length=40)
+    captive = read_rows(joinpath(root, "data", "hull_centre_tests.csv"))
+    test = first(captive)
+    hull = Hull(test.length, test.beam, test.draft, test.block, assumptions)
+    colour = category_colours[1]
+    lines!(force, angles, WindShipOpt.side_force_coefficient.(Ref(hull), deg2rad.(angles));
+        color=colour)
+    scatter!(force, [run.leeway for run in captive], [run.side_force for run in captive];
+        color=colour)
+    fits = read_rows(joinpath(root, "data", "hull_drift_tests.csv"))
+    for (k, fit) in enumerate(fits)
+        hull = Hull(fit.length, fit.beam, fit.draft, fit.block, assumptions)
+        colour = category_colours[k + 1]
+        betas = deg2rad.(angles)
+        tested = fit.side_force_slope .* betas .+ fit.side_force_cubic .* betas .^ 3
+        lines!(force, angles, WindShipOpt.side_force_coefficient.(Ref(hull), betas);
+            color=colour)
+        lines!(force, angles, tested; color=colour, linestyle=:dash)
+        aspect_ratio = 2fit.effective_draft_ratio^2 * hull.draft / hull.length
+        model = [WindShipOpt.leeway_drag(hull, coefficient,
+                     WindShipOpt.side_force_leeway(hull, coefficient))
+                 for coefficient in tested]
+        lines!(drag, tested, model; color=colour)
+        lines!(drag, tested, tested .^ 2 ./ (π * aspect_ratio); color=colour,
+            linestyle=:dash)
+    end
+    names = [test.hull; [fit.hull for fit in fits]]
+    axislegend(force, [LineElement(color=category_colours[k]) for k in eachindex(names)],
+        names; position=:lt)
+    axislegend(drag,
+        [LineElement(color=:black), LineElement(color=:black, linestyle=:dash)],
+        ["model", "towing-tank fit"]; position=:lt)
+    return force, drag
+end
+
+"""
+    validation_ship_figure()
+
+The ship model beside measurements: calm-water resistance against towing-tank tests, the
+engine's fuel at part load against test-bed curves, and the hull's side force and the drag
+of the leeway against towing-tank and captive tests.
+"""
+function validation_ship_figure()
+    figure = Figure(size=(page_width, 330))
+    resistance_panel!(figure[1, 1])
+    engine_panel!(figure[1, 2])
+    side_force_panels!(figure[2, 1], figure[2, 2])
+    save_figure("validation_ship", figure)
+end
+
+"""
+    copenhagen_panel!(cell)
+
+Thrust coefficient of the Copenhagen's rotor against the apparent wind angle on its speed
+trial ([`copenhagen_trial`](@ref)): the trial report's fit and its points, and our rotor
+turning as on the trial, in the grid cell `cell`.
+"""
+function copenhagen_panel!(cell)
+    axis = Axis(cell; xlabel="apparent wind angle [°]", ylabel="thrust coefficient",
+        title="(a) rotor of the ferry Copenhagen")
+    rows = copenhagen_row.(range(25, 150; length=60))
+    apparent = [row[2] for row in rows]
+    lines!(axis, apparent, [row[5] for row in rows]; color=style_colour("rotors"))
+    fitted = range(20, 100; length=40)
+    lines!(axis, fitted, evalpoly.(fitted, Ref(copenhagen_trial.thrust_fit));
+        color=:black, linestyle=:dash)
+    points = copenhagen_row.(first.(copenhagen_trial.points))
+    scatter!(axis, [row[2] for row in points], [row[6] for row in points]; color=:black)
+    axislegend(axis, [LineElement(color=style_colour("rotors")),
+            [LineElement(color=:black, linestyle=:dash),
+                MarkerElement(color=:black, marker=:circle)]],
+        ["model", "speed trial"]; position=:lt)
+    return axis
+end
+
+"""
+    parity_panel!(cell)
+
+Fuel saving [%] of each ship measured at sea against ours, with its standard error over the
+departures, from the measured savings study, in the grid cell `cell`.
+"""
+function parity_panel!(cell)
+    axis = Axis(cell[1, 1]; xlabel="measured fuel saving [%]",
+        ylabel="model fuel saving [%]", title="(b) ships at sea",
+        limits=((0, 16), (0, 16)), xticks=0:4:16, yticks=0:4:16)
+    lines!(axis, [0, 16], [0, 16]; color=:gray60)
+    voyages = read_table(study_file(:measured_savings, "measured_savings.csv"))
+    beluga = read_table(study_file(:measured_savings, "beluga.csv"))
+    ships = [[(name, rig, parse.(Float64, split(first(measured_reports[source]), "--")),
+                  first(measured_voyage(voyages, source)))
+              for (source, name, _, rig) in measured_ships];
+        [("Beluga SkySails, $(round(Int, area)) m² kite", "kite", [2.5],
+             first(beluga_voyage(beluga, area)))
+         for area in beluga_crossing.areas]]
+    markers = [:circle, :rect, :utriangle, :diamond, :dtriangle, :star5]
+    entries = []
+    for ((name, rig, measured, savings), marker) in zip(ships, markers)
+        x, y = mean(measured), mean(savings)
+        error = std(savings) / sqrt(length(savings))
+        colour = style_colour(rig)
+        rangebars!(axis, [x], [y - error], [y + error]; color=colour, whiskerwidth=0,
+            linewidth=goal_width)
+        length(measured) > 1 && rangebars!(axis, [y], [minimum(measured)],
+            [maximum(measured)]; direction=:x, color=colour, whiskerwidth=0,
+            linewidth=goal_width)
+        scatter!(axis, [x], [y]; color=colour, marker)
+        push!(entries, MarkerElement(; color=colour, marker))
+    end
+    Legend(cell[1, 2], entries, first.(ships); tellheight=false)
+    return axis
+end
+
+"""
+    buoy_quantile_panel!(cell, quantity, title, unit)
+
+Quantiles of ERA5 against those measured at each of [`buoys`](@ref) over
+[`buoy_years`](@ref), of the 10 m wind where `quantity` is `:wind` and of the wave height
+where it is `:wave`, in the grid cell `cell`.
+"""
+function buoy_quantile_panel!(cell, quantity, title, unit)
+    axis = Axis(cell; xlabel="buoy $unit", ylabel="ERA5 $unit", title)
+    levels = range(0.01, 0.99; length=99)
+    top = 0.0
+    for (station, lat, lon, anemometer) in buoys
+        winds, heights = buoy_pairs(station, lat, lon, anemometer)
+        pairs = quantity == :wind ? winds : heights
+        measured = quantile(first.(pairs), levels)
+        lines!(axis, measured, quantile(last.(pairs), levels);
+            color=style_colour(quantity == :wind ? "wind" : "water"))
+        top = max(top, last(measured))
+    end
+    lines!(axis, [0, top], [0, top]; color=:gray60)
+    limits!(axis, 0, top, 0, top)
+    return axis
+end
+
+"""
+    validation_sea_figure()
+
+The whole model beside ships measured at sea and the weather beside buoys: the
+Copenhagen's rotor on its speed trial, the fuel saving of each ship of the measured savings
+study, and the quantiles of ERA5's wind and waves against the buoys on the routes.
+"""
+function validation_sea_figure()
+    figure = Figure(size=(page_width, 330))
+    copenhagen_panel!(figure[1, 1])
+    parity_panel!(figure[1, 2])
+    buoy_quantile_panel!(figure[2, 1], :wind, "(c) 10 m wind", "[m/s]")
+    buoy_quantile_panel!(figure[2, 2], :wave, "(d) wave height", "[m]")
+    save_figure("validation_sea", figure)
+end
+
 "marker of a published canopy of each `kind` in data/canopy_cells.csv"
 canopy_markers = Dict("paraglider" => :circle, "kite" => :rect, "parafoil" => :utriangle)
 
@@ -3777,8 +4037,8 @@ canopy_markers = Dict("paraglider" => :circle, "kite" => :rect, "parafoil" => :u
 
 Mean chord over cell width against mean chord of the ram-air canopies of
 data/canopy_cells.csv, its `kind`, `flat_area` [m^2], `flat_span` [m] and `cells`, and the
-rule of the model, the cells of `canopy_cell_width` at every chord between its bounds, solid
-over the mean chords of the kites the class study searches.
+rule of the model, `canopy_chord_cells` at every chord between its bounds, solid over the
+mean chords of the kites the class study searches.
 """
 function canopy_cells_figure()
     published = read_table(joinpath(root, "data", "canopy_cells.csv"))
@@ -3788,16 +4048,15 @@ function canopy_cells_figure()
     axis = Axis(figure[1, 1]; xscale=log10, yscale=log10, xlabel=L"mean chord $c$ [m]",
         ylabel=L"chord over cell width $c/w$",
         xticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        yticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
-        limits=(nothing, (0.8, 300)))
+        yticks=([3, 10, 30], ["3", "10", "30"]), limits=(nothing, (2.5, 60)))
     kite_areas = size_bounds(first(values(ship_classes())))["kite"]
     kite_chords = sqrt.(collect(kite_areas) ./ assumptions[:kite_aspect_ratio])
     vspan!(axis, kite_chords...; color=(:gray50, 0.15))
     line_chords = sort([exp.(range(log(0.8), log(160); length=60)); kite_chords...])
-    width = assumptions.entries[:canopy_cell_width]
-    band!(axis, line_chords, line_chords ./ width.high, line_chords ./ width.low;
-        color=(palette[1], 0.18))
-    rule = line_chords ./ width.value
+    cells = assumptions.entries[:canopy_chord_cells]
+    band!(axis, line_chords, fill(cells.low, length(line_chords)),
+        fill(cells.high, length(line_chords)); color=(palette[1], 0.18))
+    rule = fill(cells.value, length(line_chords))
     searched = minimum(kite_chords) .<= line_chords .<= maximum(kite_chords)
     beyond = .!(minimum(kite_chords) .< line_chords .< maximum(kite_chords))
     lines!(axis, line_chords, ifelse.(searched, rule, NaN); color=palette[1])
@@ -3813,5 +4072,148 @@ function canopy_cells_figure()
         PolyElement(color=(:gray50, 0.15))]
     axislegend(axis, entries, [kinds..., "model", "kites searched"]; position=:lt,
         nbanks=2, rowgap=0, colgap=pt(6), patchsize=(pt(12), pt(6)))
-    save(joinpath(figures, "canopy_cells.pdf"), figure; pt_per_unit=print_scale)
+    save_figure("canopy_cells", figure)
+end
+
+"""
+    input_source_panels
+
+Panels of [`input_sources_figure`](@ref): a title, the column, each input with the name of
+its row of this paper, the axis label, the scale of the values shown, and the ticks of a
+logarithmic axis or `nothing` for a linear one.
+"""
+input_source_panels = [
+    (title="(a) wing sail, highest lift coefficient", column=1,
+        inputs=[:wing_max_lift_coefficient => "this paper"], xlabel=L"C_{L,\max}",
+        scale=1, ticks=nothing),
+    (title="(b) exponent of mass over height", column=1,
+        inputs=[:rotor_mass_exponent => "rotors, this paper",
+            :wing_mass_exponent => "wing sails, this paper",
+            :suction_mass_exponent => "suction sails, this paper",
+            :rigid_mass_exponent => "VTOL kite, this paper"], xlabel=L"exponent $k$, $n$",
+        scale=1, ticks=nothing),
+    (title="(c) single-skin kite, share of the glide ratio", column=1,
+        inputs=[:single_skin_glide_factor => "this paper"], xlabel="share of a double skin",
+        scale=1, ticks=nothing),
+    (title="(d) kite, projected aspect ratio", column=2,
+        inputs=[:kite_aspect_ratio => "this paper"], xlabel="aspect ratio", scale=1,
+        ticks=nothing),
+    (title="(e) kite, tether length", column=2,
+        inputs=[:tether_length_ratio => "this paper"], xlabel="spans", scale=1,
+        ticks=nothing),
+    (title="(f) canopy life", column=2, inputs=[:canopy_life => "goal, this paper"],
+        xlabel="flight hours [thousands]", scale=1e-3, ticks=nothing),
+    (title="(g) tether life in creep", column=2,
+        inputs=[:tether_lifetime => "this paper"], xlabel="flight hours [thousands]",
+        scale=1e-3, ticks=[5, 10, 20, 40]),
+    (title="(h) tether bends at launch and landing", column=2,
+        inputs=[:tether_bend_life => "this paper"], xlabel="bends [millions]",
+        scale=1e-6, ticks=[0.5, 1, 2])]
+
+"""
+    input_sources_figure()
+
+Each input of [`input_source_panels`](@ref) with its base value and range beside the
+published values in data/input_sources.csv it rests on, its `low` and `high` [unit of the
+input], and `bound` `upper` for a value given only as an upper bound.
+"""
+function input_sources_figure()
+    published = read_table(joinpath(root, "data", "input_sources.csv"))
+    model_colour = style_colour("accent")
+    figure = Figure(size=(page_width, 400))
+    columns = [GridLayout(figure[1, column]; valign=:top) for column in 1:2]
+    row_height = pt(9)
+    for panel in input_source_panels
+        layout = columns[panel.column]
+        names, lows, highs, colours, markers = String[], Float64[], Float64[], [], Symbol[]
+        bases, starts = Float64[], Int[]
+        for (input, name) in panel.inputs
+            push!(starts, length(names) + 1)
+            entry = assumptions.entries[input]
+            push!(names, name); push!(bases, entry.value)
+            push!(lows, entry.low); push!(highs, entry.high)
+            push!(colours, model_colour); push!(markers, :diamond)
+            for row in findall(==(String(input)), published["input"])
+                push!(names, published["name"][row])
+                low, high = published["low"][row], published["high"][row]
+                push!(bases, (low + high) / 2); push!(lows, low); push!(highs, high)
+                push!(colours, :black)
+                push!(markers, published["bound"][row] == "upper" ? :ltriangle : :circle)
+            end
+        end
+        rows = eachindex(names)
+        values = (bases, lows, highs) .* panel.scale
+        axis = Axis(layout[length(layout.content) + 1, 1]; title=panel.title,
+            xlabel=panel.xlabel, xscale=isnothing(panel.ticks) ? identity : log10,
+            xticks=isnothing(panel.ticks) ? Makie.automatic :
+                   (panel.ticks, [@sprintf("%g", tick) for tick in panel.ticks]),
+            yticks=(rows, names), yreversed=true, height=length(rows) * row_height,
+            limits=(nothing, (0.4, length(rows) + 0.6)))
+        length(starts) > 1 &&
+            hlines!(axis, starts[2:end] .- 0.5; color=:gray70, linewidth=rule_width)
+        spread = values[2] .< values[3]
+        rangebars!(axis, rows[spread], values[2][spread], values[3][spread];
+            direction=:x, color=colours[spread], linewidth=goal_width,
+            whiskerwidth=whisker_width)
+        point = .!spread .| (markers .== :diamond)
+        scatter!(axis, values[1][point], rows[point]; color=colours[point],
+            marker=markers[point],
+            markersize=ifelse.(markers[point] .== :ltriangle, 1.5marker_size, marker_size))
+    end
+    resize_to_layout!(figure)
+    save_figure("input_sources", figure)
+end
+
+"""
+    variant_curve!(axis, table, rig, variant, color, linestyle)
+
+Cost saving [%] over area of `rig` in its `variant` (`nothing` for any) of `table`, against
+the ship without a rig of the same table, as a line with a marker at each size routed.
+"""
+function variant_curve!(axis, table, rig, variant, color, linestyle)
+    bare = only(rows(table, "rig" => "none"))
+    chosen = isnothing(variant) ? rows(table, "rig" => rig) :
+             rows(table, "rig" => rig, "variant" => variant)
+    chosen = chosen[sortperm(table["area"][chosen])]
+    saving = 100 .* (1 .- table["cost"][chosen] ./ table["cost"][bare])
+    lines!(axis, table["area"][chosen], saving; color, linestyle)
+    scatter!(axis, table["area"][chosen], saving; color)
+end
+
+"""
+    rig_variant_figure()
+
+Cost saving over area of the rig variants of the development case, each panel from its
+method study's recorded run: (a) the ram-air, single-skin and leading-edge inflatable kites
+of the soft-kite study, (b) the rigid and fabric wing sails of the fabric-wing study beside
+the kite and the rotors of the same run.
+"""
+function rig_variant_figure()
+    kites = read_table(study_file(:soft_kites, "devcase12.csv"))
+    wings = read_table(study_file(:fabric_wing, "fabric_wing.csv"))
+    figure = Figure(size=(page_width, 175))
+    panel(column, title) = Axis(figure[1, column]; title,
+        doubling_axis(:x, 400, 3200; base=400)..., xlabel=square_metres("rig area [", "]"),
+        ylabel=column == 1 ? "cost saving [%]" : "", limits=((330, 3500), (0, 36)))
+    soft = panel(1, "(a) soft kites")
+    kite, lei = style_colour("kite"), style_colour("lei")
+    variant_curve!(soft, kites, "kite", nothing, kite, :solid)
+    variant_curve!(soft, kites, "single", nothing, kite, :dash)
+    variant_curve!(soft, kites, "lei", nothing, lei, :solid)
+    clear_axislegend(figure, [soft],
+        [LineElement(color=kite), LineElement(color=kite, linestyle=:dash),
+            LineElement(color=lei)], ["ram-air kite", "single-skin kite", "LEI kite"];
+        rowgap=0, patchsize=(pt(12), pt(6)))
+    sails = panel(2, "(b) wing sails")
+    wing, rotor = style_colour("wings"), style_colour("rotors")
+    variant_curve!(sails, wings, "kite", "base", kite, :solid)
+    variant_curve!(sails, wings, "rotors", "base", rotor, :solid)
+    variant_curve!(sails, wings, "wings", "base", wing, :solid)
+    variant_curve!(sails, wings, "wings", "fabric", wing, :dash)
+    clear_axislegend(figure, [sails],
+        [LineElement(color=kite), LineElement(color=rotor), LineElement(color=wing),
+            LineElement(color=wing, linestyle=:dash)],
+        ["ram-air kite", "rotors", "rigid wing sails", "fabric wing sails"];
+        rowgap=0, patchsize=(pt(12), pt(6)))
+    save_figure("rig_variants", figure)
 end

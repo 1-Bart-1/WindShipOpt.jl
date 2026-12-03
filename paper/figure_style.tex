@@ -2,9 +2,9 @@
 \pdfinclusioncopyfonts=1
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,decorations.pathreplacing}
-\definecolor{accent}{HTML}{D55E00}
-\definecolor{accenttext}{HTML}{C05500}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,decorations.pathreplacing,decorations.markings}
+\definecolor{accent}{HTML}{E69F00}
+\definecolor{accenttext}{HTML}{9C6C00}
 \definecolor{deck}{HTML}{E6E1D6}
 \definecolor{decktext}{HTML}{000000}
 \definecolor{gain}{HTML}{2166AC}
@@ -17,12 +17,16 @@
 \definecolor{keeltext}{HTML}{2B2B2B}
 \definecolor{kite}{HTML}{0072B2}
 \definecolor{kitetext}{HTML}{0072B2}
+\definecolor{kite+rotors}{HTML}{225555}
+\definecolor{kite+rotorstext}{HTML}{225555}
+\definecolor{lei}{HTML}{EE6677}
+\definecolor{leitext}{HTML}{BE525F}
 \definecolor{loss}{HTML}{B2182B}
 \definecolor{losstext}{HTML}{B2182B}
 \definecolor{purple}{HTML}{6B42A3}
 \definecolor{purpletext}{HTML}{6B42A3}
-\definecolor{rotors}{HTML}{009E73}
-\definecolor{rotorstext}{HTML}{008561}
+\definecolor{rotors}{HTML}{CC3311}
+\definecolor{rotorstext}{HTML}{CC3311}
 \definecolor{sand}{HTML}{DDCC77}
 \definecolor{sandtext}{HTML}{807645}
 \definecolor{ship}{HTML}{BFBFBF}
@@ -31,16 +35,16 @@
 \definecolor{slatetext}{HTML}{666666}
 \definecolor{suction}{HTML}{490092}
 \definecolor{suctiontext}{HTML}{490092}
-\definecolor{topsides}{HTML}{C0504D}
-\definecolor{topsidestext}{HTML}{C0504D}
+\definecolor{topsides}{HTML}{B8B8B8}
+\definecolor{topsidestext}{HTML}{000000}
 \definecolor{vtol}{HTML}{882255}
 \definecolor{vtoltext}{HTML}{882255}
 \definecolor{water}{HTML}{6CC4F0}
 \definecolor{watertext}{HTML}{437A95}
 \definecolor{wind}{HTML}{555555}
 \definecolor{windtext}{HTML}{555555}
-\definecolor{wings}{HTML}{E69F00}
-\definecolor{wingstext}{HTML}{9C6C00}
+\definecolor{wings}{HTML}{009988}
+\definecolor{wingstext}{HTML}{008475}
 \definecolor{costfill}{HTML}{E8B4B5}
 \definecolor{datafill}{HTML}{EEEEEE}
 \definecolor{rigfill}{HTML}{FFDEA3}
@@ -180,6 +184,8 @@
   recorded/.style={postaction={decorate, decoration={show path construction, lineto code={\figurestylesegment{\tikzinputsegmentfirst}{\tikzinputsegmentlast}}, curveto code={\figurestylecurve{\tikzinputsegmentfirst}{\tikzinputsegmentsupporta}{\tikzinputsegmentsupportb}{\tikzinputsegmentlast}}}}},
   force/.style={->, line width=1.3pt, recorded},
   flow/.style={->, line width=0.6pt, recorded},
+  broken/.style={postaction={decorate, decoration={markings, mark=at position #1 with {\fill[white] (-1.60pt,-1.60pt) -- (0.00pt,1.60pt) -- (1.60pt,1.60pt) -- (0.00pt,-1.60pt) -- cycle; \draw[line width=0.5pt] (-1.60pt,-1.60pt) -- (0.00pt,1.60pt) (0.00pt,-1.60pt) -- (1.60pt,1.60pt);}}}},
+  broken/.default=0.5,
   dimension/.style={<->, guide, line width=0.4pt},
   leader/.style={guide, line width=0.4pt},
   icon line/.style={line width=1pt, line cap=round, line join=round},

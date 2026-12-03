@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Hands the round trips of a run to Slurm jobs that compute them into the case store, the
-# run's own job computing one share. The run waits for the store, launches a job again that
-# ended with round trips missing, takes over the jobs a stopped run left running, and stops
-# naming the cases still missing once jobs store nothing more. Included by paper_runs.jl;
-# cluster.jl starts the jobs.
+# Hands the departures of a run's round trips to Slurm jobs that route them into the case
+# store and combine each round trip whose departures are all in. The run waits for the
+# store, launches a job again that ended with departures missing, takes over the jobs a
+# stopped run left running, and stops naming the departures still missing once jobs store
+# nothing more. Included by paper_runs.jl; cluster.jl starts
+# the jobs.
 
 """
     SlurmJobs
@@ -18,8 +19,11 @@ struct SlurmJobs
     settings::Dict{String, Any}
 end
 
-"where the run in use hands its missing round trips, or nothing to compute them itself"
+"where the run in use hands the departures of its missing round trips, or nothing"
 case_jobs = nothing
+
+"Slurm job names of a paper run's own job and of the jobs computing its round trips"
+job_names = (run="windship-run", cases="windship-cases")
 
 cores(jobs::SlurmJobs) = jobs.settings["cores"]
 job_count(jobs::SlurmJobs) = jobs.settings["jobs"]
@@ -27,40 +31,44 @@ retries(jobs::SlurmJobs) = jobs.settings["retries"]
 poll_seconds(::SlurmJobs) = 60.0
 
 """
-    cluster_settings(path=joinpath(@__DIR__, "cluster.toml"))
+    cluster_settings(fidelity=:final; path=joinpath(@__DIR__, "cluster.toml"))
 
-The Slurm settings of the paper runs on a cluster, from `path`.
+The Slurm settings of a paper run at `fidelity` on a cluster, from `path`: those of its
+`smoke` table in place of the others for a smoke run.
 """
-cluster_settings(path=joinpath(@__DIR__, "cluster.toml")) = TOML.parsefile(path)
+function cluster_settings(fidelity=:final; path=joinpath(@__DIR__, "cluster.toml"))
+    settings = TOML.parsefile(path)
+    smoke = pop!(settings, "smoke")
+    return fidelity == :smoke ? merge(settings, smoke) : settings
+end
 
 """
     handed_out(jobs, count)
 
-Whether `count` round trips go to `jobs`: there are jobs, and more round trips than the run
-has threads.
+Whether `count` departures go to `jobs`: there are jobs, and departures to route.
 """
-handed_out(jobs, count) = !isnothing(jobs) && count > Threads.nthreads()
+handed_out(jobs, count) = !isnothing(jobs) && count > 0
 
 """
     shard_count(jobs, count)
 
-Shards `count` round trips are split into: one per `cores(jobs)` of them, at most
-`job_count(jobs)`, the run's own job included.
+Shards `count` departures are split into: one per `cores(jobs)` of them, at most one per
+job of `job_count(jobs)` besides the run's own.
 """
-shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs))
+shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs) - 1)
 
 """
     write_batch(cases, directories, departures)
 
 Write the `cases` with their case-store `directories` over `departures`, and what a job
-needs of the run in use to store their round trips as it would, to a batch file in the run's
-[`jobs_directory`](@ref), unless a stopped run on the same commit and round-trip code wrote
-it already; return its path.
+needs of the run in use to store their departures as it would, to a batch file in the run's
+[`jobs_directory`](@ref) named by its round-trip code and a hash of the rest, unless a
+stopped run on the same commit and round-trip code wrote it already; return its path.
 """
 function write_batch(cases, directories, departures)
     run = paper_run
-    path = joinpath(mkpath(jobs_directory(run.directory)),
-        content_hash((directories, run.record["git_commit"], run.trip_model)) * ".bin")
+    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
+        content_hash((directories, run.record["git_commit"])), ".bin"))
     isfile(path) && return path
     record = Dict("git_commit" => run.record["git_commit"],
         "git_dirty" => run.record["git_dirty"])
@@ -80,7 +88,7 @@ jobs_directory(run_directory) =
 """
     batch_run(batch)
 
-The run a job computes the round trips of `batch` ([`write_batch`](@ref)) in: the run that
+The run a job routes the departures of `batch` ([`write_batch`](@ref)) in: the run that
 wrote it, without its definitions.
 """
 batch_run(batch) = PaperRun(batch.directory, batch.fidelity, batch.record, batch.only,
@@ -89,56 +97,112 @@ batch_run(batch) = PaperRun(batch.directory, batch.fidelity, batch.record, batch
 """
     stored_count(path)
 
-Number of the round trips of the batch file `path` ([`write_batch`](@ref)) that the run
-which wrote it finds in the case store.
+Number of the departures of the batch file `path` ([`write_batch`](@ref)) that the run
+which wrote it no longer has to route.
 """
 function stored_count(path)
     batch = deserialize(path)
     global paper_run = batch_run(batch)
-    return length(batch.cases) - length(shard_missing(batch, 1, 1))
+    return departure_count(batch) - length(shard_missing(batch, 1, 1))
 end
+
+"number of departures of the round trips of `batch`, those of each case in turn"
+departure_count(batch) = length(batch.cases) * length(batch.departures)
+
+"index in `batch` of the case and of the departure of its `k`-th departure"
+departure_case(batch, k) = divrem(k - 1, length(batch.departures)) .+ 1
+
+"""
+    shard_departures(batch, shard, shards)
+
+The departures of `batch` in shard `shard` of `shards`: one run of them in turn, so that a
+shard holds the departures of few cases.
+"""
+shard_departures(batch, shard, shards) =
+    (div((shard - 1) * departure_count(batch), shards) + 1):div(
+        shard * departure_count(batch), shards)
 
 """
     shard_missing(batch, shard, shards)
 
-Indices of the cases of `batch` in shard `shard` of `shards` whose round trip the run in use
-does not find in the case store.
+Those departures of `batch` in shard `shard` of `shards` that the run in use still has to
+route: of a case whose round trip it does not find in the case store, with no entry of its
+own there.
 """
-shard_missing(batch, shard, shards) =
-    filter(k -> ismissing(stored_entry(batch.directories[k], batch.cases[k])),
-        shard:shards:length(batch.cases))
+shard_missing(batch, shard, shards) = filter(shard_departures(batch, shard, shards)) do k
+    case, departure = departure_case(batch, k)
+    directory = batch.directories[case]
+    return ismissing(stored_entry(directory, batch.cases[case])) &&
+           ismissing(departure_entry(departure_directory(directory,
+               batch.departures[departure]), batch.cases[case]))
+end
+
+"labels of the case of the `k`-th departure of `batch`, and the departure [h]"
+function departure_labels(batch, k)
+    case, departure = departure_case(batch, k)
+    return string(case_labels(batch.cases[case]), " departure=",
+        batch.departures[departure])
+end
 
 """
     shard_trips(path, shard, shards)
 
-Compute into the case store, in the run in use, the missing round trips of shard `shard` of
-`shards` of the batch file `path`.
+Route into the case store, in the run in use, the missing departures of shard `shard` of
+`shards` of the batch file `path`, those of each case on one routing, then combine and
+store the round trip of each case of the shard whose departures are all stored.
 """
 function shard_trips(path, shard, shards)
     batch = deserialize(path)
     todo = shard_missing(batch, shard, shards)
-    println(length(todo), " round trips to compute")
-    compute_trips(batch.cases[todo], batch.directories[todo], batch.departures)
+    progress(length(todo), " departures to route")
+    by_case = Dict{Int, Vector{Float64}}()
+    for k in todo
+        case, departure = departure_case(batch, k)
+        push!(get!(by_case, case, Float64[]), batch.departures[departure])
+    end
+    Threads.@threads :greedy for (case, picked) in collect(by_case)
+        departure_entries(batch.cases[case], picked,
+            departure_directory.(batch.directories[case], picked))
+    end
+    cases = unique(first(departure_case(batch, k))
+                   for k in shard_departures(batch, shard, shards))
+    complete = filter(case -> combinable(batch, case), cases)
+    compute_trips(batch.cases[complete], batch.directories[complete], batch.departures)
+end
+
+"""
+    combinable(batch, case)
+
+Whether the case store lacks the round trip of the `case`-th case of `batch` and holds
+every one of its departures, for the run in use.
+"""
+function combinable(batch, case)
+    directory = batch.directories[case]
+    return ismissing(stored_entry(directory, batch.cases[case])) &&
+           all(!ismissing(departure_entry(departure_directory(directory, departure),
+               batch.cases[case])) for departure in batch.departures)
 end
 
 """
     job_trips(jobs, cases, directories, departures)
 
-Case-store entries of the round trips of `cases` in `directories` over `departures`,
-computed by `jobs`: one shard of the cases per job, every `k`-th case to the `k`-th job, a
-job that a stopped run left on a shard waited for rather than launched again. A job that
-ends with round trips of its shard missing is launched again until `retries(jobs)` launches
-in a row stored none; then this throws an error naming the cases still missing.
+Store the round trips of `cases` in `directories` over `departures` that the case store
+lacks, routed and combined by `jobs` ([`shard_trips`](@ref)): one shard of the departures
+per job, a run of them in turn each, a job that a stopped run left on a shard waited for
+rather than launched again. A job that ends with departures of its shard missing is
+launched again until `retries(jobs)` launches in a row stored none; then this throws an
+error naming the departures still missing.
 """
 function job_trips(jobs, cases, directories, departures)
     batch = write_batch(cases, directories, departures)
-    shards = shard_count(jobs, length(cases))
-    todo = [shard_missing((; cases, directories), shard, shards) for shard in 1:shards]
+    handed = (; cases, directories, departures)
+    shards = shard_count(jobs, departure_count(handed))
+    todo = [shard_missing(handed, shard, shards) for shard in 1:shards]
     handles = Any[isempty(todo[shard]) ? nothing : take_over(jobs, batch, shard, shards)
                   for shard in 1:shards]
     fruitless = zeros(Int, shards)
-    println("  ", sum(length, todo), " of ", length(cases), " round trips handed to ",
-        count(!isnothing, handles), " jobs")
+    progress("  ", sum(length, todo), " of ", departure_count(handed),
+        " departures handed to ", count(!isnothing, handles), " jobs")
     lacking = Int[]
     while any(!isnothing, handles)
         sleep(poll_seconds(jobs))
@@ -146,20 +210,20 @@ function job_trips(jobs, cases, directories, departures)
         for shard in 1:shards
             handle = handles[shard]
             (isnothing(handle) || handle in alive) && continue
-            missed = shard_missing((; cases, directories), shard, shards)
+            missed = shard_missing(handed, shard, shards)
             fruitless[shard] =
                 length(missed) < length(todo[shard]) ? 0 : fruitless[shard] + 1
             todo[shard] = missed
+            progress("  job of shard ", shard, " ended, ", length(missed), " of its ",
+                "departures missing")
             handles[shard] = isempty(missed) || fruitless[shard] > retries(jobs) ? nothing :
                              launch(jobs, batch, shard, shards)
             isnothing(handles[shard]) && append!(lacking, missed)
         end
     end
-    isempty(lacking) || error("no round trip in the case store for ",
-        length(lacking), " cases of batch ", batch, ":\n",
-        join(case_labels.(cases[sort(lacking)]), "\n"))
-    return Any[stored_entry(directory, case)
-               for (case, directory) in zip(cases, directories)]
+    isempty(lacking) || error("no entry in the case store for ", length(lacking),
+        " departures of batch ", batch, ":\n",
+        join(departure_labels.(Ref(handed), sort(lacking)), "\n"))
 end
 
 """
@@ -185,14 +249,12 @@ job_command(cores, arguments...) = `$(Base.julia_cmd()) --project=$(@__DIR__) -t
 """
     launch(jobs, batch, shard, shards)
 
-Start computing the missing round trips of shard `shard` of `shards` of the batch file
-`batch`: the first shard in a task of this process, the run's own job, every other in a job
-of its own whose id goes to its [`job_file`](@ref); return the task or job id.
+Submit a job routing the missing departures of shard `shard` of `shards` of the batch file
+`batch`, its id written to its [`job_file`](@ref); return the id.
 """
 function launch(jobs::SlurmJobs, batch, shard, shards)
-    shard == 1 && return Threads.@spawn shard_trips(batch, shard, shards)
     log = string(batch, "-", shard, "-%j.log")
-    command = slurm_command(jobs.settings, "windship-cases", log,
+    command = slurm_command(jobs.settings, :cases, log,
         job_command(cores(jobs), "shard", batch, shard, shards))
     id = strip(read(command, String))
     write(job_file(batch, shard), id)
@@ -217,43 +279,30 @@ end
 """
     running(jobs, handles)
 
-Those of `handles` whose task or job has not ended, every job while the queue cannot be
-read. A task that failed has ended, as a job that failed has, and its error is printed.
+Those of the job ids `handles` whose job is queued or running, every one while the queue
+cannot be read.
 """
 function running(::SlurmJobs, handles)
-    tasks = filter(handle -> handle isa Task, handles)
-    for task in filter(istaskfailed, tasks)
-        println("  the run's own share failed:")
-        showerror(stdout, task.result)
-        println()
-    end
-    ids = filter(handle -> !(handle isa Task), handles)
     queue = IOBuffer()
-    squeue = pipeline(`squeue --me --noheader --format=%i`; stdout=queue)
-    if isempty(ids) || success(squeue)
-        ids = filter(in(split(String(take!(queue)))), ids)
-    else
-        println("  squeue failed at ", floor(now(), Second), "; waiting for every job")
-    end
-    return [filter(!istaskdone, tasks); ids]
+    success(pipeline(`squeue --me --noheader --format=%i`; stdout=queue)) &&
+        return filter(in(split(String(take!(queue)))), handles)
+    println("  squeue failed at ", floor(now(), Second), "; waiting for every job")
+    return handles
 end
 
 """
     stalled_run_jobs(fidelity)
 
-Run jobs in a row, the one calling this included, that found the latest unfinished run at
-`fidelity` with no more steps done or round trips of its batches stored than the run job
-before it did; 0 without such a run.
+Run jobs in a row, the one calling this included, that found the run they resume at
+`fidelity` ([`resumable_runs`](@ref)) with no more results kept ([`kept_results`](@ref))
+than the run job before it did; 0 without one.
 """
 function stalled_run_jobs(fidelity)
-    runs = filter(run -> !is_finished(last(run)), fidelity_runs(fidelity))
+    runs = resumable_runs(fidelity)
     isempty(runs) && return 0
     directory, record = first(runs)
-    batches = mkpath(jobs_directory(directory))
-    progress = length(record["steps"]) +
-               sum(stored_count, filter(endswith(".bin"), readdir(batches; join=true));
-        init=0)
-    path = joinpath(batches, "run_jobs.toml")
+    progress = kept_results(directory, record)
+    path = joinpath(mkpath(jobs_directory(directory)), "run_jobs.toml")
     before = isfile(path) ? TOML.parsefile(path) : Dict("progress" => -1, "stalled" => 0)
     stalled = progress > before["progress"] ? 0 : before["stalled"] + 1
     open(io -> TOML.print(io, Dict("progress" => progress, "stalled" => stalled)), path, "w")
@@ -261,20 +310,66 @@ function stalled_run_jobs(fidelity)
 end
 
 """
-    slurm_command(settings, name, log, command; after=nothing)
+    kept_results(directory, record)
 
-The `sbatch` call submitting `command` as one task named `name` with the wall time, cores,
-memory, account and partition of `settings`, writing to `log`, which prints its job id; with
-`after` a job id, the task starts once that job has ended.
+Number of results the run in `directory` with record `record` keeps: its steps done, the
+entries of this checkout's round-trip code in the case stores it lists ([`run_entries`]
+(@ref)), departures and combined round trips alike, and the bytes of the kite flight
+patterns stored ([`pattern_bytes`](@ref)).
 """
-function slurm_command(settings, name, log, command; after=nothing)
+function kept_results(directory, record)
+    model = checkout_trip_model()
+    entries = sum(store_entries(joinpath(cases_directory, store), model)
+                  for (store, _) in run_entries(directory); init=0)
+    return length(record["steps"]) + entries +
+           pattern_bytes(joinpath(root, "output", "pattern_tables"))
+end
+
+"""
+    pattern_bytes(directory)
+
+Bytes of the kite flight-pattern tables in `directory` and of the columns kept of those
+being computed, which a table holds once whole.
+"""
+function pattern_bytes(directory)
+    isdir(directory) || return 0
+    return sum(walkdir(directory); init=0) do (folder, _, files)
+        sum(file -> filesize(joinpath(folder, file)), filter(endswith(".bin"), files);
+            init=0)
+    end
+end
+
+"""
+    store_entries(directory, model)
+
+Number of entries round-trip code `model` wrote to the case store `directory`, its round
+trips and their departures.
+"""
+function store_entries(directory, model)
+    isdir(directory) || return 0
+    departures = joinpath(directory, "departures")
+    stored = isdir(departures) ? readdir(departures; join=true) : String[]
+    return length(written_by(directory, model)) +
+           sum(departure -> length(written_by(departure, model)), stored; init=0)
+end
+
+"""
+    slurm_command(settings, job, log, command; after=nothing)
+
+The `sbatch` call submitting `command` as one task of the `job` of [`job_names`](@ref), on
+the cores, memory per core (Slurm's `--mem-per-cpu`) and wall time `settings` give that job
+(those starting `run_` for the run's own), with their account and partition, writing to
+`log`, which prints its job id; with `after` a job id, the task starts once that job has
+ended.
+"""
+function slurm_command(settings, job, log, command; after=nothing)
     for setting in ("account", "partition")
         isempty(settings[setting]) && error("set the $setting in scripts/cluster.toml")
     end
+    own(setting) = settings[job == :run ? "run_$setting" : setting]
     dependency = isnothing(after) ? `` : `--dependency=afterany:$after`
-    return `sbatch --parsable --job-name=$name --account=$(settings["account"])
-        --partition=$(settings["partition"]) --time=$(settings["wall_time"]) $dependency
-        --ntasks=1 --cpus-per-task=$(settings["cores"])
-        --mem-per-cpu=$(settings["memory_per_core"]) --output=$log
-        --wrap=$(Base.shell_escape(command.exec...))`
+    return `sbatch --parsable --job-name=$(job_names[job]) --account=$(settings["account"])
+        --partition=$(settings["partition"]) --time=$(own("wall_time")) $dependency
+        --ntasks=1 --cpus-per-task=$(own("cores")) --mem-per-cpu=$(own("memory_per_core"))
+        --output=$log --wrap=$(Base.shell_escape(command.exec...))`
 end

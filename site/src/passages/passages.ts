@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { brandColour } from "../brand";
+import { figureColours } from "../paper";
+
 /** One rig on a passage: the ship's hull and, where carried, the rig's geometry. */
 export interface PassageDesign {
-  rig: "none" | "kite" | "wings" | "rotors" | "suction" | "vtol";
+  rig: "none" | "kite" | "wings" | "rotors" | "suction" | "vtol" | "lei";
   area: number;
   length: number;
   beam: number;
@@ -26,6 +29,8 @@ export interface PassageIndex {
   fidelity: string;
   git_commit: string;
   weather: string;
+  /** fuel the passage ship burns, a key of `driveLabels`; missing in runs before it was recorded */
+  drive?: string;
   routes: { name: string; label: string }[];
   departures: { hours: number; label: string }[];
   designs: PassageDesign[];
@@ -48,7 +53,20 @@ export interface LegColumns {
   apparent_angle: number[];
   flying: number[];
   event: number[];
-  trim: { chord?: number[]; lift?: number[]; spin?: number[]; pattern?: (number[] | null)[] };
+  trim: { chord?: number[]; lift?: number[]; spin?: number[]; pattern?: (KitePattern | null)[] };
+}
+
+/**
+ * The recorded cycle of a kite at equal fractions of its period: azimuths, elevations, nose
+ * angles and nose pitches [deg], nose and pitch missing in runs before they were recorded, and
+ * its period [s], 0 for a kite held still.
+ */
+export interface KitePattern {
+  azimuth: number[];
+  elevation: number[];
+  nose?: number[];
+  pitch?: number[];
+  period: number;
 }
 
 export interface Leg {
@@ -57,6 +75,8 @@ export interface Leg {
   departure: number;
   start: number;
   duration: number;
+  /** fuel energy of the leg [GJ]; missing in runs before it was recorded */
+  fuel_energy?: number;
   columns: LegColumns;
 }
 
@@ -86,6 +106,12 @@ export interface RouteWinds {
 export const findLeg = (passages: RoutePassages, design: number, direction: Leg["direction"], departure: number) =>
   passages.legs.find((leg) => leg.design === design && leg.direction === direction && leg.departure === departure);
 
+/** Fuel energy `leg` saves against `baseline` [%], or undefined where either lacks its fuel energy. */
+export function fuelSaving(leg: Leg, baseline: Leg): number | undefined {
+  if (leg.fuel_energy === undefined || !baseline.fuel_energy) return undefined;
+  return 100 * (1 - leg.fuel_energy / baseline.fuel_energy);
+}
+
 /** Index of the last sample of `column` at or before `hours`, and the share of the way to the next. */
 export function sampleAt(column: number[], hours: number): [number, number] {
   const tenths = hours * 10;
@@ -100,6 +126,8 @@ export function sampleAt(column: number[], hours: number): [number, number] {
   }
   return [low, (tenths - column[low]) / (column[high] - column[low])];
 }
+
+const degreesPerRadian = 180 / Math.PI;
 
 const interpolate = (from: number, to: number, share: number) => from + share * (to - from);
 
@@ -130,27 +158,139 @@ export interface PassageState {
   /** Held at the last sample, as `speed`. */
   lift?: number;
   spin?: number;
-  /** Azimuths, elevations, nose angles and nose pitches [deg] of the recorded cycle, or undefined where none flies. */
-  pattern?: { azimuth: number[]; elevation: number[]; nose: number[]; pitch: number[]; period: number };
+  /** The recorded cycle of the kite, or undefined where none flies. */
+  pattern?: KitePattern;
 }
 
-function patternOf(raw: number[] | null | undefined): PassageState["pattern"] {
-  if (!raw) return undefined;
-  const n = (raw.length - 1) / 4;
-  const inDegrees = (tenths: number) => tenths / 10;
-  const block = (k: number) => raw.slice(k * n, (k + 1) * n).map(inDegrees);
-  return { azimuth: block(0), elevation: block(1), nose: block(2), pitch: block(3), period: raw[4 * n] / 10 };
+/**
+ * The cycle of a recorded row of `samples` points [0.1 deg]: azimuths and elevations, then
+ * nose angles and pitches where the run recorded them, then the period [0.1 s].
+ */
+export function readPattern(row: number[], samples: number): KitePattern {
+  const block = (k: number) => row.slice(k * samples, (k + 1) * samples).map((tenths) => tenths / 10);
+  const angles = (row.length - 1) / samples;
+  return {
+    azimuth: block(0),
+    elevation: block(1),
+    ...(angles === 4 && { nose: block(2), pitch: block(3) }),
+    period: row[angles * samples] / 10,
+  };
 }
 
-function blendPattern(from: PassageState["pattern"], to: PassageState["pattern"], share: number): PassageState["pattern"] {
-  if (!from || !to) return from ?? to;
+/**
+ * `pattern` started at the sample, and run in the sense, that lines its samples up closest with
+ * those of `previous`, its noses turned round where it runs backwards; the same closed path.
+ */
+export function alignCycle(pattern: KitePattern, previous: KitePattern): KitePattern {
+  const count = pattern.azimuth.length;
+  const order = (shift: number, backwards: boolean) =>
+    Array.from({ length: count }, (_, i) => (backwards ? shift - i + count : shift + i) % count);
+  const gap = (sample: number[]) => sample.reduce((sum, j, i) =>
+    sum + (interpolateAngle(previous.azimuth[i], pattern.azimuth[j], 1) - previous.azimuth[i]) ** 2
+    + (pattern.elevation[j] - previous.elevation[i]) ** 2, 0);
+  let best = order(0, false);
+  let backwards = false;
+  for (const reversed of [false, true]) {
+    for (let shift = 0; shift < count; shift++) {
+      const candidate = order(shift, reversed);
+      if (gap(candidate) < gap(best)) [best, backwards] = [candidate, reversed];
+    }
+  }
+  const pick = (values: number[] | undefined, turn = 0) => values && best.map((j) => values[j] + turn);
+  return {
+    azimuth: pick(pattern.azimuth)!,
+    elevation: pick(pattern.elevation)!,
+    nose: pick(pattern.nose, backwards ? 180 : 0),
+    pitch: pick(pattern.pitch),
+    period: pattern.period,
+  };
+}
+
+/**
+ * `passages` as loaded from its file: each recorded row of `samples` points read by
+ * `readPattern`, and each flown cycle of a leg aligned with the one before by `alignCycle`, so
+ * blending two in time keeps a figure eight and the kite's place on it.
+ */
+export function readPassages(passages: RoutePassages, samples: number): RoutePassages {
+  for (const leg of passages.legs) {
+    const rows = leg.columns.trim.pattern as unknown as (number[] | null)[] | undefined;
+    if (!rows) continue;
+    let previous: KitePattern | undefined;
+    leg.columns.trim.pattern = rows.map((row) => {
+      if (!row) return null;
+      const pattern = readPattern(row, samples);
+      if (pattern.period === 0) return pattern;
+      previous = previous ? alignCycle(pattern, previous) : pattern;
+      return previous;
+    });
+  }
+  return passages;
+}
+
+/** The first cycle the kite flies on `leg`, or undefined where it flies none. */
+export const firstPattern = (leg: Leg) =>
+  leg.columns.trim.pattern?.find((pattern, i) => pattern && pattern.period > 0 && leg.columns.flying[i] > 0) ?? undefined;
+
+/** Hours [h] after leaving at which the kite is first launched on `leg`, or undefined where it never is. */
+export const firstLaunch = (leg: Leg) => legEvents(leg).find((event) => event.kind === 1)?.hours;
+
+function blendAngles(from: number[] | undefined, to: number[] | undefined, share: number) {
+  return from && to && from.map((angle, i) => interpolateAngle(angle, to[i], share));
+}
+
+function blendPattern(from: KitePattern | null, to: KitePattern | null, share: number): KitePattern | undefined {
+  if (!from || !to) return from ?? to ?? undefined;
   if ((from.period === 0) !== (to.period === 0)) return share < 0.5 ? from : to;
   return {
-    azimuth: from.azimuth.map((angle, i) => interpolateAngle(angle, to.azimuth[i], share)),
-    elevation: from.elevation.map((angle, i) => interpolate(angle, to.elevation[i], share)),
-    nose: from.nose.map((angle, i) => interpolateAngle(angle, to.nose[i], share)),
-    pitch: from.pitch.map((angle, i) => interpolate(angle, to.pitch[i], share)),
+    azimuth: blendAngles(from.azimuth, to.azimuth, share)!,
+    elevation: blendAngles(from.elevation, to.elevation, share)!,
+    nose: blendAngles(from.nose, to.nose, share),
+    pitch: blendAngles(from.pitch, to.pitch, share),
     period: interpolate(from.period, to.period, share),
+  };
+}
+
+/** Uniform Catmull-Rom spline through `before`, `from`, `to`, `after` at `share` of the way from `from` to `to`, and its slope. */
+function catmullRom(before: number, from: number, to: number, after: number, share: number): [number, number] {
+  const a = -before + 3 * from - 3 * to + after;
+  const b = 2 * before - 5 * from + 4 * to - after;
+  const c = to - before;
+  return [0.5 * (2 * from + share * (c + share * (b + share * a))), 0.5 * (c + share * (2 * b + share * 3 * a))];
+}
+
+/** A closed sequence of angles [deg] as a periodic spline at `share` of the cycle, unwrapped around the segment it falls in, and its slope per cycle. */
+function cycleAngle(angles: number[], share: number): [number, number] {
+  const count = angles.length;
+  const position = (((share % 1) + 1) % 1) * count;
+  const low = Math.floor(position);
+  const near = (k: number, reference: number) => interpolateAngle(reference, angles[(k + count) % count], 1);
+  const from = angles[low];
+  const to = near(low + 1, from);
+  const [value, slope] = catmullRom(near(low - 1, from), from, to, near(low + 2, to), position - low);
+  return [value, slope * count];
+}
+
+/** Where on the recorded `pattern` the kite is at `share` of its cycle and how it is pointed, all in degrees. */
+export interface CyclePose {
+  azimuth: number;
+  elevation: number;
+  nose: number;
+  pitch: number;
+}
+
+/**
+ * The kite's pose at `share` of the cycle of `pattern`, interpolated smoothly and periodically
+ * through its samples; the nose follows the path where the run did not record it.
+ */
+export function cyclePose(pattern: KitePattern, share: number): CyclePose {
+  const [azimuth, azimuthRate] = cycleAngle(pattern.azimuth, share);
+  const [elevation, elevationRate] = cycleAngle(pattern.elevation, share);
+  const path = degreesPerRadian * Math.atan2(azimuthRate * Math.cos(elevation / degreesPerRadian), elevationRate);
+  return {
+    azimuth,
+    elevation,
+    nose: pattern.nose ? cycleAngle(pattern.nose, share)[0] : path,
+    pitch: pattern.pitch ? cycleAngle(pattern.pitch, share)[0] : 0,
   };
 }
 
@@ -178,7 +318,7 @@ export function stateAt(leg: Leg, hours: number): PassageState {
     chord: chord && interpolateAngle(chord[i], chord[j], share),
     lift: lift && lift[i] / 100,
     spin: spin && spin[i] / 100,
-    pattern: pattern && blendPattern(patternOf(pattern[i]), patternOf(pattern[j]), share),
+    pattern: pattern && blendPattern(pattern[i], pattern[j], share),
   };
 }
 
@@ -211,7 +351,15 @@ export class Timeline {
   playing = false;
   /** Hours of passage per second of animation. */
   rate = 8;
+  /** Seconds of animation shown, running on while paused. */
+  seconds = 0;
   private listeners = new Set<() => void>();
+
+  /** Advance the animation by `dt` [s], and the cursor with it while playing. */
+  tick(dt: number) {
+    this.seconds += dt;
+    if (this.playing) this.set(this.hours + dt * this.rate);
+  }
 
   set(hours: number) {
     this.hours = Math.min(Math.max(hours, 0), this.duration);
@@ -239,21 +387,15 @@ export class Timeline {
 export const RIG_LABELS: Record<PassageDesign["rig"], string> = {
   none: "No rig",
   kite: "Towing kite",
+  lei: "LEI kite",
   wings: "Wing sails",
   rotors: "Flettner rotors",
   suction: "Suction sails",
   vtol: "VTOL kite",
 };
 
-/** Name of the brand colour of each rig. */
-export const RIG_BRAND: Record<PassageDesign["rig"], string> = {
-  none: "ink",
-  kite: "orange",
-  wings: "teal",
-  rotors: "rust",
-  suction: "mustard",
-  vtol: "mid",
-};
+/** `rig` as a noun in running text, lower case but for the name of Flettner. */
+export const rigNoun = (rig: PassageDesign["rig"]) => (rig === "rotors" ? "Flettner rotors" : RIG_LABELS[rig].toLowerCase());
 
-/** CSS value drawing `rig` in its brand colour. */
-export const rigColour = (rig: PassageDesign["rig"]) => `var(--brand-${RIG_BRAND[rig]})`;
+/** The colour `rig` is drawn in, the same as in the paper's figures; the ship without a rig in the site's ink. */
+export const rigColour = (rig: PassageDesign["rig"]) => (rig === "none" ? brandColour("ink") : figureColours[rig]);

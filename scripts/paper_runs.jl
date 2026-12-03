@@ -9,18 +9,21 @@ using Base.ScopedValues: ScopedValue, with
 using Dates
 using Serialization
 using TOML
+using YAML
 using WindShipOpt: inputs_read
 
 include("step_code.jl")
 include("case_jobs.jl")
 
 """
-Settings of each fidelity of the paper: the corridor scale, the step between sampled
-departures and that step in the sensitivity study.
+Settings of each fidelity of the paper: the step through `paper_departures` of the
+departures sampled, that step in the sensitivity study, and the labels of the ships the
+class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
 """
-fidelities = Dict(
-    :draft => (corridor_scale=1.0, departure_step=36, sensitivity_departure_step=12),
-    :final => (corridor_scale=1.0, departure_step=6, sensitivity_departure_step=6))
+fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
+    :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
+    :smoke => (departure_step=12, sensitivity_departure_step=12,
+        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -122,15 +125,27 @@ mutable struct PaperRun
     trip_model::String
     "what the step in progress computed and read"
     tally::StepTally
+    "directory of the run read before any other, or nothing"
+    source::Union{Nothing, String}
 end
 
-"""
-    PaperRun(fidelity)
+"the run in `directory` with nothing read before it"
+PaperRun(directory, fidelity, record, only, definitions, trip_model, tally) =
+    PaperRun(directory, fidelity, record, only, definitions, trip_model, tally, nothing)
 
-A run at `fidelity` with no directory, for figure and table steps alone.
 """
-PaperRun(fidelity) = PaperRun(nothing, fidelity, Dict{String, Any}(), nothing,
-    Dict{Symbol, Vector{Any}}(), "", StepTally())
+    PaperRun(fidelity; source=nothing)
+
+A run at `fidelity` with no directory, for figure and table steps alone, reading the run
+named `source` first where one is given.
+"""
+function PaperRun(fidelity; source=nothing)
+    directory = isnothing(source) ? nothing : joinpath(runs_directory, source)
+    record = isnothing(directory) ? Dict{String, Any}() :
+             TOML.parsefile(joinpath(directory, "run.toml"))
+    return PaperRun(nothing, fidelity, record, nothing, Dict{Symbol, Vector{Any}}(), "",
+        StepTally(), directory)
+end
 
 "the run in use, set by `paper`"
 paper_run = nothing
@@ -145,25 +160,19 @@ run_settings() = fidelities[paper_run.fidelity]
 """
     sampled_departures()
 
-The departures the studies average over: every `departure_step`-th one of the run's
-fidelity.
+The departures the studies average over: every `departure_step`-th one of
+`paper_departures` at the run's fidelity.
 """
-sampled_departures() = departures[1:run_settings().departure_step:end]
+sampled_departures() = paper_departures[1:run_settings().departure_step:end]
 
 """
     sensitivity_departures()
 
 The departures the sensitivity study averages over: every `sensitivity_departure_step`-th
-one of the run's fidelity.
+one of `paper_departures` at the run's fidelity.
 """
-sensitivity_departures() = departures[1:run_settings().sensitivity_departure_step:end]
-
-"""
-    run_corridors(name)
-
-Outbound and return corridors of route `name` at the corridor scale of the run in use.
-"""
-run_corridors(name) = corridors(name, run_settings().corridor_scale)
+sensitivity_departures() =
+    paper_departures[1:run_settings().sensitivity_departure_step:end]
 
 """
     run_file(name)
@@ -227,15 +236,15 @@ end
     reading_order()
 
 Directories and records of the runs data are read from, in the order they are looked in:
-the run in use, then the finished runs of its fidelity, this branch's before any other's,
-latest first, then the unfinished ones.
+the run in use or its source, then the finished runs of its fidelity, this branch's before
+any other's, latest first, then the unfinished ones.
 """
 function reading_order()
     branch = git_output("rev-parse", "--abbrev-ref", "HEAD")
     runs = sort(fidelity_runs(paper_run.fidelity);
         by=run -> get(last(run), "git_branch", "") != branch)
-    current = isnothing(paper_run.directory) ? [] :
-              [(paper_run.directory, paper_run.record)]
+    directory = something(paper_run.directory, paper_run.source, missing)
+    current = ismissing(directory) ? [] : [(directory, paper_run.record)]
     return [current; filter(is_finished ∘ last, runs);
             filter(!is_finished ∘ last, runs)]
 end
@@ -293,16 +302,36 @@ end
 """
     study_sources(runs)
 
-Write to paper/sections/study_runs.tex, for each method study in `runs`, the run, fidelity
-and commit it comes from, as the `\\studyrunis` definitions captions read.
+Write to paper/sections/study_runs.tex, for each method study in `runs`, the fidelity and
+commit of the run it comes from, as the `\\studyrunis` definitions captions read.
 """
 function study_sources(runs)
     open(joinpath(sections, "study_runs.tex"), "w") do io
         for (study, run) in sort(collect(runs); by=first)
-            println(io, "\\studyrunis{", study, "}{run ", run["run"], " at ",
-                run["fidelity"], " fidelity, commit ", first(run["commit"], 7), "}")
+            println(io, "\\studyrunis{", study, "}{",
+                run_words(run["fidelity"], run["commit"]), "}")
         end
     end
+end
+
+"""
+    run_words(fidelity, commit)
+
+The run at `fidelity` of `commit` as the paper names it, the commit linked on GitHub.
+"""
+run_words(fidelity, commit) =
+    string("the ", fidelity, " run at commit \\commit{", commit, "}")
+
+"""
+    step_run_words(step, name)
+
+[`run_words`](@ref) of the run whose step `step` wrote the data file `name` the paper reads.
+"""
+function step_run_words(step, name)
+    directory = dirname(resolved_data_file(name))
+    record = TOML.parsefile(joinpath(directory, "run.toml"))
+    commit = step_entry(record, step)["git_commit"]
+    return run_words(record["fidelity"], commit)
 end
 
 """
@@ -402,6 +431,9 @@ Hash in hex of the code of a round trip: the [`model_hash`](@ref) and the defini
 trip_model(definitions) = string(hash((model_hash(),
     sort(collect(code_hashes(definitions, [:trip_case, :case_trip]))))); base=16)
 
+"hash in hex of the code of a round trip in this checkout ([`trip_model`](@ref))"
+checkout_trip_model() = trip_model(script_definitions(script_files()))
+
 """
     git_output(arguments...)
 
@@ -433,15 +465,19 @@ function check_final_commit()
 end
 
 """
-    run_steps(steps, outputs; fidelity, resume, only=nothing)
+    run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
 
-Run `steps` at `fidelity` in a new or resumed run as [`paper`](@ref) does, or without a run
-when all of them are among the figure and table steps `outputs`. A step of `outputs` that
-fails leaves the steps after it to run; return the name of each such step with its error.
+Run `steps` at `fidelity` in a new or resumed run as [`paper`](@ref) does, or without a run,
+reading `source` first, when all of them are among the figure and table steps `outputs`. A
+step of `outputs` that fails leaves the steps after it to run; return the name of each such
+step with its error.
 """
-function run_steps(steps, outputs; fidelity, resume, only=nothing)
+function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
     haskey(fidelities, fidelity) || throw(ArgumentError("no fidelity $fidelity"))
-    global paper_run = all(in(outputs), first.(steps)) ? PaperRun(fidelity) :
+    outputs_only = all(in(outputs), first.(steps))
+    outputs_only || isnothing(source) ||
+        throw(ArgumentError("only figure and table steps read a source run"))
+    global paper_run = outputs_only ? PaperRun(fidelity; source) :
                        open_run(fidelity, first.(steps), resume; only)
     failed = Pair{Symbol, String}[]
     for (name, step) in steps
@@ -490,7 +526,7 @@ end
 """
     open_run(fidelity, names, resume; only=nothing)
 
-The run to make steps `names` in: the latest unfinished run at `fidelity` on this git branch
+The run to make steps `names` in: the latest of the [`resumable_runs`](@ref) at `fidelity`
 if `resume` is true, or nothing and confirmed on stdin; otherwise, or without one, a new
 run. A final run needs a clean tree on a pushed commit and computes every case; a draft
 computes with its code only the cases whose labels match `only`, where given.
@@ -500,9 +536,7 @@ function open_run(fidelity, names, resume; only=nothing)
         isnothing(only) || throw(ArgumentError("a final run computes every case"))
         check_final_commit()
     end
-    branch = git_output("rev-parse", "--abbrev-ref", "HEAD")
-    runs = filter(run -> !is_finished(last(run)) && last(run)["git_branch"] == branch,
-        fidelity_runs(fidelity))
+    runs = resumable_runs(fidelity)
     resumed = !isempty(runs) && resume != false &&
               (resume == true || confirm_resume(first(runs)...))
     code = code_hash()
@@ -510,15 +544,30 @@ function open_run(fidelity, names, resume; only=nothing)
     record["code_hash"] = code
     record["julia"] = string(VERSION)
     record["git_commit"] = git_output("rev-parse", "HEAD")
-    record["git_branch"] = branch
+    record["git_branch"] = git_output("rev-parse", "--abbrev-ref", "HEAD")
     record["git_dirty"] = !isempty(changed_files())
     record["requested"] = union(record["requested"], string.(names))
     definitions = script_definitions(script_files())
     run = PaperRun(directory, fidelity, record, only, definitions,
         trip_model(definitions), StepTally())
     write_record(run)
-    println(resumed ? "resuming" : "new", " run ", directory)
+    progress(resumed ? "resuming" : "new", " run ", directory)
     return run
+end
+
+"""
+    resumable_runs(fidelity)
+
+Directory and record of each unfinished run at `fidelity` on this git branch, latest first;
+at the final fidelity only those of this commit.
+"""
+function resumable_runs(fidelity)
+    branch = git_output("rev-parse", "--abbrev-ref", "HEAD")
+    commit = git_output("rev-parse", "HEAD")
+    return filter(fidelity_runs(fidelity)) do (_, record)
+        !is_finished(record) && record["git_branch"] == branch &&
+            (fidelity != :final || record["git_commit"] == commit)
+    end
 end
 
 """
@@ -595,7 +644,7 @@ computed them, how many are kept from older code and the list of them
 round trips carries.
 """
 function run_step!(run, name, step)
-    println("step ", name)
+    progress("step ", name)
     run.tally = StepTally()
     started, before = floor(now(), Second), file_times(run)
     seconds = round(@elapsed((_, names) = inputs_read(step)); digits=1)
@@ -623,6 +672,17 @@ function run_step!(run, name, step)
     filter!(earlier -> earlier["name"] != string(name), run.record["steps"])
     push!(run.record["steps"], entry)
     write_record(run)
+end
+
+"""
+    progress(parts...)
+
+Print `parts` after the time and flush the output, so that a job's log holds every line
+printed so far should the job be killed.
+"""
+function progress(parts...)
+    println(floor(now(), Second), " ", parts...)
+    flush(stdout)
 end
 
 """
@@ -662,6 +722,26 @@ case_directory(case, departures) = joinpath(cases_directory,
         case.held_knots, case.part, departures, weather_name)))
 
 """
+    departure_directory(directory, departure)
+
+Directory of the departure at `departure` [h] of the round trip whose case-store directory
+is `directory`.
+"""
+departure_directory(directory, departure) =
+    joinpath(directory, "departures", string(departure))
+
+"""
+    departure_entry(directory, case)
+
+Entry of the case store `directory` of a departure of `case` that the run in use takes, as
+[`stored_entry`](@ref) gives it but only of the run's own round-trip code, or `missing`.
+"""
+function departure_entry(directory, case)
+    entry = stored_entry(directory, case)
+    return ismissing(entry) || entry.model != paper_run.trip_model ? missing : entry
+end
+
+"""
     in_slice(case, only)
 
 Whether `case` carries every label of `only` at one of its given values, compared as text.
@@ -678,22 +758,22 @@ Entry of the case store `directory` the run in use takes for `case`, or `missing
 code computed under the values of `case.assumptions` in every input it read and from the
 data files it read as they are now, and of its commit, a clean tree and this processor in a
 final run. In a draft, a case outside its `only` takes the latest such entry of any code
-where none is.
+where none is; only then are entries of other code read.
 """
 function stored_entry(directory, case)
     isdir(directory) || return missing
-    entries = [deserialize(file) for file in readdir(directory; join=true)
-               if endswith(file, ".bin")]
-    filter!(entry -> reads_unchanged(entry, case), entries)
-    current = filter(entry -> entry.model == paper_run.trip_model, entries)
+    own = written_by(directory, paper_run.trip_model)
+    current = filter(entry -> reads_unchanged(entry, case), deserialize.(own))
     if paper_run.fidelity == :final
         filter!(entry -> entry.commit == paper_run.record["git_commit"] && !entry.dirty &&
                          entry.processor == processor(), current)
     end
     isempty(current) || return first(current)
     (paper_run.fidelity == :final || in_slice(case, paper_run.only)) && return missing
-    isempty(entries) && return missing
-    return entries[argmax([entry.made for entry in entries])]
+    others = setdiff(filter(endswith(".bin"), readdir(directory; join=true)), own)
+    older = filter(entry -> reads_unchanged(entry, case), deserialize.(others))
+    isempty(older) && return missing
+    return older[argmax([entry.made for entry in older])]
 end
 
 """
@@ -708,19 +788,17 @@ reads_unchanged(entry, case) =
     all(read_hash(name) == hash for (name, hash) in entry.files)
 
 """
-    stored_trip(compute, directory, case)
+    stored_trip(compute, directory, case; seconds=0.0)
 
 Round trip `compute()` returns for `case`, stored in the case store `directory` through a
-temporary file with the values in `case.assumptions` of the inputs it read, the data files
-it read, the seconds it took, the code that computed it, its commit and processor.
+temporary file with the inputs and data files it read ([`with_reads`](@ref)), the seconds it
+took plus `seconds` spent on the departures it combines, the code that computed it, its
+commit and processor.
 """
-function stored_trip(compute, directory, case)
-    files = Dict{String, String}()
-    seconds = @elapsed (trip, names) = with(() -> inputs_read(compute),
-        files_read_scope => files)
-    inputs = sort([name => case.assumptions[name] for name in names])
+function stored_trip(compute, directory, case; seconds=0.0)
+    elapsed = @elapsed (trip, reads) = with_reads(compute, case)
     record = paper_run.record
-    entry = (; inputs, files=sort(collect(files)), trip, seconds,
+    entry = (; reads.inputs, reads.files, trip, seconds=elapsed + seconds,
         model=paper_run.trip_model, commit=record["git_commit"], dirty=record["git_dirty"],
         processor=processor(), made=now())
     mkpath(directory)
@@ -728,6 +806,32 @@ function stored_trip(compute, directory, case)
     serialize(temporary, entry)
     mv(temporary, entry_file(directory, entry); force=true)
     return entry
+end
+
+"""
+    with_reads(compute, case)
+
+`compute()` and what it read: each input with its value in `case.assumptions` and each data
+file with its content hash, as sorted pairs `inputs` and `files`.
+"""
+function with_reads(compute, case)
+    files = Dict{String, String}()
+    result, names = with(() -> inputs_read(compute), files_read_scope => files)
+    return result, (; inputs=sort([name => case.assumptions[name] for name in names]),
+        files=sort(collect(files)))
+end
+
+"""
+    replay_reads(reads, case)
+
+Read again, in the [`with_reads`](@ref) running, the inputs of `case.assumptions` and the
+data files that `reads` lists, as a round trip resting on what made them read them.
+"""
+function replay_reads(reads, case)
+    foreach(((name, _),) -> case.assumptions[name], reads.inputs)
+    trip_files = files_read_scope[]
+    isnothing(trip_files) ||
+        @lock paper_run.tally.lock merge!(trip_files, Dict(reads.files))
 end
 
 """
@@ -739,6 +843,17 @@ inputs and data files it read, its commit, dirty flag and processor.
 entry_file(directory, entry) = joinpath(directory, string(entry.model, "-",
     content_hash((entry.inputs, entry.files, entry.commit, entry.dirty, entry.processor)),
     ".bin"))
+
+"""
+    written_by(directory, model)
+
+The files in `directory` that round-trip code `model` wrote and names itself by, as it does
+the entries of a case store ([`entry_file`](@ref)) and batch files ([`write_batch`](@ref)):
+the only ones code of that model can read.
+"""
+written_by(directory, model) = filter(readdir(directory; join=true)) do file
+    startswith(basename(file), model * "-") && endswith(file, ".bin")
+end
 
 "model name of the processor this process runs on"
 processor() = strip(Sys.cpu_info()[1].model)
@@ -817,12 +932,56 @@ function write_cases(run, name, made)
 end
 
 """
-    trip_seconds(case, departures)
+    note_stores(run, directories)
 
-Seconds [s] the round trip of `case` over `departures` in the case store took to compute.
+Add to cases/stores.csv in the directory of `run` the case stores `directories` its round
+trips are about to come from, with its round-trip code, so that a copy of the run taken
+before the step ends ([`run_entries`](@ref)) holds the round trips stored so far.
 """
-trip_seconds(case, departures) =
-    stored_entry(case_directory(case, departures), case).seconds
+function note_stores(run, directories)
+    isnothing(run.directory) && return
+    path = joinpath(mkpath(joinpath(run.directory, "cases")), "stores.csv")
+    @lock run.tally.lock open(path, "a") do io
+        position(io) == 0 && println(io, "store,trip_model")
+        for directory in unique(directories)
+            println(io, csv_field(basename(directory)), ",", csv_field(run.trip_model))
+        end
+    end
+end
+
+"""
+    run_entries(directory)
+
+Case stores the run in `directory` uses, each with the round-trip code of the entries it
+takes, as its case records ([`write_cases`](@ref)) and stores in progress
+([`note_stores`](@ref)) list them.
+"""
+function run_entries(directory)
+    records = joinpath(directory, "cases")
+    isdir(records) || return Set{Tuple{String, String}}()
+    return Set((row["store"], row["trip_model"])
+               for file in readdir(records; join=true) if endswith(file, ".csv")
+               for row in csv_rows(file))
+end
+
+"""
+    csv_rows(path)
+
+Rows of the CSV file at `path` whose fields [`csv_field`](@ref) wrote, each a dictionary
+from the names of its header to its fields.
+"""
+function csv_rows(path)
+    header, lines... = readlines(path)
+    return [Dict(zip(split(header, ','), quoted_fields(line))) for line in lines]
+end
+
+"""
+    quoted_fields(line)
+
+The fields of a CSV line whose fields [`csv_field`](@ref) wrote.
+"""
+quoted_fields(line) = [replace(field.captures[1], "\"\"" => "\"")
+                       for field in eachmatch(r"\"((?:[^\"]|\"\")*)\"", line)]
 
 """
     step_reasons(entry, code)
@@ -840,9 +999,7 @@ function step_reasons(entry, code)
         push!(reasons, "the model changed: src/, data/, setup.jl or the packages")
     others = setdiff(changed, ["model"])
     isempty(others) || push!(reasons, "its code changed: " * join(others, ", "))
-    inputs = sort([name for (name, value) in entry["inputs"]
-                   if !haskey(assumptions.entries, Symbol(name)) ||
-                      assumptions[Symbol(name)] != value])
+    inputs = changed_inputs(entry)
     isempty(inputs) || push!(reasons, "inputs changed: " * join(inputs, ", "))
     for (file, read) in sort(collect(entry["reads"]); by=first)
         now_read = try
@@ -860,6 +1017,43 @@ function step_reasons(entry, code)
     older > 0 && push!(reasons, "$older round trips kept from older code")
     return reasons
 end
+
+"""
+    changed_inputs(entry)
+
+Names of the inputs the step of run-record `entry` read at another base value than the
+assumptions now give, or that are no longer assumptions.
+"""
+changed_inputs(entry) = sort([name for (name, value) in entry["inputs"]
+                              if !haskey(assumptions.entries, Symbol(name)) ||
+                                 assumptions[Symbol(name)] != value])
+
+"""
+    moved_ranges(entry)
+
+Names of the inputs the step of run-record `entry` read whose range the assumptions now
+give differs from the one at the commit it ran on.
+"""
+function moved_ranges(entry)
+    then = YAML.load(git_output("show", entry["git_commit"] * ":data/assumptions.yaml"))
+    return sort([name for name in keys(entry["inputs"])
+                 if haskey(then, name) && range_moved(then[name], Symbol(name))])
+end
+
+"whether input `name` now has another range than `written` in data/assumptions.yaml gave"
+function range_moved(written, name)
+    haskey(assumptions, name) || return false
+    now, value = assumptions.entries[name], written["value"]
+    return (get(written, "low", value), get(written, "high", value)) != (now.low, now.high)
+end
+
+"""
+    data_step(name, step)
+
+The entry of step `step` in the record of the run whose data file `name` is read.
+"""
+data_step(name, step) = step_entry(
+    TOML.parsefile(joinpath(dirname(resolved_data_file(name)), "run.toml")), step)
 
 """
     step_location(name)
