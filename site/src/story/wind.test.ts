@@ -28,6 +28,14 @@ describe("the rose of apparent wind around a route's ship", () => {
     expect(rose.mean).toBeCloseTo(12.5);
   });
 
+  it("counts only the passages sailed in the direction asked for, and both without one", () => {
+    const back = { ...leg(1, [0, 1], [8, 8], [90, 90]), direction: "back" as const };
+    const passages = { route: "r", legs: [leg(1, [0, 1], [8, 8], [0, 0]), back] };
+    expect(windRose(passages, designs, "out").share[petalOf(0)]).toBe(1);
+    expect(windRose(passages, designs, "back").share[petalOf(90)]).toBe(1);
+    expect(windRose(passages, designs).share[petalOf(90)]).toBeCloseTo(0.5);
+  });
+
   it("keeps port and starboard apart and wraps astern onto one petal", () => {
     expect(petalOf(-90)).not.toBe(petalOf(90));
     expect(petalOf(-180)).toBe(petalOf(180));
