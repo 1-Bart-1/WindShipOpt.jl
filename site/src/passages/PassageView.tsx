@@ -277,7 +277,6 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
   const scene = useRef<ShipScene>(undefined);
   const state = useRef(stateOf);
   state.current = stateOf;
-  const vane = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     scene.current = new ShipScene(host.current!);
     const observer = new ResizeObserver(() => scene.current?.resize());
@@ -294,7 +293,6 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
       const shown = state.current(timeline.hours);
       if (shown) scene.current?.update(shown, timeline.seconds);
       scene.current?.render();
-      if (vane.current && scene.current) vane.current.style.transform = `rotate(${scene.current.windOnScreen()}deg)`;
       if (stowed.current && scene.current) {
         stowed.current.hidden = !scene.current.kiteStowed;
         if (shown) stowedWind.current!.textContent = `apparent wind ${shown.apparentWind.toFixed(0)} m/s`;
@@ -311,11 +309,6 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
         <p ref={stowed} hidden className="pointer-events-none absolute left-1/2 top-1/4 -translate-x-1/2 whitespace-nowrap rounded bg-paper/85 px-1.5 text-center text-xs leading-snug">
           <span className="block text-sm font-semibold">Kite stowed</span>
           <span ref={stowedWind} />
-        </p>
-      )}
-      {view === "ship" && (
-        <p className="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-paper/80 px-1 text-[11px]">
-          <span ref={vane} className="inline-block text-base leading-none text-rust">↑</span>apparent wind
         </p>
       )}
     </div>
