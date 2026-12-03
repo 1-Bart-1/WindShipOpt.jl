@@ -162,12 +162,12 @@ function keep_run(releases, name, checkout=root)
 end
 
 """
-    keep_runs(releases, checkout=root; days=2)
+    keep_runs(releases, checkout=root; days=7)
 
 Push to `releases` each run of the repository `checkout`, a path here or `user@host:path`,
 that [`active_runs`](@ref) lists, as [`keep_run`](@ref) does.
 """
-function keep_runs(releases, checkout=root; days=2)
+function keep_runs(releases, checkout=root; days=7)
     mktempdir() do scratch
         run(`rsync -az --include='*/' --include=run.toml --exclude='*'
             $checkout/output/runs/ $scratch`)
@@ -176,12 +176,12 @@ function keep_runs(releases, checkout=root; days=2)
 end
 
 """
-    active_runs(directory; days=2)
+    active_runs(directory; days=7)
 
 Names of the runs in `directory` at a fidelity of [`kept_fidelities`](@ref) whose record
 changed within the last `days` days.
 """
-function active_runs(directory; days=2)
+function active_runs(directory; days=7)
     return filter(readdir(directory)) do name
         path = joinpath(directory, name, "run.toml")
         isfile(path) && time() - mtime(path) < days * 86400 &&

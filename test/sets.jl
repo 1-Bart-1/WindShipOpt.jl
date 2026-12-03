@@ -4459,7 +4459,7 @@ end
     written_run("2026-01-01T0001", 1; fidelity="final", commit="d")
     written_run("2026-01-01T0002", 1; fidelity="smoke", commit="e")
     old = written_run("2026-01-01T0003", 1; commit="f")
-    run(`touch -d "3 days ago" $(joinpath(old, "run.toml"))`)
+    run(`touch -d "8 days ago" $(joinpath(old, "run.toml"))`)
     releases = StubReleases()
     redirect_stdout(() -> PaperRuns.keep_runs(releases, checkout), devnull)
     @test sort(collect(keys(releases.assets))) ==

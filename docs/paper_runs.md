@@ -30,7 +30,7 @@ bin/runs pull <run or commit> <netid>@login.delftblue.tudelft.nl:/scratch/<netid
 bin/runs keep <netid>@login.delftblue.tudelft.nl:/scratch/<netid>/WindShipOpt.jl
 ```
 
-`keep` pushes each draft and final run of the checkout whose record changed in the last two days, skipping one GitHub holds as it is, and goes on past a run it cannot push. DelftBlue's login nodes are meant only for setting up and starting jobs, so nothing runs there to push; instead a machine outside that can reach the login node runs `keep` every hour, here from cron on a laptop with eduVPN up (`crontab -e`):
+`keep` pushes each draft and final run of the checkout whose record changed in the last seven days, skipping one GitHub holds as it is, and goes on past a run it cannot push. DelftBlue's login nodes are meant only for setting up and starting jobs, so nothing runs there to push; instead a machine outside that can reach the login node runs `keep` every hour, here from cron on a laptop with eduVPN up (`crontab -e`):
 
 ```
 0 * * * * cd ~/Code/WindShipOpt.jl && bin/runs keep <netid>@login.delftblue.tudelft.nl:/scratch/<netid>/WindShipOpt.jl >> ~/.cache/windshipopt-keep.log 2>&1
