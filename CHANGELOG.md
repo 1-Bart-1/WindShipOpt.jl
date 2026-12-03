@@ -21,6 +21,7 @@
 - BREAKING: `ShipDesign` no longer takes `kite_aspect_ratio`; a design's kite flies the aspect ratio of the assumption `kite_aspect_ratio`, which `with_value` or `with_kite_aspect_ratio` changes. `WindShipOpt.kite_aspect_ratio(design, assumptions)` is gone with it.
 - BREAKING: `form_factor`, `return_corridor`, `jonswap` and `added_resistance` are no longer exported; call them as `WindShipOpt.<name>`.
 - `with_changed` refuses a change naming a field the object does not have.
+- BREAKING: the VTOL kite's electrified tether is bought like the soft kite's rope: it weighs `rigid_tether_mass_per_force_length` (3.06 kg per kN of force limit and km of length, MX2's), costs `rigid_tether_price` (USD 186/kg, an estimate) without the market price factor and wears out over `tether_lifetime`. This replaces the assumption `rigid_tether_cost` and `WindShipOpt.rigid_tether_cost`, and `rigid_upkeep_per_area` no longer holds the tether's wear (0.26 USD/m^2/h, 0.26 to 0.61). The VTOL kite's price falls 2 to 13 % and its mass rises up to 6 % from 20 to 4608 m^2. `WindShipOpt.tether_mass(rig, assumptions)` gives a kite rig's tether mass.
 
 ### Fixed
 
