@@ -40,6 +40,7 @@ describe("a rig's force against the wind angle on deck", () => {
     const polars = rigPolars(passages, designs)!;
     expect(polars).toHaveLength(1);
     expect(polars[0].force.every(Number.isNaN)).toBe(true);
+    expect(polars[0].moment.every((moment) => moment === undefined)).toBe(true);
   });
 
   it("is drawn once per rig, for its first design, however many sizes the passages hold", () => {

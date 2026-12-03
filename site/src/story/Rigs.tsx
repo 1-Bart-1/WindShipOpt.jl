@@ -85,7 +85,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
                 {RIG_LABELS[polar.design.rig]} · {polar.design.area.toLocaleString("en")} m²
               </figcaption>
               <RigCanvas design={polar.design} state={polar.moment[bin]} running={running} />
-              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig never pulled with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}
+              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig seldom or never pulled with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}
             </figure>
           ))}
         </div>
@@ -104,11 +104,12 @@ const dialPoint = (angle: number, share: number, side = 1): [number, number] => 
   return [CENTRE + side * share * RADIUS * Math.sin(radians), CENTRE - share * RADIUS * Math.cos(radians)];
 };
 
-/** The outline of `polar`'s force around the ship, out to starboard and back to port, at `top` on the dial's rim. */
+/** The outline of `polar`'s force around the ship, out to starboard and back to port, at `top` on the dial's rim, broken where it has no force. */
 function outline(polar: RigPolar, top: number): string {
-  const side = (sign: number) => ANGLES.flatMap((angle, k) =>
-    Number.isFinite(polar.force[k]) ? [dialPoint(angle, polar.force[k] / top, sign).join(",")] : []);
-  return [...side(1), ...side(-1).reverse()].join(" ");
+  const side = (sign: number) => ANGLES.map((angle, k) =>
+    Number.isFinite(polar.force[k]) ? dialPoint(angle, polar.force[k] / top, sign).join(",") : undefined);
+  const points = [...side(1), ...side(-1).reverse()];
+  return points.map((point, k) => (point ? `${points[k - 1] ? "L" : "M"}${point}` : "")).join(" ");
 }
 
 /** A top view of the ship with each rig's force drawn around it against the wind angle, and the wind turned by a drag or the slider. */
@@ -129,8 +130,8 @@ function Dial({ polars, angle, onChange }: { polars: RigPolar[]; angle: number; 
         onPointerDown={drag} onPointerMove={drag} role="img" aria-label="Each rig's force against the wind angle, around the ship">
         {[0.5, 1].map((share) => <circle key={share} cx={CENTRE} cy={CENTRE} r={share * RADIUS} fill="none" stroke="var(--brand-mid)" strokeDasharray="2 4" />)}
         {polars.map((polar) => (
-          <polygon key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
-            points={outline(polar, top)} />
+          <path key={polar.design.rig} fill="none" stroke={rigColour(polar.design.rig)} strokeWidth={2.5} strokeLinejoin="round"
+            d={outline(polar, top)} />
         ))}
         <path d={`M${CENTRE},${CENTRE - 34} q10,14 9,40 l-1,28 h-16 l-1,-28 q-1,-26 9,-40z`} fill="var(--brand-ink)" />
         <line x1={tailX} y1={tailY} x2={tipX} y2={tipY} stroke="var(--brand-rust)" strokeWidth={4} />

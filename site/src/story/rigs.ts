@@ -56,7 +56,7 @@ export interface RigPolar {
   design: PassageDesign;
   /** median net forward force of the rig with `DECK_WIND` on deck, by bin of `ANGLES` [kN]; NaN where it pulled too rarely */
   force: number[];
-  /** the state of the rig at the sample of each bin with the strongest wind, where it pulled */
+  /** the state of the rig at the sample of each bin with the strongest wind, where it has a force */
   moment: (PassageState | undefined)[];
 }
 
@@ -75,7 +75,7 @@ export function rigPolars(passages: RoutePassages, designs: PassageDesign[]): Ri
       design,
       force: bins.map((bin) => median(bin.map((sample) => sample.force))),
       moment: bins.map((bin) => {
-        if (!bin.length) return undefined;
+        if (bin.length < LEAST_SAMPLES) return undefined;
         const strongest = bin.reduce((best, sample) => (sample.wind > best.wind ? sample : best));
         return stateAt(strongest.leg, strongest.leg.columns.t[strongest.sample] / 10);
       }),
