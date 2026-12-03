@@ -16,7 +16,7 @@ export function Answer({ data }: { data?: ExplorerData }) {
   const [drive, setDrive, offered] = useDrive(data);
   return (
     <Section id="answer" step="The answer" title="The deck decides"
-      caption={<>{paperText(advice[drive])} <span className="text-ink-light">If each rig reaches its development goals.</span></>}>
+      caption={<>{paperText(advice[drive])} <span className="text-ink-light">This holds if each rig reaches its development goals.</span></>}>
       <FuelSwitch drive={drive} onChange={setDrive} offered={offered} />
       {data ? <WinnerMap data={data} drive={drive} /> : <Missing>The map comes with the explorer's data, which this site was built without.</Missing>}
     </Section>

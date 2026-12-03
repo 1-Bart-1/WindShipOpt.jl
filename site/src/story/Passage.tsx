@@ -8,7 +8,7 @@ import { findLeg, fuelSaving, RIG_LABELS, rigColour, firstPattern, stateAt, type
 import { Clock, Provenance, TrackLegend, usePassage } from "../replay/Replay";
 import { legEnds, REPLAY_RIGS, type ReplaySettings } from "../replay/replay";
 import { Select } from "../Select";
-import { Missing, Section, useInView, useReducedMotion } from "./Section";
+import { Missing, Section, Switch, useInView, useReducedMotion } from "./Section";
 import { useGridData } from "../grid/GridView";
 import { RouterWindow } from "../passages/RouterWindow";
 
@@ -25,6 +25,7 @@ export function Passage({ index }: { index?: PassageIndex | null }) {
 function Replayed({ index }: { index: PassageIndex }) {
   const [settings, setSettings] = useState<ReplaySettings>({ rig: "kite", departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, fromDeparture: true });
   const { route, departure, passages, winds, leg, baseline, design, words, timeline, playing } = usePassage(index, settings);
+  timeline.loop = true;
   const grid = useGridData()?.grids[route.name];
   const box = useRef<HTMLDivElement>(null);
   const inView = useInView(box, 0.5);
@@ -44,6 +45,11 @@ function Replayed({ index }: { index: PassageIndex }) {
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col gap-3">
       <p className="text-sm md:text-base"><span className="font-semibold">{words?.title}.</span> {words?.caption}</p>
+      <div className="mb-1 flex flex-wrap gap-2">
+        <Switch label="Rig" choices={REPLAY_RIGS.filter((rig) => index.designs.some((entry) => entry.rig === rig)).map((rig) => [rig, RIG_LABELS[rig]] as const)}
+          chosen={settings.rig} onChange={(rig) => set({ rig })} />
+        <Switch label="Route" choices={index.routes.map((entry) => [entry.name, entry.label] as const)} chosen={route.name} onChange={(name) => set({ route: name })} />
+      </div>
       {passages && !leg && <Missing>The ship could not sail this route from this departure; pick another.</Missing>}
       <div className="grid shrink-0 gap-3 md:min-h-0 md:flex-1 md:shrink md:grid-cols-2">
         <div className="relative flex flex-col gap-3 md:min-h-0">

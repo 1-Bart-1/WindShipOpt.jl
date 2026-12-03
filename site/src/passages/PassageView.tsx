@@ -75,7 +75,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
   const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
-  const timeline = useRef(new Timeline()).current;
+  const timeline = useRef(Object.assign(new Timeline(), { loop: true })).current;
   useClock(timeline);
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
@@ -196,8 +196,10 @@ export function SceneFrame({ title, aspect, shown, action, children }: { title: 
 export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GlobeScene>(undefined);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
     scene.current = new GlobeScene(host.current!);
+    scene.current.onMoved = () => setMoved(true);
     const observer = new ResizeObserver(() => scene.current?.resize());
     observer.observe(host.current!);
     return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
@@ -205,6 +207,7 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
   useEffect(() => {
     if (!leg) return;
     scene.current?.showLeg(leg, baseline, rigColour(rig));
+    setMoved(false);
     update();
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
@@ -220,7 +223,21 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
     const state = stateAt(leg, timeline.hours);
     scene.current.update(state, leg.start + state.hours);
   }
-  return <div ref={host} className="h-full w-full" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} className="h-full w-full" />
+      {moved && <ResetView className="right-3 top-10" onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
+    </div>
+  );
+}
+
+/** A button over a 3D view the viewer has turned, putting its camera back; at the top right unless `className` places it. */
+function ResetView({ onClick, className = "right-3 top-2" }: { onClick: () => void; className?: string }) {
+  return (
+    <button className={`absolute z-10 ${className} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`} onClick={onClick}>
+      Reset view
+    </button>
+  );
 }
 
 /** Advances `timeline` with the animation frames while it is shown and `running`. */
@@ -277,13 +294,15 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
   const scene = useRef<ShipScene>(undefined);
   const state = useRef(stateOf);
   state.current = stateOf;
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
     scene.current = new ShipScene(host.current!);
+    scene.current.onMoved = () => setMoved(true);
     const observer = new ResizeObserver(() => scene.current?.resize());
     observer.observe(host.current!);
     return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
   }, []);
-  useEffect(() => { scene.current?.showDesign(design, view); }, [design, view]);
+  useEffect(() => { scene.current?.showDesign(design, view); setMoved(false); }, [design, view]);
   useEffect(() => { scene.current?.expectPattern(firstPattern); }, [design, view, firstPattern]);
   const stowed = useRef<HTMLParagraphElement>(null);
   const stowedWind = useRef<HTMLSpanElement>(null);
@@ -305,6 +324,7 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
+      {moved && <ResetView onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
       {view === "kite" && (
         <p ref={stowed} hidden className="pointer-events-none absolute left-1/2 top-1/4 -translate-x-1/2 whitespace-nowrap rounded bg-paper/85 px-1.5 text-center text-xs leading-snug">
           <span className="block text-sm font-semibold">Kite stowed</span>

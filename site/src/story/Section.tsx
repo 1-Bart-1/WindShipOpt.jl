@@ -32,11 +32,11 @@ export function Section({ id, step, title, caption, scrolls, children }: {
 export function Next() {
   const button = useRef<HTMLButtonElement>(null);
   return (
-    <button ref={button} className="mx-auto flex flex-none flex-col items-center font-mono text-xs text-ink-light hover:text-ink"
+    <button ref={button} className="mx-auto flex flex-none flex-col items-center gap-2 px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.25em] text-ink-light hover:text-ink"
       onClick={() => followingPage(button.current!)?.scrollIntoView({ behavior: "smooth" })}>
-      next
-      <svg viewBox="0 0 24 14" className="h-3.5 w-6 motion-safe:animate-bounce" aria-hidden>
-        <path d="M2 2l10 10L22 2" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <span className="pl-[0.25em]">next</span>
+      <svg viewBox="0 0 28 12" className="h-3 w-7 motion-safe:animate-bounce" aria-hidden>
+        <path d="M2 2l12 8L26 2" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
   );
@@ -93,6 +93,19 @@ export function FuelSwitch({ drive, onChange, offered = drives }: { drive: Drive
           title={offered.includes(name) ? undefined : "The run this site is built from priced no ship on this fuel."}
           className={`rounded-full px-4 py-1 font-mono text-sm disabled:opacity-40 ${drive === name ? "bg-ink text-paper" : ""}`}
           onClick={() => onChange(name)}>{text}</button>
+      ))}
+    </div>
+  );
+}
+
+/** A switch named `label` between the `choices`, each a value and its text, with `chosen` on. */
+export function Switch<Value>({ label, choices, chosen, onChange }: { label: string; choices: readonly (readonly [Value, string])[]; chosen: Value; onChange: (value: Value) => void }) {
+  return (
+    <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label={label}>
+      {choices.map(([value, text]) => (
+        <button key={text} role="radio" aria-checked={chosen === value}
+          className={`rounded-full px-3 py-1 font-mono text-sm md:px-4 ${chosen === value ? "bg-ink text-paper" : ""}`}
+          onClick={() => onChange(value)}>{text}</button>
       ))}
     </div>
   );

@@ -68,6 +68,10 @@ export class GlobeScene {
   private material: LineMaterial;
   private referenceMaterial: LineMaterial;
   private dummy = new THREE.Object3D();
+  /** Where the camera stands before the viewer turns the globe. */
+  private home = new THREE.Vector3(0, 0, 4.2);
+  /** Called when the viewer starts to turn the globe. */
+  onMoved?: () => void;
 
   constructor(private host: HTMLElement) {
     const { clientWidth, clientHeight } = host;
@@ -76,8 +80,9 @@ export class GlobeScene {
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(30, clientWidth / clientHeight, 0.1, 20);
-    this.camera.position.set(0, 0, 4.2);
+    this.camera.position.copy(this.home);
     this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
+    this.controls.addEventListener("start", () => this.onMoved?.());
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
@@ -139,8 +144,13 @@ export class GlobeScene {
       return marker;
     });
     const middle = Math.floor(leg.columns.lat.length / 2);
-    const target = surfacePoint(leg.columns.lat[middle] / 100, leg.columns.lon[middle] / 100, this.camera.position.length());
-    this.camera.position.copy(target);
+    this.home = surfacePoint(leg.columns.lat[middle] / 100, leg.columns.lon[middle] / 100, this.home.length());
+    this.resetView();
+  }
+
+  /** Turn the globe back to the view over the middle of the passage shown. */
+  resetView() {
+    this.camera.position.copy(this.home);
     this.controls.update();
   }
 

@@ -172,6 +172,8 @@ export class ShipScene {
   /** Framing the camera eases towards; undefined once the viewer moves it. */
   private framing?: Framing;
   private framed = false;
+  /** Called when the viewer starts to move the camera. */
+  onMoved?: () => void;
 
   constructor(private host: HTMLElement) {
     const { clientWidth, clientHeight } = host;
@@ -181,7 +183,7 @@ export class ShipScene {
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(36, clientWidth / clientHeight, 1, 40000);
     this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
-    this.controls.addEventListener("start", () => { this.framing = undefined; });
+    this.controls.addEventListener("start", () => { this.framing = undefined; this.onMoved?.(); });
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(30000, 64),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.15) }));
@@ -425,6 +427,11 @@ export class ShipScene {
       streak.line.lookAt(streak.line.position.clone().add(direction));
       streak.line.rotateY(-Math.PI / 2);
     });
+  }
+
+  /** Ease the camera back to the framing of the view shown, as it was before the viewer moved it. */
+  resetView() {
+    if (this.design) this.framing = this.shipFraming(this.design);
   }
 
   /** Ease the camera towards its framing, unless the viewer has moved it. */
