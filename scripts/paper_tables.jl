@@ -1713,7 +1713,8 @@ function force_limit_table()
         println(io, "\\begin{tabular}{@{}r", "rr"^length(ships), "rr@{}}\n\\toprule")
         println(io, "Force limit & ", join(("\\multicolumn{2}{c}{$ship}" for ship in ships),
             " & "), " & \\multicolumn{2}{c}{Mean} \\\\")
-        println(io, join(("\\cmidrule(lr){$(2k)-$(2k + 1)}" for k in 1:(length(ships) + 1))))
+        rules = ("\\cmidrule(lr){$(2k)-$(2k + 1)}" for k in 1:(length(ships) + 1))
+        println(io, join(rules))
         println(io, "[kN/m\\textsuperscript{2}] & ",
             join(fill("Area [m\\textsuperscript{2}] & Saving [\\%]", length(ships)), " & "),
             " & Saving [\\%] & Fall's error \\\\\n\\midrule")
@@ -1732,7 +1733,7 @@ end
 
 Write as `\\NumForceLimit...` macros to paper/sections/force_limit_numbers.tex the force
 limit [kN/m^2] the force limit step chose, the ends of its range and how far the mean saving
-moves over the limits compared [points]. Where no run has taken that step, they are the
+moves over the limits compared [whole points]. Where no run has taken that step, they are the
 limit the steps take instead ([`step_assumptions`](@ref)), the ends of its input's range and
 `--`, marked as draft results.
 """
@@ -1742,7 +1743,7 @@ function force_limit_numbers_file()
         savings = force_limit_savings(data_file)
         choice = chosen_force_limit(savings)
         mean_savings = [entry.saving for entry in savings]
-        spread = one_decimal(maximum(mean_savings) - minimum(mean_savings))
+        spread = @sprintf("%.0f", maximum(mean_savings) - minimum(mean_savings))
     else
         entry = Assumptions().entries[:kite_max_force_per_area]
         choice = (; entry.value, entry.low, entry.high)

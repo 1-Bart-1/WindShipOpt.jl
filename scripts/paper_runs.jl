@@ -158,12 +158,13 @@ Settings of [`fidelities`](@ref) at the fidelity of the run in use.
 run_settings() = fidelities[paper_run.fidelity]
 
 """
-    sampled_departures()
+    sampled_departures(fidelity=paper_run.fidelity)
 
 The departures the studies average over: every `departure_step`-th one of
-`paper_departures` at the run's fidelity.
+`paper_departures` at `fidelity`, by default the run's.
 """
-sampled_departures() = paper_departures[1:run_settings().departure_step:end]
+sampled_departures(fidelity=paper_run.fidelity) =
+    paper_departures[1:fidelities[fidelity].departure_step:end]
 
 """
     sensitivity_departures()

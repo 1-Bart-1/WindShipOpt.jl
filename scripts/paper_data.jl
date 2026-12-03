@@ -2269,21 +2269,24 @@ end
 Each of [`study_ships`](@ref) without a rig, and with the cheapest kite the size search
 ([`search_sizes!`](@ref)) finds at each of [`force_limits`](@ref), from the reference kite
 on the 140 m ship and the class study's guess on a class: force_limit.csv, and each
-departure of them: force_limit_departures.csv.
+departure of them: force_limit_departures.csv, over a draft run's departures at any
+fidelity.
 """
 function force_limit_data()
-    ships = study_ships()
+    ships, departures = study_ships(), sampled_departures(:draft)
     cases = Any[trip_case(bare; route, ship, limit=0.0, area=0.0, round=0)
                 for (ship, bare, route) in ships]
-    trips = round_trips(cases, sampled_departures())
-    guesses, classes = size_guesses(), ship_classes()
+    trips = round_trips(cases, departures)
+    known, classes = size_guesses(), ship_classes()
+    guesses = Dict(ship => ship == "140 m" ? Dict(reference_rigs)["kite"] :
+                           guessed_size(known, classes[ship], bare.drive, "kite", route)
+                   for (ship, bare, route) in ships)
     searches = Dict((ship, limit) => (; grid=size_grid(kite_size_bounds...),
-                        guess=ship == "140 m" ? Dict(reference_rigs)["kite"] :
-                              guessed_size(guesses, classes[ship], bare.drive, "kite", route),
+                        guess=guesses[ship],
                         sized=(area, round) -> force_limit_case(bare, limit, area; route,
                             ship, limit, area, round))
                     for (ship, bare, route) in ships for limit in force_limits())
-    search_sizes!(cases, trips, searches)
+    search_sizes!(cases, trips, searches; routed=batch -> round_trips(batch, departures))
     write_trips("force_limit.csv", cases, trips, :ship, :limit, :area)
     write_departures("force_limit_departures.csv", cases, trips, :ship, :limit, :area)
 end
