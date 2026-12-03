@@ -2392,10 +2392,6 @@ development_inputs = [
         lever="availability",
         reason="What its launch and landing system's reliability is worth: from today's " *
                "record to the goal."),
-    (input=:kite_max_force_per_area, label="kite force limit per area", rig="kite",
-        lever="force",
-        reason=string("Its structure decides the force each m\\textsuperscript{2} may ",
-            "carry; cloth, seams, tether and winch grow with it.")),
     (input=:lei_max_force_per_area, label="LEI kite force limit per area", rig="lei",
         lever="force",
         reason=string("Its structure decides the force each m\\textsuperscript{2} may ",

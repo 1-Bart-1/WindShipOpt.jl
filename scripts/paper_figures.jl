@@ -1311,7 +1311,7 @@ function draw_cloth_margin!(axis)
         ((entry.low, :dot), (entry.value, :solid), (entry.high, :dash))
         inputs = with_value(assumptions, :kite_max_force_per_area, limit)
         lines!(axis, areas, cloth_margin.(Ref(inputs), areas); color=palette[1], linestyle,
-            label=@sprintf("%.1f kN/m²", limit))
+            label=@sprintf("%.2f kN/m²", limit))
     end
     axislegend(axis; position=:rt, rowgap=0, patchsize=(pt(12), pt(6)))
     text!(axis, sqrt(prod(searched)), 1.6; text="searched", fontsize=note_size,
