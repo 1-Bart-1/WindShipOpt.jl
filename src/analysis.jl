@@ -7,8 +7,9 @@
 The ship models at each point the router sailed along a leg: time [h since departure],
 the hours of the leg the point stands for [h], position [deg], course [rad from north],
 10 m wind east and north [m/s], speed held [m/s], true wind angle [rad], apparent wind
-speed [m/s] and angle off the bow [rad] at the rig's height, rig thrust [N], the thrust the
-rig would give flown at its best trim where it can be up [N], fuel power [W], the hull's
+speed [m/s] and angle off the bow [rad] at the rig's height, rig thrust [N], the rig thrust
+less the propeller thrust its own power would buy [N], the thrust the rig would give flown
+at its best trim where it can be up [N], fuel power [W], the hull's
 leeway [rad], whether a kite flies, launches or lands at the point and whether the landing
 was forced, and the trim setting of the rig carried there.
 """
@@ -25,6 +26,7 @@ struct LegTrace
     apparent_wind::Vector{Float64}
     apparent_angle::Vector{Float64}
     rig_thrust::Vector{Float64}
+    rig_net_thrust::Vector{Float64}
     available_thrust::Vector{Float64}
     fuel_power::Vector{Float64}
     leeway::Vector{Float64}
@@ -48,7 +50,7 @@ function LegTrace(table::PerformanceTable, leg::Leg, weather, departure)
     route_table = RouteTable(table)
     corridor = leg_corridor(leg)
     prices = (; fuel=table.ship.fuel.price, time=0.0)
-    trace = LegTrace((Float64[] for _ in 1:15)..., (Bool[] for _ in 1:4)..., Any[])
+    trace = LegTrace((Float64[] for _ in 1:16)..., (Bool[] for _ in 1:4)..., Any[])
     points = SailedPoint[]
     edges = length(leg.path) - 1
     carried = (launched=false, landed=false, forced=false, hours=0.0)
@@ -100,7 +102,7 @@ function push_trace_point!(trace, table::RouteTable, weather, departure, lat, lo
     flown = flying || standing === ship.rig
     slice = SpeedSlice(table.table, speed)
     added = trim_resistance(table.table, sea_resistance(slice, sample.condition))
-    _, force, trim = best_trim(ship, flown ? ship.rig : standing, speed, wind_speed,
+    thrust, force, trim = best_trim(ship, flown ? ship.rig : standing, speed, wind_speed,
         angle, added)
     condition = TrimOutput(ship, nothing, speed, wind_speed, angle, added)
     aloft = kite_aloft(table.table, speed, point.headwind, point.crosswind)
@@ -121,6 +123,8 @@ function push_trace_point!(trace, table::RouteTable, weather, departure, lat, lo
     push!(trace.apparent_wind, apparent)
     push!(trace.apparent_angle, apparent_angle)
     push!(trace.rig_thrust, force.thrust)
+    push!(trace.rig_net_thrust,
+        force.thrust - power_thrust(ship, speed, thrust, force.power))
     push!(trace.available_thrust, available)
     push!(trace.fuel_power, flown ? point.flown : point.stowed)
     push!(trace.leeway,
@@ -130,6 +134,19 @@ function push_trace_point!(trace, table::RouteTable, weather, departure, lat, lo
     push!(trace.landed, landed)
     push!(trace.forced, forced)
     push!(trace.trim, trim)
+end
+
+"""
+    power_thrust(ship, speed, thrust, power)
+
+Net forward force [N] that `power` [W] more engine output buys from the propeller of `ship`
+at `speed` [m/s] over the `thrust` [N] it already makes.
+"""
+function power_thrust(ship::Ship, speed, thrust, power)
+    (; propeller, env) = ship
+    delivered = delivered_power(propeller, env, speed, thrust)
+    extra = ship.powertrain.transmission_efficiency * power
+    return delivered_thrust(propeller, env, speed, delivered + extra) - max(thrust, 0.0)
 end
 
 """

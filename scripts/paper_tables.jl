@@ -2143,33 +2143,6 @@ function measured_numbers_file()
     end
 end
 
-"the whole model and the model with `part` off, in the model-part study"
-switched(part) =
-    (:model_parts, "model_parts.csv", "ship",
-        [[("part" => "none",), ("part" => string(part),)]])
-
-"""
-    study_holds((study, file, ship_column, groups))
-
-Whether data file `file` of the run recorded for method study `study`, or of the paper run
-where `study` is `nothing`, holds a row of every condition set of `groups` and of every
-rig. Errors where a method study's run directory is missing.
-"""
-function study_holds((study, file, ship_column, groups))
-    path = isnothing(study) ? data_file(file) : study_file(study, file)
-    isnothing(study) || isdir(dirname(path)) ||
-        error("the run $(dirname(path)) of study $study is missing")
-    isfile(path) || return false
-    table = read_table(path)
-    return all(has_rows(table, variant) for group in groups for variant in group) &&
-           all(rig -> has_rows(table, ("rig" => rig,)), rig_names)
-end
-
-"whether `table` has the columns of `conditions` and a row that meets them all"
-has_rows(table, conditions) =
-    all(condition -> haskey(table, first(condition)), conditions) &&
-    !isempty(rows(table, conditions...))
-
 "word of `rig` in the names of the number macros, each part capitalised: KiteRotors"
 macro_word(rig) = join(uppercasefirst.(split(rig, '+')))
 
@@ -2508,14 +2481,9 @@ end
 Name and text, per rig of `side_force_rigs`, from the model-part study, over its e-ammonia
 ships: the share of the cost saving with a side force free of leeway and rudder drag that
 this drag takes [%], and the points the hull's side-force slope at its low bound takes from
-the saving, each marked stale until the study reruns where its recorded run does not hold
-them yet.
+the saving.
 """
 function side_force_numbers()
-    held = study_holds(switched(:side_force)) && study_holds(switched(:weak_hull))
-    held || return [name * macro_word(rig) => "\\stale{model_parts}{}"
-                    for rig in side_force_rigs
-                    for name in ("SideForce", "WeakHull")]
     parts = read_table(study_file(:model_parts, "model_parts.csv"))
     numbers = Pair{String, String}[]
     for rig in side_force_rigs

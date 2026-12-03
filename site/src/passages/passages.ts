@@ -49,9 +49,14 @@ export interface LegColumns {
   north: number[];
   speed: number[];
   thrust: number[];
+  /** rig thrust less the propeller thrust its own power would buy; missing in runs before it was exported */
+  net_thrust?: number[];
   power: number[];
   apparent_wind: number[];
   apparent_angle: number[];
+  /** apparent wind and angle on deck, at 10 m, as `apparent_wind` and `apparent_angle`; missing in runs before they were exported */
+  deck_wind?: number[];
+  deck_angle?: number[];
   flying: number[];
   event: number[];
   trim: { chord?: number[]; lift?: number[]; spin?: number[]; pattern?: (KitePattern | null)[] };
