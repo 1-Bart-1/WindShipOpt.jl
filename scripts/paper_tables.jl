@@ -1732,20 +1732,28 @@ end
 
 Write as `\\NumForceLimit...` macros to paper/sections/force_limit_numbers.tex the force
 limit [kN/m^2] the force limit step chose, the ends of its range and how far the mean saving
-moves over the limits compared [points].
+moves over the limits compared [points]. Where no run has taken that step, they are the
+limit the steps take instead ([`step_assumptions`](@ref)), the ends of its input's range and
+`--`, marked as draft results.
 """
 function force_limit_numbers_file()
-    savings = force_limit_savings(data_file)
-    choice = chosen_force_limit(savings)
-    mean_savings = [entry.saving for entry in savings]
+    chosen = !isnothing(latest_step(:force_limit))
+    if chosen
+        savings = force_limit_savings(data_file)
+        choice = chosen_force_limit(savings)
+        mean_savings = [entry.saving for entry in savings]
+        spread = one_decimal(maximum(mean_savings) - minimum(mean_savings))
+    else
+        entry = Assumptions().entries[:kite_max_force_per_area]
+        choice = (; entry.value, entry.low, entry.high)
+        spread = "--"
+    end
     numbers = ["ForceLimit" => @sprintf("%.2f", choice.value),
         "ForceLimitLow" => @sprintf("%.2f", choice.low),
-        "ForceLimitHigh" => @sprintf("%.2f", choice.high),
-        "ForceLimitSpread" => one_decimal(maximum(mean_savings) - minimum(mean_savings))]
+        "ForceLimitHigh" => @sprintf("%.2f", choice.high), "ForceLimitSpread" => spread]
+    draft = !chosen || paper_run.fidelity != :final
     write_whole(joinpath(sections, "force_limit_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, paper_run.fidelity != :final))
-        end
+        foreach(((name, text),) -> print(io, number_macro(name, text, draft)), numbers)
     end
 end
 
