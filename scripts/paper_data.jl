@@ -131,7 +131,7 @@ function round_trips(cases, departures)
     foreach(tally_case!, cases, directories, entries)
     trips = [entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
-    println("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
+    progress("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
         length(cases) - length(computed), " stored",
         older > 0 ? ", $older by older code" : "")
     return trips
@@ -488,6 +488,52 @@ function situations_data()
              for case in situation_cases(ship, route, drive, input)]
     write_trips("situations.csv", cases, round_trips(cases, sampled_departures()), :ship,
         :route, :drive, :input, :value, :rig, :area)
+end
+
+"""
+    fuel_method_data()
+
+The [`fuel_method_savings`](@ref) of situations.csv: fuel_method.csv.
+"""
+function fuel_method_data()
+    table = read_table(data_file("situations.csv"))
+    open(run_file("fuel_method.csv"), "w") do io
+        println(io, "ship,price,rig,routed,repriced,kept")
+        for line in fuel_method_savings(table)
+            println(io, join(csv_value.(line), ","))
+        end
+    end
+end
+
+"""
+    fuel_method_savings(table)
+
+For each ship of the e-ammonia price sweep in `table`, situations.csv's columns, each swept
+price and each rig of [`study_rigs`](@ref): ship, price and rig, then the rig's cost saving [%] at
+its best size routed at that price, at its best size on the routes of the base price with
+the fuel re-priced, and at the size best at the base price, routed at that price.
+"""
+function fuel_method_savings(table)
+    input = :e_ammonia_price
+    swept_rows = rows(table, "input" => string(input))
+    studies = unique(zip(table["ship"][swept_rows], table["route"][swept_rows],
+        table["drive"][swept_rows]))
+    rigs = last.(study_rigs(table))
+    savings = []
+    for (ship, route, drive) in studies, price in first(situation_inputs[input])
+        study = ("ship" => ship, "route" => route, "drive" => drive)
+        base = (study..., "input" => "base")
+        swept = (study..., "input" => string(input), "value" => price)
+        routed = rig_savings(table, rigs, swept...)
+        repriced = rig_savings(fuel_repriced(table, price / base_value(input)), rigs,
+            base...)
+        for rig in rigs
+            kept = table["area"][cheapest_row(table, base..., "rig" => rig)]
+            kept_saving = rig_savings(table, (rig,), swept..., "area" => in((0.0, kept)))
+            push!(savings, (ship, price, rig, routed[rig], repriced[rig], kept_saving[rig]))
+        end
+    end
+    return savings
 end
 
 "ship class and route of each panel of the fuel study: a small ship, a bulk carrier and a
@@ -1077,7 +1123,7 @@ over `rotor_area` [m^2] of rotors for the [`pair_rig`](@ref), on `route`, tagged
 """
 function class_case(class::ShipClass, drive, rig, area, route; rotor_area=0.0, labels...)
     design = ShipDesign(drive, class; rig_size(rig, area, rotor_area)...)
-    built = Ship(design, assumptions; route).rig
+    built = Ship(design, assumptions; route, courses=Float64[]).rig
     return trip_case(design; class=class.name, route, drive, rig, area, rotor_area,
         units=WindShipOpt.deck_units(built), labels...)
 end
@@ -1089,15 +1135,16 @@ deck_rig_name(::WindShipOpt.RotorRig) = "rotors"
 """
     classes_data()
 
-The standard ship classes on every route with the [`study_drives`](@ref) without a rig,
-and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
+The standard ship classes on every route with the [`study_drives`](@ref), those the
+`ships` of the run's [`fidelities`](@ref) names, without a rig, and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
 rotors on the [`pair_cases`](@ref): classes.csv, and each departure of them:
 class_departures.csv.
 """
 function classes_data()
     ships = [(class, drive, route)
              for class in values(ship_classes()), drive in study_drives,
-                 route in route_names]
+                 route in route_names
+             if in_slice((class=class.name, drive, route), run_settings().ships)]
     cases, trips = searched_sizes(vec(ships); paired=pair_cases())
     labels = (:class, :route, :drive, :rig, :area, :rotor_area, :units)
     write_trips("classes.csv", cases, trips, labels...)
@@ -1228,6 +1275,38 @@ end
 Saving [%] of `cost` against `reference`.
 """
 percent_saving(cost, reference) = 100 * (1 - cost / reference)
+
+"""
+    fuel_repriced(table, factors)
+
+`table` with the cost of each row at its factor in `factors`, or one factor for all, times
+the price of its fuel, on the fuel it burnt as it was routed.
+"""
+function fuel_repriced(table, factors)
+    repriced = copy(table)
+    repriced["cost"] = table["cost"] .+ table["fuel_cost"] .* (factors .- 1)
+    return repriced
+end
+
+"""
+    rig_savings(table, rigs, conditions...)
+
+Cost saving [%] of the best size of each of `rigs` against no rig among the rows of
+`table` where the `conditions` hold, as a Dict of rig name to saving; missing rigs are
+left out.
+"""
+function rig_savings(table, rigs, conditions...)
+    base = rows(table, conditions..., "rig" => "none")
+    savings = Dict{String, Float64}()
+    isempty(base) && return savings
+    reference = only(table["cost"][base])
+    for rig in rigs
+        chosen = rows(table, conditions..., "rig" => rig)
+        isempty(chosen) && continue
+        savings[rig] = percent_saving(minimum(table["cost"][chosen]), reference)
+    end
+    return savings
+end
 
 """
     cheapest_row(table, filters::Pair...)
@@ -2185,9 +2264,9 @@ development_inputs = [
         lever="force",
         reason=string("Its structure decides the force each m\\textsuperscript{2} may ",
             "carry; cloth, seams, tubes, tether and winch grow with it.")),
-    (input=:kite_min_turn_radius, label="kite smallest turn radius", rig="soft kites",
-        lever="force", reason="Steering and control decide how tight, and so how " *
-                              "powerful, a pattern can be."),
+    (input=:kite_turn_loss_radius, label="kite turn loss radius", rig="soft kites",
+        lever="force", reason="Canopy stiffness and steering decide how much lift a " *
+                              "tight turn costs, and so how powerful a pattern can be."),
     (input=:wing_max_lift_coefficient, label="wing sail maximum lift", rig="wings",
         lever="force", reason="Flap and section design decide a wing's force."),
     (input=:suction_max_lift_coefficient, label="suction sail maximum lift",
@@ -2237,10 +2316,11 @@ end
 inputs that change only what a route costs, not what the ship or rig can do: a case moving
 only these is recosted on the routes of its design at the base inputs
 """
-cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_life; :tether_price;
-    :tether_lifetime; :kite_cycle_crew_cost; :kite_launch_loss_probability;
-    :kite_out_of_service; :wing_loss_rate; :rotor_loss_rate; :wing_cost_per_mass;
-    :suction_fan_cost_per_power; :rotor_cost_per_area; :market_price_factor; :kite_lifetime;
+cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+    :canopy_life; :tether_price; :tether_lifetime; :kite_cycle_crew_cost;
+    :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
+    :rotor_loss_rate; :wing_cost_per_mass; :suction_fan_cost_per_power;
+    :rotor_cost_per_area; :market_price_factor; :kite_lifetime;
     :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"
@@ -2323,15 +2403,15 @@ function sensitivity_data()
 end
 
 """
-    noise_variants(tether_length_ratio, kite_min_turn_radius)
+    noise_variants(tether_length_ratio, kite_turn_loss_radius)
 
-Variants of the base kite with the tether and the turn radius each about 2 % off the given
-base values, too little to change the kite: their spread is the noise of the routing.
+Variants of the base kite with the tether and the turn loss radius each about 2 % off the
+given base values, too little to change the kite: their spread is the noise of the routing.
 """
-function noise_variants(tether_length_ratio, kite_min_turn_radius)
+function noise_variants(tether_length_ratio, kite_turn_loss_radius)
     return [(string("noise_", name, "_", factor), NamedTuple{(name,)}((factor * value,)))
             for (name, value) in ((:tether_length_ratio, tether_length_ratio),
-                (:kite_min_turn_radius, kite_min_turn_radius)) for factor in (0.98, 1.02)]
+                (:kite_turn_loss_radius, kite_turn_loss_radius)) for factor in (0.98, 1.02)]
 end
 
 """
@@ -2354,7 +2434,7 @@ function base_kite_variants()
         ("tether_high", (; tether_length_ratio=tether.high));
         ("overhead_0.19", (; canopy_mass_overhead=0.19));
         noise_variants(assumptions[:tether_length_ratio],
-            assumptions[:kite_min_turn_radius])]
+            assumptions[:kite_turn_loss_radius])]
 end
 
 """

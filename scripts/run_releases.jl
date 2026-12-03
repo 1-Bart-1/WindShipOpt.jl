@@ -145,40 +145,6 @@ function copy_run(checkout, name, scratch)
 end
 
 """
-    run_entries(directory)
-
-Case stores the run in `directory` uses, each with the round-trip code of the entries it
-takes, as its case records ([`write_cases`](@ref)) and stores in progress
-([`note_stores`](@ref)) list them.
-"""
-function run_entries(directory)
-    records = joinpath(directory, "cases")
-    isdir(records) || return Set{Tuple{String, String}}()
-    return Set((row["store"], row["trip_model"])
-               for file in readdir(records; join=true) if endswith(file, ".csv")
-               for row in csv_rows(file))
-end
-
-"""
-    csv_rows(path)
-
-Rows of the CSV file at `path` whose fields [`csv_field`](@ref) wrote, each a dictionary
-from the names of its header to its fields.
-"""
-function csv_rows(path)
-    header, lines... = readlines(path)
-    return [Dict(zip(split(header, ','), quoted_fields(line))) for line in lines]
-end
-
-"""
-    quoted_fields(line)
-
-The fields of a CSV line whose fields [`csv_field`](@ref) wrote.
-"""
-quoted_fields(line) = [replace(field.captures[1], "\"\"" => "\"")
-                       for field in eachmatch(r"\"((?:[^\"]|\"\")*)\"", line)]
-
-"""
     pull_runs(releases, wanted, checkout=root)
 
 Download the runs kept in `releases` whose name is `wanted`, or whose commit starts with

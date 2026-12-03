@@ -196,7 +196,7 @@ input_header = "\\toprule\nInput & Value & Range & Unit & Source \\\\\n\\midrule
 "words of an input's name printed otherwise in the input table"
 input_words = Dict("e" => "e-", "teu" => "TEU", "ceu" => "CEU", "usd" => "USD",
     "eur" => "EUR", "ets" => "EU ETS", "vlsfo" => "VLSFO", "holtrop" => "Holtrop",
-    "froude" => "Froude")
+    "froude" => "Froude", "uv" => "UV")
 
 """
     input_label(name)
@@ -233,13 +233,16 @@ input_derivations = Dict(
         :lei_tube_surface, :lei_max_force_per_area))...,
     :single_skin_glide_factor => "sec:det_single", :single_skin_line_ratio => "sec:det_single",
     :tether_stress => "sec:det_kite", :tether_length_ratio => "sec:det_kite",
-    :kite_min_turn_radius => "sec:det_kite", :control_unit_mass_per_force => "sec:det_kite",
+    :kite_turn_loss_radius => "sec:det_kite", :control_unit_mass_per_force => "sec:det_kite",
     :kite_flight_drag => "sec:det_kite", :kite_landing_max_wind => "sec:det_kite",
     :kite_launch_sea_wind => "sec:det_kite", :kite_launch_max_wind => "sec:det_kite",
     :kite_max_wind => "sec:det_kite",
     :canopy_life => "sec:det_canopy_life",
     :canopy_rib_cloth_ratio => "app:canopy_cells",
-    :canopy_cell_width => "app:canopy_cells",
+    :canopy_chord_cells => "app:canopy_cells",
+    (name => "sec:cloth_check" for name in (:canopy_skin_radius_ratio,
+        :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
+        :canopy_cloth_margin))...,
     :canopy_mass_overhead => "app:canopy_mass",
     :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
@@ -489,6 +492,10 @@ function service_range()
     others = ["$(rig_label(rig)) $range" for (rig, range) in ranges if range != common]
     return "(" * join([common; others], "; ") * ")"
 end
+
+"share of time each rig is out of service at its goal, the same for all [-]"
+out_of_service_goal() = only(unique(assumptions[Symbol(out_of_service_inputs[rig])]
+                                    for rig in rig_names))
 
 """
     goal_rows()
@@ -1922,6 +1929,38 @@ function routing_saving(table, ship, drive, rig, speed)
 end
 
 """
+    fuel_method_numbers()
+
+What re-pricing the routes of the base e-ammonia price, rather than routing each price,
+does to the savings of the fuel method study, and how the size best at the base price
+fares at the others, as `\\Num...` macros: fuel_method_numbers.tex.
+"""
+function fuel_method_numbers()
+    table = read_table(study_file(:fuel_method, "fuel_method.csv"))
+    shift = maximum(abs.(table["repriced"] .- table["routed"]))
+    gap_shift = 0.0
+    for ship in unique(table["ship"]), price in unique(table["price"])
+        case = rows(table, "ship" => ship, "price" => price)
+        moved = table["repriced"][case] .- table["routed"][case]
+        gap_shift = max(gap_shift, maximum(moved) - minimum(moved))
+    end
+    short = table["routed"] .- table["kept"]
+    missed_rigs = sort(unique(table["rig"][findall(>(0), short)]))
+    draft = TOML.parsefile(study_runs_path)["fuel_method"]["fidelity"] != "final"
+    numbers = ["FuelRepricedShift" => whole_number(shift),
+        "FuelRepricedGapShift" => whole_number(gap_shift),
+        "FuelKeptBest" => string(count(<=(0), short)),
+        "FuelKeptCases" => string(length(short)),
+        "FuelKeptShort" => whole_number(maximum(short)),
+        "FuelKeptShortRigs" => join(rig_label.(missed_rigs), " and ")]
+    write_whole(joinpath(sections, "fuel_method_numbers.tex")) do io
+        for (name, text) in numbers
+            print(io, number_macro(name, text, draft))
+        end
+    end
+end
+
+"""
 What each ship of [`measured_ships`](@ref) is reported to save at sea, by citation key: the
 fuel saving [%] and the fuel saved per day at sea [t].
 """
@@ -2497,9 +2536,7 @@ function recommendation_numbers(table)
 end
 
 "kinds of ship of `ship_kind_words`, rigs and drives whose cost saving the text quotes"
-recommendation_quotes = (("Container", "kite", ("vlsfo", "ammonia")),
-    ("Container", "rotors", ("ammonia",)), ("CarCarrier", "rotors", ("vlsfo", "ammonia")),
-    ("Bulk", "kite", ("vlsfo", "ammonia")), ("Bulk", "rotors", ("vlsfo", "ammonia")))
+recommendation_quotes = (("Bulk", "kite", ("vlsfo",)),)
 
 "kinds of ship the paper recommends a rig for: word in number macros, label, ship types"
 ship_types = (("Container", "Container ships", ("container",)),
@@ -2605,9 +2642,9 @@ life_limit_text(life) = isnan(life) ? "--" : @sprintf("\\num{%.0f}", 100round(li
     rig_lead_numbers(table)
 
 Name and text, from the [`rig_lead_rows`](@ref) of the class table `table`, of the
-[`verdict_text`](@ref) on container ships and on car carriers, the [`advice_text`](@ref),
-per drive the [`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO
-alone, and on container ships per drive where the kite falls behind the rotors.
+[`verdict_text`](@ref) on car carriers, the [`advice_text`](@ref), per drive the
+[`highlight_text`](@ref) and the [`answer_ranges`](@ref), their CO2 on VLSFO alone, and on
+container ships on VLSFO where the kite falls behind the rotors.
 """
 function rig_lead_numbers(table)
     rows = rig_lead_rows(table)
@@ -2619,12 +2656,10 @@ function rig_lead_numbers(table)
         drive == "ammonia" && filter!(answer -> first(answer) != "Carbon", answers)
         push!(numbers, ("Answer$name$word" => text for (name, text) in answers)...)
     end
-    for word in ("Container", "CarCarrier")
-        push!(numbers,
-            "Verdict$word" => verdict_text(filter(row -> row.word == word, rows)))
-    end
+    push!(numbers,
+        "VerdictCarCarrier" => verdict_text(filter(row -> row.word == "CarCarrier", rows)))
     for row in rows
-        row.word == "Container" || continue
+        (row.word, row.drive) == ("Container", "vlsfo") || continue
         name = row.drive_word * row.word
         push!(numbers, "KiteLifeLimit$name" => life_limit_text(row.life),
             "KiteLossLimit$name" => crash_cell(row.losses))
@@ -2988,7 +3023,7 @@ end
 
 Name and text of the mean over the classes and routes of the class table `table` of how
 much more [%] the e-ammonia ship costs than the same ship on VLSFO without a rig, without
-a rig and with the rig that saves it most, and the share [%] of the premium that rig closes.
+a rig and with the rig that saves it most.
 """
 function premium_numbers(table)
     without, with = Float64[], Float64[]
@@ -3005,8 +3040,7 @@ function premium_numbers(table)
         push!(with, -percent_saving(minimum(table["cost"][rigged]), reference))
     end
     return ["PremiumNoRig" => whole_number(mean(without)),
-        "PremiumBestRig" => whole_number(mean(with)),
-        "PremiumClosed" => whole_number(100 * (1 - mean(with) / mean(without)))]
+        "PremiumBestRig" => whole_number(mean(with))]
 end
 
 """

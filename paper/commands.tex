@@ -2,7 +2,9 @@
 % SPDX-License-Identifier: AGPL-3.0-or-later
 \newcommand{\tbd}[1]{\textcolor{red}{{}#1}}
 % \fidelitynote: the fidelity of the run the results come from, in a box of its own; nothing for a final run.
-\newcommand{\fidelitynote}{\IfFileExists{sections/fidelity.tex}{\par\noindent\fcolorbox{red}{white}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\small\input{sections/fidelity}}}\par\bigskip}{}}
+\newread\fidelityfile
+\def\fidelityempty{\par}
+\newcommand{\fidelitynote}{\openin\fidelityfile=sections/fidelity.tex\relax\ifeof\fidelityfile\else\read\fidelityfile to\fidelityline\closein\fidelityfile\ifx\fidelityline\fidelityempty\else\par\noindent\fcolorbox{red}{white}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\small\input{sections/fidelity}}}\par\bigskip\fi\fi}
 % \inpaper{text}: a pointer into the full paper, such as a section number in a figure; the extended abstract drops it.
 \newcommand{\inpaper}[1]{#1}
 % \savingerror: the error of a cost saving, for the caption of every table of them.
@@ -50,6 +52,7 @@
 \InputIfFileExists{sections/study_runs}{}{}
 \input{sections/numbers}
 \input{sections/routing_value_numbers}
+\input{sections/fuel_method_numbers}
 % \todaynum{name}: the number NumToday<name> of the today step or of its routing check, or a mark until they have run.
 \InputIfFileExists{sections/today_numbers}{}{}
 \InputIfFileExists{sections/today_routing_numbers}{}{}

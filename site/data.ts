@@ -40,14 +40,9 @@ function runFile(file: string): string | undefined {
   return directory && existsSync(join(directory, file)) ? join(directory, file) : undefined;
 }
 
-/** Path of the explorer data the site shows. */
-export function explorerPath(): string {
-  const path = runFile("explorer.json");
-  if (!path) {
-    const directory = runDirectory("explorer.json") ?? runs;
-    throw new Error(`no explorer.json in ${directory}: run paper(:classes, :explorer; fidelity=:draft)`);
-  }
-  return path;
+/** Path of the explorer data the site shows, if its run holds them. */
+export function explorerPath(): string | undefined {
+  return runFile("explorer.json");
 }
 
 /** Directory of the routed passages the site shows, if its run holds them. */
