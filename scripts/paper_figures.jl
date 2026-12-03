@@ -4213,7 +4213,8 @@ rig shares.
 function evidence_grid!(position, checks, used, sensitivity)
     parts = first.(evidence_parts)
     axis = Axis(position; title="(a) evidence by part and rig", yreversed=true,
-        xaxisposition=:top, xticks=(collect(eachindex(rig_names)), rig_short_label.(collect(rig_names))),
+        xaxisposition=:top,
+        xticks=(collect(eachindex(rig_names)), rig_short_label.(collect(rig_names))),
         yticks=(eachindex(parts), last.(last.(evidence_parts))),
         limits=((0.5, length(rig_names) + 0.5), (0.5, length(parts) + 0.5)),
         xticksvisible=false, yticksvisible=false, height=length(parts) * pt(15))
@@ -4265,7 +4266,7 @@ function size_ranges!(position, checks, used)
     rows_drawn = eachindex(names)
     axis = Axis(position; title="(b) sizes checked and used", xscale=log10,
         xlabel=square_metres("area per unit [", "]"), yreversed=true,
-        xticks=([1, 10, 100, 1000, 10000, 100000], ["1", "10", "100", "1000", "10⁴", "10⁵"]),
+        xticks=([1, 10, 100, 1000, 1e4, 1e5], ["1", "10", "100", "1000", "10⁴", "10⁵"]),
         yticks=(rows_drawn, names), limits=((1, 1e5), (0.4, length(names) + 0.6)),
         height=length(names) * pt(8.5))
     hlines!(axis, starts[2:end] .- 0.5; color=:gray70, linewidth=rule_width)
@@ -4303,7 +4304,8 @@ function evidence_figure()
         PolyElement(color=white, strokecolor=:gray55, strokewidth=rule_width);
         PolyElement(color=white, strokecolor=style_colour("loss"), strokewidth=2line_width)]
     labels = [["$level $name" for (level, name) in enumerate(evidence_levels)];
-        "g goal or e estimate stands in"; "weak, moves the saving ≥ $(round(Int, large_effect)) points"]
+        "g goal or e estimate stands in";
+        "weak, moves the saving ≥ $(round(Int, large_effect)) points"]
     Legend(figure[2, 1:2], entries, labels; orientation=:horizontal, tellwidth=false,
         nbanks=2)
     resize_to_layout!(figure)

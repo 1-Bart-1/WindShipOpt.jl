@@ -5634,6 +5634,24 @@ end
     end
 end
 
+@testset "every check has an evidence level and every other row a goal or an estimate" begin
+    rows = PaperData.evidence_rows()
+    levels = [row.level for row in rows if !isnothing(row.level)]
+    @test all(in(eachindex(PaperData.evidence_levels)), levels)
+    @test all(row -> row.part in first.(PaperData.evidence_parts), rows)
+    others = [input for row in rows if isnothing(row.level) for input in row.inputs]
+    @test !isempty(others) &&
+          all(in(("goal", "estimate")), PaperData.evidence_kind.(others))
+end
+
+@testset "a check far below the sizes used counts as first principles alone" begin
+    tank = (level=2, sizes=nothing)
+    flown = (level=1, sizes=(100.0, 300.0))
+    @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
+    @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
+    @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
 @testset "the development table shows every input of the development study" begin
     @test all(entry -> entry.rig in first.(PaperData.development_groups),
         PaperData.development_inputs)

@@ -3284,7 +3284,7 @@ high) [m^2 per unit] the measurement covers, and the assumptions it bears on; `l
 `nothing` for a goal or estimate, which is not a check.
 """
 function evidence_rows()
-    path = joinpath(root, "data", "checks.csv")
+    path = joinpath(pkgdir(WindShipOpt), "data", "checks.csv")
     return map(read_rows(path)) do row
         level = tryparse(Int, string(row.level))
         sizes = tryparse.(Float64, string.((row.size_low, row.size_high)))
@@ -3305,7 +3305,7 @@ function evidence_kind(input)
     entry = assumptions.entries[input]
     startswith(entry.source, "Development goal") && return "goal"
     entry.estimate && return "estimate"
-    error("$input stands in data/checks.csv without a check, yet is neither goal nor estimate")
+    error("$input stands in data/checks.csv without a check, but is no goal or estimate")
 end
 
 """
@@ -3355,15 +3355,24 @@ function cell_effect(table, checks, rigs)
     return isempty(changes) ? NaN : maximum(changes)
 end
 
+"the sizes (low, high) [m^2 per unit] a check covers as a validation table cell"
+size_cell(sizes) = isnothing(sizes) ? "" :
+                   join(unique(@sprintf("\\num{%.0f}", size) for size in sizes), "--")
+
 """
     validation_table()
 
 Write each check of data/checks.csv by part to paper/sections/validation_table.tex: what is
-compared, the measurement and its source, its evidence level and the gap.
+compared, the measurement and its source, the sizes it covers, its evidence level and the
+gap.
 """
 function validation_table()
     checks = filter(row -> !isnothing(row.level), evidence_rows())
+    ragged = ">{\\raggedright\\arraybackslash}"
     write_whole(joinpath(sections, "validation_table.tex")) do io
+        println(io, "\\begin{tabular}{@{}l", ragged, "p{3.5cm}", ragged, "p{5.9cm}rc",
+            ragged, "p{4.2cm}@{}}\n\\toprule\n",
+            "Part & Compared & Measured & Sizes & Level & Gap \\\\\n\\midrule")
         groups = [filter(row -> evidence_heading(row.part) == heading, checks)
                   for heading in unique(first.(last.(evidence_parts)))]
         for (group, members) in enumerate(filter(!isempty, groups))
@@ -3371,9 +3380,11 @@ function validation_table()
             heading = evidence_heading(first(members).part)
             for (k, row) in enumerate(members)
                 println(io, k == 1 ? heading : "", " & ", row.compared, " & ", row.measured,
-                    " & ", row.level, " & ", isempty(row.gap) ? "--" : row.gap, " \\\\")
+                    " & ", size_cell(row.sizes), " & ", row.level, " & ",
+                    isempty(row.gap) ? "--" : row.gap, " \\\\")
             end
         end
+        println(io, "\\bottomrule\n\\end{tabular}")
     end
 end
 
