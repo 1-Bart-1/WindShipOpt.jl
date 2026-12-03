@@ -3301,6 +3301,145 @@ function validation_numbers_file()
 end
 
 """
+    evidence_parts
+
+Each part of the model in data/checks.csv in the order the model computes it, with its
+heading in the validation table and its label in the evidence map.
+"""
+evidence_parts = ["weather" => ("Weather", "weather"), "router" => ("Router", "router"),
+    "ship" => ("Ship", "hull"), "engine" => ("Engine", "engine"),
+    "forces" => ("Rigs", "rig forces"), "mass" => ("Mass", "rig mass"),
+    "price" => ("Cost", "rig price"), "life" => ("Goals", "life and availability"),
+    "cost" => ("Cost", "cost shares"), "sea" => ("At sea", "whole ship at sea")]
+
+"heading in the validation table of the `part` of the model of [`evidence_parts`](@ref)"
+evidence_heading(part) = first(Dict(evidence_parts)[part])
+
+"the evidence levels of data/checks.csv, best first, by what a part is checked against"
+evidence_levels = ["full-scale data", "tank or tunnel", "CFD", "first principles"]
+
+"""
+    same_scale
+
+Largest ratio of the median size a rig is used at to the largest size a check reached at
+which the check still counts at the scale used.
+"""
+same_scale = 2.0
+
+"""
+    evidence_rows()
+
+Rows of data/checks.csv: the `part` and `rigs` of the model each covers, what is
+`compared` with what is `measured`, its evidence `level` and its `gap`, the `sizes` (low,
+high) [m^2 per unit] the measurement covers, and the assumptions it bears on; `level`
+`nothing` for a goal or estimate, which is not a check.
+"""
+function evidence_rows()
+    path = joinpath(pkgdir(WindShipOpt), "data", "checks.csv")
+    return map(read_rows(path)) do row
+        level = tryparse(Int, string(row.level))
+        sizes = tryparse.(Float64, string.((row.size_low, row.size_high)))
+        return (; row.part, rigs=split(row.rig, ';'), row.compared, row.measured, level,
+            row.gap, sizes=any(isnothing, sizes) ? nothing : sizes,
+            inputs=Symbol.(filter(!isempty, split(string(row.inputs), ';'))))
+    end
+end
+
+"""
+    evidence_kind(input)
+
+"goal" where the assumption `input` is a development goal, "estimate" where it is the
+authors' estimate; error otherwise, as only a goal or an estimate stands in data/checks.csv
+without a check.
+"""
+function evidence_kind(input)
+    entry = assumptions.entries[input]
+    startswith(entry.source, "Development goal") && return "goal"
+    entry.estimate && return "estimate"
+    error("$input stands in data/checks.csv without a check, but is no goal or estimate")
+end
+
+"""
+    used_unit_sizes(classes, rig)
+
+Area per unit [m^2] of `rig` in each design of the classes.csv `classes` the results use;
+empty where the run has none.
+"""
+function used_unit_sizes(classes, rig)
+    picked = rows(classes, "rig" => rig)
+    return classes["area"][picked] ./ max.(classes["units"][picked], 1)
+end
+
+"""
+    reaches_scale(check, used)
+
+Whether `check` counts at the scale of the sizes `used` [m^2 per unit]: always where it
+does not depend on size, else where the median of `used` is at most [`same_scale`](@ref)
+times the largest size it covers; never where `used` is empty.
+"""
+reaches_scale(check, used) = isnothing(check.sizes) ||
+    (!isempty(used) && median(used) <= same_scale * last(check.sizes))
+
+"""
+    check_levels(checks, used)
+
+The evidence level of each check among the rows `checks` at the sizes `used` [m^2 per
+unit]: its own where it [`reaches_scale`](@ref), else that of first principles alone.
+"""
+check_levels(checks, used) =
+    [reaches_scale(check, used) ? check.level : length(evidence_levels)
+     for check in checks if !isnothing(check.level)]
+
+"""
+    cell_effect(table, checks, rigs)
+
+Largest change [points] of the cost saving of any of `rigs` on any ship of the
+sensitivity.csv `table` when an input of the development study that one of `checks` bears
+on goes to an end of its range; `NaN` where none was run.
+"""
+function cell_effect(table, checks, rigs)
+    names = [string(entry.input) for check in checks for input in check.inputs
+             for entry in development_inputs if input in input_members(entry.input)]
+    changes = [abs(change) for name in names for rig in rigs
+               for ship in unique(table["ship"])
+               for change in bound_changes(table, ship, rig, name) if isfinite(change)]
+    return isempty(changes) ? NaN : maximum(changes)
+end
+
+"the sizes (low, high) [m^2 per unit] a check covers as a validation table cell"
+size_cell(sizes) = isnothing(sizes) ? "" :
+                   join(unique(@sprintf("\\num{%.0f}", size) for size in sizes), "--")
+
+"""
+    validation_table()
+
+Write each check of data/checks.csv by part to paper/sections/validation_table.tex: what is
+compared, the measurement and its source, the sizes it covers, its evidence level and the
+gap.
+"""
+function validation_table()
+    checks = filter(row -> !isnothing(row.level), evidence_rows())
+    ragged = ">{\\raggedright\\arraybackslash}"
+    write_whole(joinpath(sections, "validation_table.tex")) do io
+        println(io, "\\begin{tabular}{@{}l", ragged, "p{3.5cm}", ragged, "p{5.9cm}rc",
+            ragged, "p{4.2cm}@{}}\n\\toprule\n",
+            "Part & Compared & Measured & Sizes & Level & Gap \\\\\n\\midrule")
+        groups = [filter(row -> evidence_heading(row.part) == heading, checks)
+                  for heading in unique(first.(last.(evidence_parts)))]
+        for (group, members) in enumerate(filter(!isempty, groups))
+            group == 1 || println(io, "\\addlinespace")
+            heading = evidence_heading(first(members).part)
+            for (k, row) in enumerate(members)
+                println(io, k == 1 ? heading : "", " & ", row.compared, " & ", row.measured,
+                    " & ", size_cell(row.sizes), " & ", row.level, " & ",
+                    isempty(row.gap) ? "--" : row.gap, " \\\\")
+            end
+        end
+        println(io, "\\bottomrule\n\\end{tabular}")
+    end
+end
+
+"""
     design_premium_numbers(designs)
 
 Name and text of the [`whole_range`](@ref) over the ship lengths of designs.csv `designs`,

@@ -75,7 +75,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
   const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
-  const timeline = useRef(new Timeline()).current;
+  const timeline = useRef(Object.assign(new Timeline(), { loop: true })).current;
   useClock(timeline);
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
@@ -226,15 +226,15 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full" />
-      {moved && <ResetView className="right-2 top-10" onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
+      {moved && <ResetView className="right-3 top-10" onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
     </div>
   );
 }
 
 /** A button over a 3D view the viewer has turned, putting its camera back; at the top right unless `className` places it. */
-function ResetView({ onClick, className = "right-2 top-2" }: { onClick: () => void; className?: string }) {
+function ResetView({ onClick, className = "right-3 top-2" }: { onClick: () => void; className?: string }) {
   return (
-    <button className={`absolute z-10 ${className} rounded-full border-2 border-ink bg-paper px-3 py-0.5 font-mono text-xs hover:bg-ink hover:text-paper`} onClick={onClick}>
+    <button className={`absolute z-10 ${className} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`} onClick={onClick}>
       Reset view
     </button>
   );
