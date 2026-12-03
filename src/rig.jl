@@ -375,7 +375,7 @@ end
 [`TrimRange`](@ref)s of the trims `rig` can take in that wind at `ship_speed` [m/s]: for
 wings the lift coefficient in attached flow and the angle of attack [deg] stalled, or no
 lift where the apparent wind exceeds their highest, for rotors the spin ratio, for a kite
-the weight of side force against thrust.
+the position among the side weights of its pattern table, one scanned value at each.
 """
 function trim_ranges(rig::WingRig, env, wind_10m, true_angle, ship_speed)
     _, speed, _ = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
@@ -388,7 +388,7 @@ end
 
 Setting [`rig_force`](@ref) takes for `value` of the trim variable of `trim_range`: for
 wings the lift and drag coefficient pair, attached or stalled with the force normal to the
-wing.
+wing, for a kite the side weight, read linearly between those of its table.
 """
 function trim_setting(rig::WingRig, trim_range::TrimRange, value)
     trim_range.branch == 1 && return (value, drag_coefficient(rig, value))
@@ -851,7 +851,7 @@ function rigid_kite_model(area, assumptions::Assumptions)
 end
 
 "weights of side force against thrust [-] of a kite's pattern table"
-const SIDE_WEIGHTS = [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
+const SIDE_WEIGHTS = [0.0, 0.05, 0.1, 0.2, 0.5, 3.0]
 
 "courses [rad] of a kite's full pattern table"
 const KITE_COURSES = deg2rad.(0.0:15.0:180.0)
@@ -1062,9 +1062,10 @@ function rig_force(rig::KiteRig, env::Environment, wind_10m, true_angle, ship_sp
 end
 
 trim_ranges(rig::KiteRig, env, wind_10m, true_angle, ship_speed) =
-    (TrimRange(first(rig.side_weights), last(rig.side_weights), 13, 1),)
+    (TrimRange(1.0, length(rig.side_weights), length(rig.side_weights), 1),)
 
-trim_setting(::KiteRig, ::TrimRange, value) = value
+trim_setting(rig::KiteRig, ::TrimRange, value) =
+    line_value(rig.side_weights, KnotWeight(eachindex(rig.side_weights), value))
 
 """
     CombinedRig{K, S}

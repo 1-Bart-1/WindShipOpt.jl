@@ -1138,6 +1138,30 @@ kite_rigs_by_area() =
 end
 
 """
+    beaten(rig, model, max_force, index)
+
+Whether another pattern of the table of `rig` at the same wind speed pulls forward and meets
+the objective of entry `index` better than the entry itself.
+"""
+function beaten(rig, model, max_force, index)
+    i, j, k = Tuple(index)
+    problem = WindShipOpt.PatternProblem(model, max_force,
+        deg2rad(assumptions[:kite_min_elevation]), rig.wind_speeds[i], rig.courses[j],
+        rig.side_weights[k])
+    own = WindShipOpt.objective(problem, rig.forces[index])
+    return any(other -> WindShipOpt.objective(problem, other) < own &&
+                   first(WindShipOpt.course_force(problem, other)) > 0, rig.forces[i, :, :])
+end
+
+@testset "each pattern of a kite's table is the best its searches found at that wind" begin
+    for (area, rig) in kite_rigs_by_area()
+        model, max_force, _ = WindShipOpt.kite_model(area, rig.aspect_ratio, assumptions)
+        @test !any(index -> beaten(rig, model, max_force, index),
+            CartesianIndices(rig.forces))
+    end
+end
+
+"""
     scanned_output(ship, rig, speed, wind, angle, settings)
 
 Least engine output [W] of `ship` carrying `rig` over the trim `settings`.
@@ -1256,12 +1280,14 @@ function engine_output(ship, speed, (thrust, force))
            ship.powertrain.transmission_efficiency + force.power
 end
 
-@testset "wings and rotors trim to the least engine output of a fine scan" begin
+@testset "wings, rotors and kites trim to the least engine output of a fine scan" begin
     speed = 10.5KNOT
     rotors = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
     wings = Ship(ShipDesign(:methanol, 140.0; wing_area=1500.0), assumptions)
-    for ship in (rotors, wings), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
+    kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), assumptions)
+    for ship in (rotors, wings, kite), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
         settings = ship === wings ? wing_settings(ship.rig, 4001) :
+                   ship === kite ? range(0.0, last(ship.rig.side_weights); length=4001) :
                    reachable_spins(ship.rig, ship.env, speed, wind, angle, 4001)
         bare = engine_output(ship, speed,
             WindShipOpt.best_trim(ship, nothing, speed, wind, angle))
