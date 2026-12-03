@@ -34,22 +34,21 @@ function lever(force)
 end
 
 """
-    horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+    horizontal_forces(ship, rig, speed, wind, angle)
 
 Every horizontal force on `ship` with the `rig` of that name at `speed` [m/s] in the true
-`wind` [m/s] from `angle` [rad] off the bow and the added resistance `waves` [N], at the
-rig's best trim as the model solves it: each with the symbol of the thrust equation, its
-component `along` the ship [N, forward] or `across` it [N, to leeward], the distance `at`
-[m] forward of midship where it acts and its figure-style colour; with the leeway and heel
-[rad] of that trim.
+`wind` [m/s] from `angle` [rad] off the bow in calm water, at the rig's best trim as the
+model solves it: each with the symbol of the thrust equation, its component `along` the
+ship [N, forward] or `across` it [N, to leeward], the distance `at` [m] forward of midship
+where it acts and its figure-style colour; with the leeway and heel [rad] of that trim.
 """
-function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+function horizontal_forces(ship, rig, speed, wind, angle)
     (; hull, env) = ship
-    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, waves)
+    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, 0.0)
     air = WindShipOpt.wind_force(ship.windage, env, wind, angle, speed)
     total = sail + air
     calm = WindShipOpt.resistance(hull, env, speed; coefficients=ship.wave_coefficients)
-    balance = WindShipOpt.HullBalance(ship, speed, total, calm + waves)
+    balance = WindShipOpt.HullBalance(ship, speed, total, calm)
     stern = -hull.length / 2
     centre = balance.lateral_centre
     force(symbol, along, across, at, colour) = (; symbol, along, across, at, colour)
@@ -58,7 +57,7 @@ function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
         force(raw"R_\mathrm{air}", air.thrust, 0.0, lever(air), "wind"),
         force(raw"Y", 0.0, air.side, lever(air), "wind"),
         force(raw"R_\mathrm{cw}", -calm, 0.0, 0.0, "water"),
-        force(raw"R_\mathrm{aw}", -waves, 0.0, 0.0, "water"),
+        force(raw"R_\mathrm{aw}", -0.0, 0.0, 0.0, "water"),
         force(raw"R_\beta", -balance.leeway_drag, 0.0, centre, "water"),
         force(raw"Y_\mathrm{h}", 0.0, balance.hull_side_force, centre, "water"),
         force(raw"R_r", -balance.rudder_drag, 0.0, stern, "water"),
@@ -650,15 +649,16 @@ function draw_side_kite!(axis, area, hull, offset)
 end
 
 """
-    draw_kite!(axis, foot, span; colour=style_colour("kite"))
+    draw_kite!(axis, foot, span)
 
 Draw on `axis` the kite of [`kite_parts`](@ref) seen from ahead, `span` across in the
-axis's units, the foot of its control unit at `foot`, in `colour`.
+axis's units, the foot of its control unit at `foot`.
 """
-function draw_kite!(axis, foot, span; colour=style_colour("kite"))
+function draw_kite!(axis, foot, span)
     for (class, subpaths) in kite_parts
         name, share, size = kite_part_styles[class]
-        base = name == "rig" ? colour : name == "white" ? white : style_colour(name)
+        base = name == "rig" ? style_colour("kite") :
+               name == "white" ? white : style_colour(name)
         tint = Makie.Colors.weighted_color_mean(share, base, white)
         for subpath in subpaths
             points = [Point2f(foot) + Point2f(x, -y) * span / 100
@@ -674,7 +674,7 @@ end
 
 The standard ship classes in [`class_order`](@ref), side by side to one scale, each with the
 geometric mean over the routes of the best size on VLSFO of each rig the class study holds,
-laid out as the model lays them out.
+laid out as the model lays them out, its area written beside the bow.
 """
 function ship_classes_figure()
     table = read_classes(data_file("classes.csv"))
@@ -682,28 +682,42 @@ function ship_classes_figure()
     classes = ship_classes()
     routes_seen = unique(table["route"])
     kinds = last.(single_rigs(table))
-    longest = maximum(classes[name].length for name in names)
-    gap = 0.22longest
     rows = [drawn_class(name, classes[name], table, routes_seen, kinds) for name in names]
-    width = length(kinds) * longest + (length(kinds) - 1) * gap
-    metres_per_unit = 1.45width / page_width
-    margin = (pt(2) + line_height(note_size) + 3label_clearance) * metres_per_unit
-    tops = cumsum([draw_height(hull, faces, first(areas), rigs) + hull.draft + margin
+    labels = [[cell_label(kind, area, rig) for (kind, area, rig) in zip(kinds, areas, rigs)]
+              for (_, _, _, _, areas, rigs) in rows]
+    extents = [side_extent(faces) for (_, _, _, faces) in rows]
+    longest = maximum(bow - stern for (stern, bow) in extents)
+    name_room = maximum(string_width(name, text_size) for name in names) + pt(6)
+    label_room = maximum(string_width.(reduce(vcat, labels), note_size)) + pt(3)
+    gap = pt(8)
+    columns = length(kinds)
+    pad_left, pad_right, pad_bottom, pad_top = to_value(theme(:figure_padding))
+    drawn_width = page_width - pad_left - pad_right - name_room -
+                  columns * label_room - (columns - 1) * gap
+    metres_per_unit = columns * longest / drawn_width
+    pitch = longest + (label_room + gap) * metres_per_unit
+    half_name = line_height(text_size) / 2 * metres_per_unit
+    margin = pt(4) * metres_per_unit
+    tops = cumsum([draw_height(hull, faces, first(areas), rigs) +
+                   max(hull.draft, half_name) + margin
                    for (_, hull, _, faces, areas, rigs) in rows])
-    top = 10 + (line_height(text_size) + 3label_clearance) * metres_per_unit
-    bottom = -last(tops) - 15
-    figure = Figure(size=(page_width, (top - bottom) / metres_per_unit))
+    top = margin + (line_height(text_size) + 3label_clearance) * metres_per_unit
+    bottom = -last(tops) + margin
+    left = -name_room * metres_per_unit
+    height = (top - bottom) / metres_per_unit + pad_bottom + pad_top
+    figure = Figure(size=(page_width, height))
     axis = Axis(figure[1, 1]; aspect=DataAspect())
     hidedecorations!(axis)
     hidespines!(axis)
     for (row, (name, hull, form, faces, areas, rigs)) in enumerate(rows)
-        y = -tops[row] + hull.draft + margin
+        y = -tops[row] + max(hull.draft, half_name) + margin
+        stern, bow = extents[row]
         for (column, (kind, area, rig)) in enumerate(zip(kinds, areas, rigs))
-            offset = ((column - 1) * (longest + gap) + longest / 2, y)
+            offset = ((column - 1) * pitch - stern, y)
             draw_ship!(axis, faces, offset)
-            text!(axis, offset[1] - hull.length / 2, y - hull.draft;
-                text=cell_label(kind, area, rig), align=(:left, :top),
-                offset=(0, -pt(2)), fontsize=note_size, color=:gray40)
+            text!(axis, offset[1] + bow, y; text=labels[row][column],
+                align=(:left, :center), offset=(pt(3), 0), fontsize=note_size,
+                color=:gray40)
             isfinite(area) || continue
             if kind == "kite"
                 draw_side_kite!(axis, area, hull, offset)
@@ -711,19 +725,27 @@ function ship_classes_figure()
                 isnothing(rig) || draw_side_rig!(axis, rig, hull, form, offset)
             end
         end
-        text!(axis, -0.09longest, y; text=name, align=(:right, :center))
+        text!(axis, left, y; text=name, align=(:left, :center))
     end
     for (column, title) in enumerate(rig_label.(kinds))
-        centre = (column - 1) * (longest + gap) + longest / 2
-        text!(axis, centre, 10; text=title, align=(:center, :bottom))
+        text!(axis, (column - 1) * pitch, margin; text=title, align=(:left, :bottom))
     end
-    bar = Point2f(-0.25width, 10)
+    bar = Point2f(left, margin)
     lines!(axis, [bar, bar + Point2f(100, 0)]; color=:black, linewidth=1.5)
     text!(axis, bar + Point2f(50, 0); text="100 m", align=(:center, :bottom),
         offset=(0, 2), fontsize=note_size)
-    limits!(axis, -0.36width, 1.02width, bottom, top)
+    limits!(axis, left, columns * pitch - gap * metres_per_unit, bottom, top)
     save_figure("ship_classes", figure)
 end
+
+"x [m] of the stern and the bow of the side-view `faces` of a ship"
+side_extent(faces) =
+    extrema(first(corner) for (corners, _, _) in faces for corner in corners)
+
+"figure units of the width of `text`, plain or LaTeX, at `size`"
+string_width(text, size) =
+    widths(Makie.full_boundingbox(text!(Scene(camera=campixel!), Point2f(0); text,
+        fontsize=size, font=paper_font("regular"))))[1]
 
 "figure units of a line of text of `size`, from its lowest descender to its top"
 line_height(size) =
