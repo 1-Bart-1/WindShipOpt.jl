@@ -818,7 +818,8 @@ function site_ship_files()
         site_drawing() do axis
             draw_ship!(axis, side, (0.0, 0.0))
             rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
-            rig in ("wings", "rotors") && draw_side_rig!(axis, ship.rig, hull, form, (0.0, 0.0))
+            rig in ("wings", "rotors") &&
+                draw_side_rig!(axis, ship.rig, hull, form, (0.0, 0.0))
         end
     end
     rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]

@@ -3,7 +3,8 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { fitAbove, kiteAttitude, spherePosition } from "./ShipScene";
+import { fitAbove, hullGeometries, kiteAttitude, spherePosition } from "./ShipScene";
+import type { PassageDesign } from "./passages";
 
 const axis = (x: number, y: number, z: number, attitude: THREE.Quaternion) => new THREE.Vector3(x, y, z).applyQuaternion(attitude);
 const degrees = THREE.MathUtils.radToDeg;
@@ -39,5 +40,33 @@ describe("the view of the kite's pattern", () => {
     expect(framing.half).toBe(0.5);
     expect(onScreen(0, framing)).toBeCloseTo(-0.75, 9);
     expect(onScreen(0.2, framing)).toBeLessThan(0.9);
+  });
+});
+
+describe("the hull of the 3D view", () => {
+  const extent = (design: PassageDesign) => {
+    const box = new THREE.Box3();
+    for (const geometry of Object.values(hullGeometries(design))) {
+      geometry.computeBoundingBox();
+      box.union(geometry.boundingBox!);
+    }
+    return box.getSize(new THREE.Vector3());
+  };
+  const ship: PassageDesign = { rig: "none", area: 0, length: 140, beam: 21.74, draft: 9.06, depth: 11.96 };
+
+  it("is the paper's hull form with its deck and deckhouse, about as long and broad as the ship", () => {
+    const geometries = hullGeometries(ship);
+    expect(Object.keys(geometries)).toEqual(expect.arrayContaining(["deck", "ship", "topsides"]));
+    const size = extent(ship);
+    expect(size.x / ship.length).toBeGreaterThan(1);
+    expect(size.x / ship.length).toBeLessThan(1.15);
+    expect(size.z).toBeCloseTo(ship.beam, 0);
+  });
+
+  it("stretches with the ship it carries", () => {
+    const longer = extent({ ...ship, length: 280, beam: 43.48 });
+    const size = extent(ship);
+    expect(longer.x / size.x).toBeCloseTo(2, 6);
+    expect(longer.z / size.z).toBeCloseTo(2, 6);
   });
 });
