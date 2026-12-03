@@ -13,21 +13,20 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
-    trip_case(design; assumptions, route, scale, forecast, held_knots, part, labels...)
+    trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
 corridor `scale`, with perfect foresight where `forecast` is false and otherwise re-planned
 daily on what [`forecast_source`](@ref) gives for it, holding `held_knots` [kn] or with
-speed set by cost where `nothing`, with the model `part` switched off by
-[`simplified_ship`](@ref), tagged with `labels` for the output. With `paths`, the outbound
-and return corridors of one fixed course, named `course`, in place of those of `route`.
+speed set by cost where `nothing`, tagged with `labels` for the output. With `paths`, the
+outbound and return corridors of one fixed course, named `course`, in place of those of
+`route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=1.0, forecast=false, held_knots=nothing, part=:none,
-        paths=nothing, course=:routed, labels...)
+        scale=1.0, forecast=false, held_knots=nothing, paths=nothing, course=:routed,
+        labels...)
     return (; labels..., design, assumptions, route, scale, course,
-        corridors=isnothing(paths) ? corridors(route, scale) : paths, forecast, held_knots,
-        part)
+        corridors=isnothing(paths) ? corridors(route, scale) : paths, forecast, held_knots)
 end
 
 """
@@ -44,28 +43,16 @@ function case_trip(case, departures)
 end
 
 """
-    case_ship(case)
-
-The ship of `case` with its model part switched off, or `nothing` where it does not exist.
-"""
-function case_ship(case)
-    ship = Ship(case.design, case.assumptions; case.route)
-    return isnothing(ship) ? nothing : simplified_ship(ship, case.part)
-end
-
-"""
     case_routing(case)
 
 What routing one departure of `case` takes: the [`DepartureRouting`](@ref) of its ship,
-out and back with its model part switched off, and what it plans on; `nothing` where its
-ship does not exist.
+out and back, and what it plans on; `nothing` where its ship does not exist.
 """
 function case_routing(case)
     ship = Ship(case.design, case.assumptions; case.route)
     isnothing(ship) && return nothing
-    out, back = simplified_ship.((ship, WindShipOpt.return_ship(ship, case.assumptions)),
-        case.part)
-    routing = WindShipOpt.DepartureRouting(out, first(case.corridors), case.assumptions;
+    back = WindShipOpt.return_ship(ship, case.assumptions)
+    routing = WindShipOpt.DepartureRouting(ship, first(case.corridors), case.assumptions;
         case.held_knots, back_ship=back)
     return (; routing, forecast=forecast_source(case.forecast))
 end
@@ -88,7 +75,7 @@ Round trip of `case` from the [`departure_trip`](@ref) `departed` of each of `de
 or `nothing` where its ship does not exist or a passage failed.
 """
 function combined_trip(case, departures, departed)
-    ship = case_ship(case)
+    ship = Ship(case.design, case.assumptions; case.route)
     isnothing(ship) && return nothing
     return WindShipOpt.combine_departures(ship, case.corridors..., departures,
         case.assumptions, departed)
@@ -2647,58 +2634,6 @@ function abatement_data()
     end
     write_trips("abatement.csv", cases, round_trips(cases, sampled_departures()), :ship,
         :drive, :rig, :area)
-end
-
-"model parts the model-part study switches off, one at a time"
-simplified_parts = (:calibration, :waves, :windage, :limits, :rudder, :side_force,
-    :weak_hull)
-
-"""
-    simplified_ship(ship, part)
-
-`ship` with model `part` switched off: `:none` keeps it whole, `:calibration` drops the
-calibration of the hull's calm-water resistance, `:waves` the added resistance in waves,
-`:windage` the air drag of the superstructure, `:limits` the heel, leeway and rudder
-limits, `:rudder` the drag of the rudder, `:side_force` the drag of leeway and rudder
-together, and `:weak_hull` takes the hull's side-force slope at the low bound of
-`hull_side_force_factor`.
-"""
-function simplified_ship(ship, part)
-    part == :none && return ship
-    part == :calibration &&
-        return with_changed(ship; hull=with_changed(ship.hull; resistance_factor=1.0))
-    if part == :waves
-        # the first two SNNM constants scale the motion and the reflection part
-        x = (0.0, 0.0, ship.seakeeping.x[3:end]...)
-        return with_changed(ship; seakeeping=with_changed(ship.seakeeping; x))
-    end
-    part == :windage &&
-        return with_changed(ship;
-            windage=with_changed(ship.windage; frontal_area=0.0, lateral_area=eps()))
-    part == :limits &&
-        return with_changed(ship; heel_limit=Inf, leeway_limit=Inf, rudder_max_lift=Inf)
-    part == :rudder && return with_changed(ship; rudder_aspect_ratio=Inf)
-    part == :side_force &&
-        return with_changed(ship; hull=with_changed(ship.hull; side_force_factor=Inf),
-            rudder_aspect_ratio=Inf)
-    part == :weak_hull &&
-        return with_changed(ship;
-            hull=with_changed(ship.hull;
-                side_force_factor=assumptions.entries[:hull_side_force_factor].low))
-    throw(ArgumentError("no model part $part"))
-end
-
-"""
-    model_parts_data()
-
-Each ship of [`sensitivity_ships`](@ref) without a rig and with each rig, whole and with
-each of [`simplified_parts`](@ref) switched off: model_parts.csv.
-"""
-function model_parts_data()
-    cases = [case for ship_case in sensitivity_ships(), part in (:none, simplified_parts...)
-             for case in rig_cases(ship_case...; part)]
-    write_trips("model_parts.csv", cases, round_trips(cases, sampled_departures()), :ship,
-        :rig, :part)
 end
 
 """

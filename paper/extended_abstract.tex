@@ -132,6 +132,15 @@ The kite's place on container ships rests most on these two numbers. Averaged ov
 \label{ea:missed_goals}
 \end{figure}
 
+The rigs differ as much in the evidence behind them as in their goals (\cref{ea:evidence}). The rotors rest on full-scale data at about the size the results use: ships in service, a speed trial, built units and prices paid. The wing sails rest on two ships at sea and three built wings, with their lift from a wind tunnel. The kite has been measured only far below the thousands of square metres the cost search picks, the largest flown on a ship about \given{\SI{400}{m^2}} of canopy, so its forces, mass and price rest on first principles and its canopy life and losses on goals; these are what a reviewer should question first. The full paper's appendix gives each check with its source and gap\citep{windshipopt_paper}.
+
+\begin{figure}[!htb]
+\centering
+\plot[\textwidth]{evidence}
+\caption{\stale{classes,sensitivity}{} \textbf{What each part of the model rests on.} (a) Each part in the order the model computes it, across the rigs where they share it: the levels of evidence of its checks at the sizes the results use, shaded by the weakest, from full-scale data (1) through a towing tank or wind tunnel (2) and CFD (3) to first principles alone (4); g and e mark a development goal or an estimate standing in for a model; the number is the largest change of the rig's cost saving, in points, when an input of that part goes to an end of its range; a red outline marks weak evidence under an input that moves the saving by 2 points or more. (b) The sizes per unit that each check measured, beside the sizes the cost search picks, their median ticked; a check counts at its own level only where that median is at most twice the largest size it measured. Each check, with its source and gap, is in the full paper\citep{windshipopt_paper}.}
+\label{ea:evidence}
+\end{figure}
+
 What the model leaves out leans towards the rotors. A master sails on forecasts, not with the weather of the whole passage known: re-planned daily on forecasts actually issued and sailed hour by hour, the \given{\SI{140}{m}} e-ammonia ship to Guadeloupe keeps \NumForecastKeptRotors\,\% of the rotors' cost saving, \NumForecastKeptWings\,\% of the wing sails' and \NumForecastKeptKite\,\% of the kite's. Set beside ships measured at sea, the modelled rotors save \NumMeasuredRotorGap{} points more of the fuel than measured, while the wing sails and kite save less than reported, so a narrow lead of the rotors may be the model's. The run behind these results was made with an earlier version of the model; the next run will raise the kite's savings overall, lower the rotors' and move the container ships most.
 
 \section*{Discussion}
