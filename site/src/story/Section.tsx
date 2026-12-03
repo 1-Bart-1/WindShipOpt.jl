@@ -32,11 +32,11 @@ export function Section({ id, step, title, caption, scrolls, children }: {
 export function Next() {
   const button = useRef<HTMLButtonElement>(null);
   return (
-    <button ref={button} className="mx-auto flex flex-none flex-col items-center font-mono text-xs text-ink-light hover:text-ink"
+    <button ref={button} className="mx-auto flex flex-none flex-col items-center gap-2 px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.25em] text-ink-light hover:text-ink"
       onClick={() => followingPage(button.current!)?.scrollIntoView({ behavior: "smooth" })}>
-      next
-      <svg viewBox="0 0 24 14" className="h-3.5 w-6 motion-safe:animate-bounce" aria-hidden>
-        <path d="M2 2l10 10L22 2" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <span className="pl-[0.25em]">next</span>
+      <svg viewBox="0 0 28 12" className="h-3 w-7 motion-safe:animate-bounce" aria-hidden>
+        <path d="M2 2l12 8L26 2" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </button>
   );
