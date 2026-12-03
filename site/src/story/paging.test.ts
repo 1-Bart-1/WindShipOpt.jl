@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { startsGesture, type WheelTrace } from "./paging";
+import { newTrace, startsGesture } from "./paging";
 
 /** The number of gestures the wheel events `events`, each a time [ms] and push [px], start. */
 function gestures(events: [number, number][]): number {
-  const trace: WheelTrace = { last: -Infinity, push: 0, fading: false };
+  const trace = newTrace();
   return events.filter(([time, push]) => startsGesture(trace, time, push)).length;
 }
 
@@ -27,8 +27,13 @@ describe("one page per wheel gesture", () => {
     expect(gestures([...first, ...flick(first.at(-1)![0] + 16)])).toBe(2);
   });
 
+  it("turns once while the fingers still move, however unevenly they push", () => {
+    const pushes = [8, 20, 45, 30, 12, 50, 25, 10, 40, 60, 35, 15, 45, 30];
+    expect(gestures([...pushes.map((push, k) => [16 * k, push] as [number, number]), ...flick(16 * pushes.length).slice(4)])).toBe(1);
+  });
+
   it("turns once for a fast spin of a mouse wheel and twice for two separate notches", () => {
     expect(gestures([0, 40, 80, 120, 160].map((time) => [time, 100]))).toBe(1);
-    expect(gestures([[0, 100], [220, 100]])).toBe(2);
+    expect(gestures([[0, 100], [300, 100]])).toBe(2);
   });
 });
