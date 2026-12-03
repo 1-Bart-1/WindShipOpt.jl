@@ -25,6 +25,7 @@ export function Passage({ index }: { index?: PassageIndex | null }) {
 function Replayed({ index }: { index: PassageIndex }) {
   const [settings, setSettings] = useState<ReplaySettings>({ rig: "kite", departure: 0, direction: "out", frame: "wide", rate: 24, autoplay: false, fromDeparture: true });
   const { route, departure, passages, winds, leg, baseline, design, words, timeline, playing } = usePassage(index, settings);
+  timeline.loop = true;
   const grid = useGridData()?.grids[route.name];
   const box = useRef<HTMLDivElement>(null);
   const inView = useInView(box, 0.5);
