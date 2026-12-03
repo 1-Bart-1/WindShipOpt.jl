@@ -1302,7 +1302,7 @@ margin the cloth is held to, that of new paraglider cloth once aged.
 function draw_cloth_margin!(axis)
     entry = assumptions.entries[:kite_max_force_per_area]
     margin = assumptions.entries[:canopy_cloth_margin]
-    searched = size_bounds(first(values(ship_classes())))["kite"]
+    searched = kite_size_bounds
     areas = exp.(range(log(50), log(100000); length=80))
     vspan!(axis, searched...; color=(:gray, 0.15))
     hspan!(axis, margin.low, margin.high; color=(category_colours[2], 0.2),
@@ -4040,7 +4040,7 @@ function canopy_cells_figure()
         ylabel=L"chord over cell width $c/w$",
         xticks=([1, 3, 10, 30, 100], ["1", "3", "10", "30", "100"]),
         yticks=([3, 10, 30], ["3", "10", "30"]), limits=(nothing, (2.5, 60)))
-    kite_areas = size_bounds(first(values(ship_classes())))["kite"]
+    kite_areas = kite_size_bounds
     kite_chords = sqrt.(collect(kite_areas) ./ assumptions[:kite_aspect_ratio])
     vspan!(axis, kite_chords...; color=(:gray50, 0.15))
     line_chords = sort([exp.(range(log(0.8), log(160); length=60)); kite_chords...])

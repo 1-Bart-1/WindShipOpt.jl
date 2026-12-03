@@ -481,6 +481,7 @@ function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothin
                        open_run(fidelity, first.(steps), resume; only)
     failed = Pair{Symbol, String}[]
     for (name, step) in steps
+        global assumptions = step_assumptions(name)
         if step_done(paper_run, name)
             println("step ", name, " already done")
         elseif name in outputs

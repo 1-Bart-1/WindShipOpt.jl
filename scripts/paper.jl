@@ -46,7 +46,7 @@ include("run_releases.jl")
 include("github_releases.jl")
 
 "data steps of the results in the order they run, each writing one or two data files"
-data_steps = [:patterns => patterns_data, :designs => designs_data,
+data_steps = [:force_limit => force_limit_data, :patterns => patterns_data, :designs => designs_data,
     :routes => routes_data, :classes => classes_data, :today => today_data,
     :forecast => forecast_data,
     :forecast_result => forecast_result_data, :sensitivity => sensitivity_data,
@@ -215,7 +215,7 @@ date where [`step_reasons`](@ref) gives a reason or it reads a data file of a st
 At `:final`, also print whether all of them come from one clean commit.
 """
 function paper_status(; fidelity)
-    previous = paper_run
+    previous, previous_assumptions = paper_run, assumptions
     global paper_run = PaperRun(fidelity)
     try
         definitions = script_definitions(script_files())
@@ -224,7 +224,8 @@ function paper_status(; fidelity)
         found = Dict(name => step_location(name) for (name, _) in steps)
         reasons = Dict(name => isnothing(found[name]) ?
                                ["never ran at $fidelity fidelity"] :
-                               step_reasons(last(found[name]), step_code(definitions, step))
+                               step_status_reasons(name, last(found[name]),
+                                   step_code(definitions, step))
                        for (name, step) in steps)
         makers = Dict(file => name for (name, location) in found if !isnothing(location)
                       for file in last(location)["files"])
@@ -236,6 +237,17 @@ function paper_status(; fidelity)
             print_commits(part_commits(filter(!isnothing, collect(values(found)))))
         return [name for (name, _) in steps if !isempty(reasons[name])]
     finally
-        global paper_run = previous
+        global paper_run, assumptions = previous, previous_assumptions
     end
+end
+
+"""
+    step_status_reasons(name, entry, code)
+
+[`step_reasons`](@ref) of step `name` from its run-record `entry` and its `code`, judged
+against the assumptions the step runs on ([`step_assumptions`](@ref)).
+"""
+function step_status_reasons(name, entry, code)
+    global assumptions = step_assumptions(name)
+    return step_reasons(entry, code)
 end
