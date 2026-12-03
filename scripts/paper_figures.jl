@@ -1514,7 +1514,7 @@ ship, and the speed, rig thrust and fuel power at each sample of the passage.
 function passage_figure()
     tracks = read_table(data_file("passage_tracks.csv"))
     traces = read_table(data_file("passage_traces.csv"))
-    rigs = reference_rigs_and_none
+    rigs = unique(zip(tracks["rig"], tracks["area"]))
     design_colours = [:black; palette[eachindex(rig_names)]]
     names = [rig == "none" ? "no rig" :
              square_metres("$(rig_label(rig)) $(round(Int, area)) ")
@@ -2917,14 +2917,15 @@ band_alphas = (1.0, 0.55, 0.22)
 
 Where the wind comes from and where each rig pulls, from the routed round trips of the
 140 m e-ammonia ship on every route: (a) share of time at sea of the ship without a rig
-in each true-wind-angle band, outbound and homeward; (b) mean thrust of the reference
-size of each rig in each band over all routes; (c) share of each rig's propulsive work
+in each true-wind-angle band, outbound and homeward; (b) mean thrust of each rig at the
+size it was routed at in each band over all routes; (c) share of each rig's propulsive work
 from each band per route; (d) mean thrust over the rig's cost per day at sea.
 """
 function wind_angle_figure()
     table = read_table(data_file("wind_angle.csv"))
     names = route_order
-    rigs = [(rig, round(Int, area)) for (rig, area) in reference_rigs if rig in table["rig"]]
+    rigs = [(rig, round(Int, only(unique(table["area"][rows(table, "rig" => rig)]))))
+            for rig in rig_names if rig in table["rig"]]
     figure = Figure(size=(page_width, 380))
     ticks = (eachindex(names), route_label.(names))
     time_axis = Axis(figure[1, 1]; title="(a) time at sea without a rig, out and home",

@@ -3,7 +3,7 @@
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { drives, shownRigs, type ExplorerData } from "../explorer";
-import { RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
+import { areaText, RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
 import { ShipViews, useClock, useRoutePassages } from "../passages/PassageView";
 import { ANGLES, angleBin, DECK_WIND, rigPolars, strongestForce, type RigPolar } from "./rigs";
 import { Missing, Section, useInView, usePhone } from "./Section";
@@ -62,7 +62,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
         <Dial polars={polars} angle={angle} onChange={setAngle} />
         <Forces polars={polars} bin={bin} />
         <p className="text-xs text-ink-light">
-          Model output: the median forward force each rig gives the ship at the size drawn, over every point of the routed
+          Model output: the median forward force each rig gives the ship at the size drawn, the size cheapest for this ship in the paper's size sweep and the same on every route, over every point of the routed
           passages to {route} with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind
           on deck from that angle ({weather}), the kite counted only while it flies. The rotors' force is less the thrust
           their spin power would give at the propeller; the model gives the kite's control pod and the wing sails no
@@ -82,7 +82,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
           {shown.map((polar) => (
             <figure key={polar.design.rig} className="panel relative min-h-[260px] overflow-hidden p-0">
               <figcaption className="label absolute left-3 top-2 z-10 rounded bg-paper px-1">
-                {RIG_LABELS[polar.design.rig]} · {polar.design.area.toLocaleString("en")} m²
+                {RIG_LABELS[polar.design.rig]} · {areaText(polar.design)}
               </figcaption>
               <RigCanvas design={polar.design} state={polar.moment[bin]} running={running} />
               {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig seldom or never pulled with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}

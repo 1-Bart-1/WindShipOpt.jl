@@ -16,7 +16,7 @@ import { RouterWindow } from "../passages/RouterWindow";
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="passage" scrolls step="One passage" title="The router steers for the wind"
-      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of points along the route, drawn around the ship in the inset: from each point it may step to a fan of points on the next line, and of all the ways through it keeps the cheapest.">
+      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of points along the route, drawn around the ship in the inset: from each point it may step to a fan of points on the next line, and of all the ways through it keeps the cheapest. Each rig sails at the size cheapest for this ship in the paper's size sweep, the same on every route.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
   );
