@@ -191,6 +191,11 @@ end
           WindShipOpt.lateral_centre(ship.hull)
 end
 
+@testset "a CSV line keeps an empty last field and commas inside quotes" begin
+    @test WindShipOpt.csv_fields("a,\"b,c\",") == ["a", "b,c", ""]
+    @test WindShipOpt.csv_fields("a,b") == ["a", "b"]
+end
+
 @testset "the hull's side force is as large and acts as far forward as tests show" begin
     path = joinpath(pkgdir(WindShipOpt), "data", "hull_centre_tests.csv")
     tests = [parse.(Float64, WindShipOpt.csv_fields(line)[2:8])
