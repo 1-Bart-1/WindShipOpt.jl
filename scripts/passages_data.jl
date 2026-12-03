@@ -216,18 +216,25 @@ end
 The columns of one routed `leg` of `case` for the site, left at `start` [h] on the round
 trip of departure number `departure`, with its fuel energy [GJ]; integers in the units of
 the site: hours and kilonewtons ×10, degrees ×100 for positions, knots ×10, megawatts ×100,
-wind in m/s ×10, apparent angle in degrees, positive to starboard.
+wind in m/s ×10, apparent angles in degrees, positive to starboard; the apparent wind at the
+rig's height and on deck, at 10 m.
 """
 function recorded_leg(case, leg, trace, direction, departure, start)
+    sides = wind_sides(trace)
+    deck = WindShipOpt.apparent_wind.(hypot.(trace.wind_east, trace.wind_north),
+        trace.true_wind_angle, trace.speed)
     columns = (; t=round.(Int, trace.time .* 10), lat=round.(Int, trace.lat .* 100),
         lon=round.(Int, trace.lon .* 100),
         course=round.(Int, rad2deg.(trace.course)),
         east=round.(Int, trace.wind_east .* 10), north=round.(Int, trace.wind_north .* 10),
         speed=round.(Int, trace.speed ./ KNOT .* 10),
         thrust=round.(Int, trace.rig_thrust ./ 100),
+        net_thrust=round.(Int, trace.rig_net_thrust ./ 100),
         power=round.(Int, trace.fuel_power ./ 1e4),
         apparent_wind=round.(Int, trace.apparent_wind .* 10),
-        apparent_angle=round.(Int, rad2deg.(wind_sides(trace) .* trace.apparent_angle)),
+        apparent_angle=round.(Int, rad2deg.(sides .* trace.apparent_angle)),
+        deck_wind=round.(Int, first.(deck) .* 10),
+        deck_angle=round.(Int, rad2deg.(sides .* last.(deck))),
         flying=Int.(trace.flying),
         event=[flight_event(trace, i) for i in eachindex(trace.time)],
         trim=recorded_trim(case, trace))

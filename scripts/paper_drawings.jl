@@ -34,22 +34,21 @@ function lever(force)
 end
 
 """
-    horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+    horizontal_forces(ship, rig, speed, wind, angle)
 
 Every horizontal force on `ship` with the `rig` of that name at `speed` [m/s] in the true
-`wind` [m/s] from `angle` [rad] off the bow and the added resistance `waves` [N], at the
-rig's best trim as the model solves it: each with the symbol of the thrust equation, its
-component `along` the ship [N, forward] or `across` it [N, to leeward], the distance `at`
-[m] forward of midship where it acts and its figure-style colour; with the leeway and heel
-[rad] of that trim.
+`wind` [m/s] from `angle` [rad] off the bow in calm water, at the rig's best trim as the
+model solves it: each with the symbol of the thrust equation, its component `along` the
+ship [N, forward] or `across` it [N, to leeward], the distance `at` [m] forward of midship
+where it acts and its figure-style colour; with the leeway and heel [rad] of that trim.
 """
-function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
+function horizontal_forces(ship, rig, speed, wind, angle)
     (; hull, env) = ship
-    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, waves)
+    thrust, sail = WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle, 0.0)
     air = WindShipOpt.wind_force(ship.windage, env, wind, angle, speed)
     total = sail + air
     calm = WindShipOpt.resistance(hull, env, speed; coefficients=ship.wave_coefficients)
-    balance = WindShipOpt.HullBalance(ship, speed, total, calm + waves)
+    balance = WindShipOpt.HullBalance(ship, speed, total, calm)
     stern = -hull.length / 2
     centre = balance.lateral_centre
     force(symbol, along, across, at, colour) = (; symbol, along, across, at, colour)
@@ -58,7 +57,7 @@ function horizontal_forces(ship, rig, speed, wind, angle; waves=0.0)
         force(raw"R_\mathrm{air}", air.thrust, 0.0, lever(air), "wind"),
         force(raw"Y", 0.0, air.side, lever(air), "wind"),
         force(raw"R_\mathrm{cw}", -calm, 0.0, 0.0, "water"),
-        force(raw"R_\mathrm{aw}", -waves, 0.0, 0.0, "water"),
+        force(raw"R_\mathrm{aw}", -0.0, 0.0, 0.0, "water"),
         force(raw"R_\beta", -balance.leeway_drag, 0.0, centre, "water"),
         force(raw"Y_\mathrm{h}", 0.0, balance.hull_side_force, centre, "water"),
         force(raw"R_r", -balance.rudder_drag, 0.0, stern, "water"),
@@ -676,15 +675,16 @@ function draw_side_kite!(axis, area, hull, offset)
 end
 
 """
-    draw_kite!(axis, foot, span; colour=style_colour("kite"))
+    draw_kite!(axis, foot, span)
 
 Draw on `axis` the kite of [`kite_parts`](@ref) seen from ahead, `span` across in the
-axis's units, the foot of its control unit at `foot`, in `colour`.
+axis's units, the foot of its control unit at `foot`.
 """
-function draw_kite!(axis, foot, span; colour=style_colour("kite"))
+function draw_kite!(axis, foot, span)
     for (class, subpaths) in kite_parts
         name, share, size = kite_part_styles[class]
-        base = name == "rig" ? colour : name == "white" ? white : style_colour(name)
+        base = name == "rig" ? style_colour("kite") :
+               name == "white" ? white : style_colour(name)
         tint = Makie.Colors.weighted_color_mean(share, base, white)
         for subpath in subpaths
             points = [Point2f(foot) + Point2f(x, -y) * span / 100
