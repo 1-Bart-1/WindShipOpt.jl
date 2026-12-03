@@ -440,13 +440,6 @@ export class ShipScene {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Direction on screen the apparent wind blows towards, as the streaks drift [deg clockwise from up]. */
-  windOnScreen(): number {
-    const from = this.windCentre.clone().project(this.camera);
-    const to = this.windCentre.clone().addScaledVector(this.wind, (this.design?.length ?? 1) * 0.25).project(this.camera);
-    return THREE.MathUtils.radToDeg(Math.atan2(to.x - from.x, (to.y - from.y) / this.camera.aspect));
-  }
-
   render() {
     this.controls.update();
     if (this.camera.position.y < LOWEST_EYE) {
