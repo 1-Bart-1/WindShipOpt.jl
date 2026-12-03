@@ -1793,6 +1793,15 @@ end
     end
 end
 
+@testset "the propeller makes the force its delivered power pays for, and none on no \
+          power" begin
+    ship = Ship(ShipDesign(:vlsfo, 140.0), assumptions)
+    speed = 6.0
+    delivered = delivered_power(ship.propeller, ship.env, speed, 4e5)
+    @test WindShipOpt.delivered_thrust(ship.propeller, ship.env, speed, delivered) ≈ 4e5
+    @test WindShipOpt.delivered_thrust(ship.propeller, ship.env, speed, 0.0) == 0.0
+end
+
 @testset "a class ship's table reaches its service speed in calm water, and an infeasible \
           knot stays infeasible next to it" begin
     for class in values(ship_classes())
