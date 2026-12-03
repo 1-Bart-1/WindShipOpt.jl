@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as THREE from "three";
-import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -10,7 +9,7 @@ import { figureColours } from "../paper";
 import hull from "../ship/hull.json";
 import { cyclePose, rigColour, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree, pageOrbitControls } from "./scene";
+import { disposeTree, OrbitScene } from "./scene";
 
 /** Seconds of animation one recorded kite cycle is shown in. */
 export const CYCLE_SECONDS = 6;
@@ -112,8 +111,11 @@ export function kiteAttitude(azimuth: number, elevation: number, nose: number, p
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(span, back, chord));
 }
 
-/** Unit direction, seen from the tether's anchor, of the middle of the recorded cycle `pattern`. */
-function patternCentre(pattern: KitePattern): THREE.Vector3 {
+/** The path of a kite's cycle on its tether sphere, without how it is pointed. */
+type KitePath = Pick<KitePattern, "azimuth" | "elevation">;
+
+/** Unit direction, seen from the tether's anchor, of the middle of the cycle `pattern`. */
+function patternCentre(pattern: KitePath): THREE.Vector3 {
   const sum = new THREE.Vector3();
   pattern.azimuth.forEach((azimuth, i) => sum.add(spherePosition(azimuth, pattern.elevation[i])));
   return sum.normalize();
@@ -142,12 +144,11 @@ export function fitAbove(top: number, half: number): { half: number; pitch: numb
 }
 
 /** A stand-in cycle in the middle of the wind window downwind of the ship at `state`, to frame the kite view where no flown cycle is known. */
-function windowPattern(state: PassageState): KitePattern {
+function windowPattern(state: PassageState): KitePath {
   const samples = Array.from({ length: 16 }, (_, k) => (2 * Math.PI * k) / 16);
   return {
     azimuth: samples.map((angle) => state.apparentAngle + 180 + 30 * Math.sin(angle)),
     elevation: samples.map((angle) => 22 + 12 * Math.sin(2 * angle)),
-    period: 1,
   };
 }
 
@@ -159,11 +160,7 @@ interface Framing {
 }
 
 /** The ship carrying its rig on the water, with a kite on its tether where it flies. */
-export class ShipScene {
-  private scene = new THREE.Scene();
-  private camera: THREE.PerspectiveCamera;
-  private renderer: THREE.WebGLRenderer;
-  private controls: OrbitControls;
+export class ShipScene extends OrbitScene {
   private root = new THREE.Group();
   private sun = new THREE.DirectionalLight(0xffffff, 2);
   private wings: THREE.Object3D[] = [];
@@ -185,18 +182,10 @@ export class ShipScene {
   /** Framing the camera eases towards; undefined once the viewer moves it. */
   private framing?: Framing;
   private framed = false;
-  /** Called when the viewer starts to move the camera. */
-  onMoved?: () => void;
 
-  constructor(private host: HTMLElement) {
-    const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(clientWidth, clientHeight);
-    host.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(36, clientWidth / clientHeight, 1, 40000);
-    this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
-    this.controls.addEventListener("start", () => { this.framing = undefined; this.onMoved?.(); });
+  constructor(host: HTMLElement) {
+    super(host, 36, 1, 40000);
+    this.controls.addEventListener("start", () => { this.framing = undefined; });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(brandColour("sky"));
@@ -221,11 +210,9 @@ export class ShipScene {
     this.root.add(shadows);
   }
 
-  resize() {
+  override resize() {
+    super.resize();
     const { clientWidth, clientHeight } = this.host;
-    this.camera.aspect = clientWidth / clientHeight;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(clientWidth, clientHeight);
     for (const line of [this.tether, this.loop]) line?.material.resolution.set(clientWidth, clientHeight);
     if (this.framing && this.design && this.view === "ship") this.framing = this.shipFraming(this.design);
     this.framed = false;
@@ -281,7 +268,7 @@ export class ShipScene {
    * The kite's cycle `pattern` from low behind the tether's anchor, looking up at it with the
    * horizon near the foot of the frame and the whole cycle above it.
    */
-  private kiteFraming(design: PassageDesign, pattern: KitePattern): Framing {
+  private kiteFraming(design: PassageDesign, pattern: KitePath): Framing {
     const centre = patternCentre(pattern);
     const backward = new THREE.Vector3(centre.x, 0, centre.z).normalize().multiplyScalar(-design.tether_length! * 0.12);
     const position = this.tetherAnchor(design).add(backward);
@@ -477,19 +464,12 @@ export class ShipScene {
     this.camera.updateProjectionMatrix();
   }
 
-  render() {
+  override render() {
     this.controls.update();
     if (this.camera.position.y < LOWEST_EYE) {
       this.camera.position.y = LOWEST_EYE;
       this.camera.lookAt(this.controls.target);
     }
     this.renderer.render(this.scene, this.camera);
-  }
-
-  dispose() {
-    disposeTree(this.scene);
-    this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
   }
 }

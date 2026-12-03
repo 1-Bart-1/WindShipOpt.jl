@@ -30,7 +30,7 @@ export function scrollsInside(target: Element | null, down: boolean): boolean {
 }
 
 /** The pages of the story, top to bottom. */
-const storyPages = () => [...document.querySelectorAll<HTMLElement>(".story-section")];
+export const storyPages = () => [...document.querySelectorAll<HTMLElement>(".story-section")];
 
 /** The index in `pages` of the page whose top is nearest the top of the window. */
 function nearest(pages: HTMLElement[]): number {

@@ -80,9 +80,7 @@ run in use routes it.
 function grids_data()
     grids = Dict(string(name) => grid_data(first(corridors(name))) for name in route_names)
     document = (; fidelity=string(paper_run.fidelity),
-        git_commit=paper_run.record["git_commit"], weather=weather_name,
-        routes=[(; name=string(name), label=route_label(name)) for name in route_names],
-        grids)
+        git_commit=paper_run.record["git_commit"], weather=weather_name, grids)
     write_named_json("grids.json", document)
     println("grids: ", filesize(run_file("grids.json")) ÷ 1000, " kB")
 end

@@ -32,10 +32,9 @@ export interface PassageIndex {
   /** fuel the passage ship burns, a key of `driveLabels`; missing in runs before it was recorded */
   drive?: string;
   routes: { name: string; label: string }[];
-  departures: { hours: number; label: string }[];
+  departures: { label: string }[];
   designs: PassageDesign[];
   pattern_samples: number;
-  port_hours: number;
 }
 
 /** Columns of a leg, one value per point the router sailed, in the units of passages_data.jl. */
@@ -58,14 +57,13 @@ export interface LegColumns {
 
 /**
  * The recorded cycle of a kite at equal fractions of its period: azimuths, elevations, nose
- * angles and nose pitches [deg], nose and pitch missing in runs before they were recorded, and
- * its period [s], 0 for a kite held still.
+ * angles and nose pitches [deg], and its period [s], 0 for a kite held still.
  */
 export interface KitePattern {
   azimuth: number[];
   elevation: number[];
-  nose?: number[];
-  pitch?: number[];
+  nose: number[];
+  pitch: number[];
   period: number;
 }
 
@@ -81,7 +79,6 @@ export interface Leg {
 }
 
 export interface RoutePassages {
-  route: string;
   legs: Leg[];
 }
 
@@ -98,7 +95,6 @@ export interface WindField {
 }
 
 export interface RouteWinds {
-  route: string;
   winds: (WindField | null)[];
 }
 
@@ -126,8 +122,6 @@ export function sampleAt(column: number[], hours: number): [number, number] {
   }
   return [low, (tenths - column[low]) / (column[high] - column[low])];
 }
-
-const degreesPerRadian = 180 / Math.PI;
 
 const interpolate = (from: number, to: number, share: number) => from + share * (to - from);
 
@@ -163,18 +157,12 @@ export interface PassageState {
 }
 
 /**
- * The cycle of a recorded row of `samples` points [0.1 deg]: azimuths and elevations, then
- * nose angles and pitches where the run recorded them, then the period [0.1 s].
+ * The cycle of a recorded row of `samples` points [0.1 deg]: azimuths, elevations, nose angles
+ * and pitches, then the period [0.1 s].
  */
 export function readPattern(row: number[], samples: number): KitePattern {
   const block = (k: number) => row.slice(k * samples, (k + 1) * samples).map((tenths) => tenths / 10);
-  const angles = (row.length - 1) / samples;
-  return {
-    azimuth: block(0),
-    elevation: block(1),
-    ...(angles === 4 && { nose: block(2), pitch: block(3) }),
-    period: row[angles * samples] / 10,
-  };
+  return { azimuth: block(0), elevation: block(1), nose: block(2), pitch: block(3), period: row[4 * samples] / 10 };
 }
 
 /**
@@ -196,10 +184,10 @@ export function alignCycle(pattern: KitePattern, previous: KitePattern): KitePat
       if (gap(candidate) < gap(best)) [best, backwards] = [candidate, reversed];
     }
   }
-  const pick = (values: number[] | undefined, turn = 0) => values && best.map((j) => values[j] + turn);
+  const pick = (values: number[], turn = 0) => best.map((j) => values[j] + turn);
   return {
-    azimuth: pick(pattern.azimuth)!,
-    elevation: pick(pattern.elevation)!,
+    azimuth: pick(pattern.azimuth),
+    elevation: pick(pattern.elevation),
     nose: pick(pattern.nose, backwards ? 180 : 0),
     pitch: pick(pattern.pitch),
     period: pattern.period,
@@ -234,40 +222,38 @@ export const firstPattern = (leg: Leg) =>
 /** Hours [h] after leaving at which the kite is first launched on `leg`, or undefined where it never is. */
 export const firstLaunch = (leg: Leg) => legEvents(leg).find((event) => event.kind === 1)?.hours;
 
-function blendAngles(from: number[] | undefined, to: number[] | undefined, share: number) {
-  return from && to && from.map((angle, i) => interpolateAngle(angle, to[i], share));
+function blendAngles(from: number[], to: number[], share: number) {
+  return from.map((angle, i) => interpolateAngle(angle, to[i], share));
 }
 
 function blendPattern(from: KitePattern | null, to: KitePattern | null, share: number): KitePattern | undefined {
   if (!from || !to) return from ?? to ?? undefined;
   if ((from.period === 0) !== (to.period === 0)) return share < 0.5 ? from : to;
   return {
-    azimuth: blendAngles(from.azimuth, to.azimuth, share)!,
-    elevation: blendAngles(from.elevation, to.elevation, share)!,
+    azimuth: blendAngles(from.azimuth, to.azimuth, share),
+    elevation: blendAngles(from.elevation, to.elevation, share),
     nose: blendAngles(from.nose, to.nose, share),
     pitch: blendAngles(from.pitch, to.pitch, share),
     period: interpolate(from.period, to.period, share),
   };
 }
 
-/** Uniform Catmull-Rom spline through `before`, `from`, `to`, `after` at `share` of the way from `from` to `to`, and its slope. */
-function catmullRom(before: number, from: number, to: number, after: number, share: number): [number, number] {
+/** Uniform Catmull-Rom spline through `before`, `from`, `to`, `after` at `share` of the way from `from` to `to`. */
+function catmullRom(before: number, from: number, to: number, after: number, share: number): number {
   const a = -before + 3 * from - 3 * to + after;
   const b = 2 * before - 5 * from + 4 * to - after;
-  const c = to - before;
-  return [0.5 * (2 * from + share * (c + share * (b + share * a))), 0.5 * (c + share * (2 * b + share * 3 * a))];
+  return 0.5 * (2 * from + share * (to - before + share * (b + share * a)));
 }
 
-/** A closed sequence of angles [deg] as a periodic spline at `share` of the cycle, unwrapped around the segment it falls in, and its slope per cycle. */
-function cycleAngle(angles: number[], share: number): [number, number] {
+/** A closed sequence of angles [deg] as a periodic spline at `share` of the cycle, unwrapped around the segment it falls in. */
+function cycleAngle(angles: number[], share: number): number {
   const count = angles.length;
   const position = (((share % 1) + 1) % 1) * count;
   const low = Math.floor(position);
   const near = (k: number, reference: number) => interpolateAngle(reference, angles[(k + count) % count], 1);
   const from = angles[low];
   const to = near(low + 1, from);
-  const [value, slope] = catmullRom(near(low - 1, from), from, to, near(low + 2, to), position - low);
-  return [value, slope * count];
+  return catmullRom(near(low - 1, from), from, to, near(low + 2, to), position - low);
 }
 
 /** Where on the recorded `pattern` the kite is at `share` of its cycle and how it is pointed, all in degrees. */
@@ -280,17 +266,14 @@ export interface CyclePose {
 
 /**
  * The kite's pose at `share` of the cycle of `pattern`, interpolated smoothly and periodically
- * through its samples; the nose follows the path where the run did not record it.
+ * through its samples.
  */
 export function cyclePose(pattern: KitePattern, share: number): CyclePose {
-  const [azimuth, azimuthRate] = cycleAngle(pattern.azimuth, share);
-  const [elevation, elevationRate] = cycleAngle(pattern.elevation, share);
-  const path = degreesPerRadian * Math.atan2(azimuthRate * Math.cos(elevation / degreesPerRadian), elevationRate);
   return {
-    azimuth,
-    elevation,
-    nose: pattern.nose ? cycleAngle(pattern.nose, share)[0] : path,
-    pitch: pattern.pitch ? cycleAngle(pattern.pitch, share)[0] : 0,
+    azimuth: cycleAngle(pattern.azimuth, share),
+    elevation: cycleAngle(pattern.elevation, share),
+    nose: cycleAngle(pattern.nose, share),
+    pitch: cycleAngle(pattern.pitch, share),
   };
 }
 
