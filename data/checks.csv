@@ -35,8 +35,6 @@ price,kite;lei,Canopy price,a sport kite \citep{varuste2026soul21} and army para
 price,wings;suction,Wing and suction sail price,none tied to a product,4,,,,
 price,wings,Wing sail cost per mass,,,,,,wing_cost_per_mass
 price,vtol,VTOL kite price,none,4,,,,
-price,vtol,VTOL kite structure labour,,,,,,rigid_structure_labour
-price,kite;lei;vtol,Kite avionics,,,,,,kite_avionics_cost
 price,all,Market price factor,,,,,,market_price_factor
 life,kite;lei,Canopy life,,,,,,canopy_life
 life,kite;lei,Kites lost,,,,,,kite_launch_loss_probability
