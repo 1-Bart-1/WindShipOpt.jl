@@ -616,18 +616,6 @@ Mass [kg] of `rope_length` [m] of tether rope of `diameter` [m].
 rope_mass(diameter, rope_length, assumptions) =
     assumptions[:tether_rope_density] * π * diameter^2 / 4 * rope_length
 
-"""
-    kite_canopy(assumptions, area, aspect_ratio, frame)
-
-[`Canopy`](@ref) of a soft kite of projected `area` [m^2] and `aspect_ratio`: a ram-air
-canopy where `frame` is `nothing`, a leading-edge inflatable one for a [`TubeFrame`](@ref),
-a single skin for [`SingleSkin`](@ref).
-"""
-kite_canopy(assumptions::Assumptions, area, aspect_ratio, ::Nothing) =
-    Canopy(assumptions, area, aspect_ratio)
-kite_canopy(assumptions::Assumptions, area, aspect_ratio,
-    frame::Union{TubeFrame, SingleSkin}) = Canopy(assumptions, area, aspect_ratio, frame)
-
 "tether force limit per projected area [kN/m^2] of a soft kite of `frame`"
 force_per_area(assumptions::Assumptions, ::Union{Nothing, SingleSkin}) =
     assumptions[:kite_max_force_per_area]
@@ -658,10 +646,10 @@ end
     soft_kite_mass(area, aspect_ratio, max_force, assumptions, frame=nothing)
 
 Mass [kg] of a soft kite of projected `area` [m^2] and `aspect_ratio` without its tether:
-its [`kite_canopy`](@ref) with the bridle and its control unit, sized for `max_force` [N].
+its [`Canopy`](@ref) with the bridle and its control unit, sized for `max_force` [N].
 """
 soft_kite_mass(area, aspect_ratio, max_force, assumptions::Assumptions, frame=nothing) =
-    kite_canopy(assumptions, area, aspect_ratio, frame).mass_per_area * area +
+    Canopy(assumptions, area, aspect_ratio, frame).mass_per_area * area +
     1e-3assumptions[:control_unit_mass_per_force] * max_force
 
 """
@@ -936,19 +924,18 @@ function largest_rigid_kite_area(hull::Hull, assumptions::Assumptions)
 end
 
 """
-    rigid_kite_rig(area, hull, assumptions; courses=KITE_COURSES, side_weights=SIDE_WEIGHTS)
+    rigid_kite_rig(area, hull, assumptions; courses=KITE_COURSES)
 
-Rigid VTOL kite of `area` [m^2] on `hull` with a pattern table over `courses` [rad] and
-`side_weights`, towing from the hull's lateral centre, or from the launch mast where the
-centre lies ahead of it or containers stand on its deck; `nothing` where it is larger than
+Rigid VTOL kite of `area` [m^2] on `hull` with its pattern table over `courses` [rad],
+towing from the hull's lateral centre, or from the launch mast where the centre lies ahead
+of it or containers stand on its deck; `nothing` where it is larger than
 [`largest_rigid_kite_area`](@ref).
 """
-function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions;
-        courses=KITE_COURSES, side_weights=SIDE_WEIGHTS)
+function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions; courses=KITE_COURSES)
     area <= largest_rigid_kite_area(hull, assumptions) || return nothing
     model, max_force, tether_diameter, airframe = rigid_kite_model(area, assumptions)
     wind_speeds, forces = flying_pattern_table(model, max_force, assumptions,
-        RIGID_WIND_SPEEDS, courses, side_weights)
+        RIGID_WIND_SPEEDS, courses, SIDE_WEIGHTS)
     lowest_wind = max(lowest_flying_wind(wind_speeds, forces),
         crosswind_min_wind(model, deg2rad(assumptions[:kite_min_elevation])))
     return KiteRig(; area, aspect_ratio=assumptions[:rigid_aspect_ratio], tether_diameter,
@@ -958,7 +945,7 @@ function rigid_kite_rig(area, hull::Hull, assumptions::Assumptions;
                       assumptions[:reference_length],
         attach_position=min(launch_mast_position(hull, assumptions),
             hull.deck_cargo_height > 0 ? Inf : lateral_centre(hull)),
-        wind_speeds, courses, side_weights, forces, airframe)
+        wind_speeds, courses, side_weights=SIDE_WEIGHTS, forces, airframe)
 end
 
 """

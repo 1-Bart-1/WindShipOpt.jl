@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-using Base.ScopedValues: with
 using Statistics: mean
 using Test
 using WindShipOpt
@@ -366,11 +365,17 @@ end
 """
     converged_pattern(problem, course)
 
-Parameters of the best pattern of `problem` on `course` [rad], each search restarted from
+Parameters of the best pattern of `problem` on `course` [rad], its search restarted from
 its own minimum until it finds nothing lower.
 """
-converged_pattern(problem, course) = with(WindShipOpt.SEARCH_RUNS => 16) do
-    last(WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course)))
+function converged_pattern(problem, course)
+    _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    for _ in 1:15
+        _, restarted = WindShipOpt.optimal_pattern(problem, [parameters])
+        problem(restarted) < problem(parameters) || break
+        parameters = restarted
+    end
+    return parameters
 end
 
 @testset "restarting the pattern search from its own minimum finds a stronger pattern" begin
@@ -535,19 +540,20 @@ end
 end
 
 """
-    uniform_kite(hull, assumptions)
+    uniform_kite(hull, assumptions; area=800.0, max_force=1e6)
 
-800 m^2 kite whose pattern table holds one force everywhere, towing from the launch mast.
+Kite of `area` [m^2] and tether force limit `max_force` [N] whose pattern table holds one
+force everywhere, towing from the launch mast.
 """
-function uniform_kite(hull, assumptions)
+function uniform_kite(hull, assumptions; area=800.0, max_force=1e6)
     pattern = WindShipOpt.PatternForce((0.3, 0.8, 0.2), 1.0, 0.3)
-    return KiteRig(; area=800.0, aspect_ratio=assumptions[:kite_aspect_ratio],
+    return KiteRig(; area, aspect_ratio=assumptions[:kite_aspect_ratio],
         tether_diameter=0.05, tether_length=300.0,
         reference_height=120.0, max_wind=30.0, min_flight_wind=4.0, launch_min_wind=5.0,
         launch_max_wind=17.0,
         launch_max_wave_height=Inf,
         rough_sea_launch_wind=assumptions[:kite_launch_sea_wind], landing_max_wind=20.0,
-        landing_max_wave_height=Inf, max_force=1e6,
+        landing_max_wave_height=Inf, max_force,
         attach_height=10.0,
         attach_position=WindShipOpt.launch_mast_position(hull, assumptions),
         wind_speeds=collect(3.0:3.0:30.0), courses=deg2rad.(0.0:15.0:180.0),
@@ -877,7 +883,8 @@ end
 end
 
 @testset "a kite's winch grows with its force, its cheaper launch mast with its size" begin
-    parts(area) = WindShipOpt.kite_price_parts(area, 500area, assumptions)
+    parts(area) = WindShipOpt.rig_price_parts(
+        uniform_kite(PAPER_HULL, assumptions; area, max_force=500area), assumptions)
     deck = WindShipOpt.kite_deck_masses(800.0, 4e5, assumptions)
     @test deck.winch ≈ 400 * assumptions[:winch_mass_per_force]
     @test deck.launch_mast ≈ 1e3assumptions[:launch_mast_mass_per_size] * sqrt(800)
@@ -904,7 +911,8 @@ end
     force = 1e3assumptions[:kite_max_force_per_area] * area
     @test force ≈ 2.88e6
     hardware = assumptions[:market_price_factor] *
-               sum(WindShipOpt.kite_price_parts(area, force, assumptions))
+               sum(WindShipOpt.rig_price_parts(
+                   uniform_kite(PAPER_HULL, assumptions; area, max_force=force), assumptions))
     @test hardware ≈ 1.10e6 rtol = 0.005
     @test sum(WindShipOpt.kite_deck_masses(area, force, assumptions)) ≈ 92e3 rtol = 0.005
     aspect_ratio = assumptions[:kite_aspect_ratio]
@@ -5018,8 +5026,7 @@ end
     largest = WindShipOpt.largest_rigid_kite_area(hull, assumptions)
     @test sqrt(largest * assumptions[:rigid_aspect_ratio]) ≈
           assumptions[:deck_length_fraction] * hull.length
-    rig = WindShipOpt.rigid_kite_rig(largest, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(largest, hull, assumptions; courses=[π / 2])
     @test rig.area == largest
     @test isnothing(WindShipOpt.rigid_kite_rig(1.01largest, hull, assumptions))
 end
@@ -5118,8 +5125,7 @@ end
 
 @testset "a rigid wing flies no lower than its loops or a level sweep allow" begin
     hull = Hull(140.0, assumptions)
-    rig = WindShipOpt.rigid_kite_rig(54.0, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(54.0, hull, assumptions; courses=[π / 2])
     model, = WindShipOpt.rigid_kite_model(54.0, assumptions)
     elevation = deg2rad(assumptions[:kite_min_elevation])
     @test rig.min_flight_wind >= WindShipOpt.crosswind_min_wind(model, elevation)
@@ -5689,8 +5695,7 @@ end
     hull = Hull(ship_classes()["Neo-Panamax container ship"], assumptions)
     @test WindShipOpt.largest_rigid_kite_area(hull, assumptions) ≈
           hull.beam^2 / assumptions[:rigid_aspect_ratio]
-    rig = WindShipOpt.rigid_kite_rig(80.0, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(80.0, hull, assumptions; courses=[π / 2])
     @test rig.attach_position ≈ WindShipOpt.launch_mast_position(hull, assumptions)
 end
 
@@ -5754,8 +5759,9 @@ end
     rig = KiteRig(200.0, assumptions[:lei_aspect_ratio], hull, assumptions;
         courses=[π / 2], frame=WindShipOpt.TubeFrame())
     @test rig.airframe isa WindShipOpt.TubeFrame
+    ram_air = uniform_kite(hull, assumptions; rig.area, rig.max_force)
     @test WindShipOpt.rig_price_parts(rig, assumptions) ==
-          WindShipOpt.kite_price_parts(rig.area, rig.max_force, assumptions)
+          WindShipOpt.rig_price_parts(ram_air, assumptions)
     canopy, = WindShipOpt.consumable_costs(rig, assumptions)
     @test canopy ≈ WindShipOpt.canopy_price(assumptions, rig.area, rig.aspect_ratio,
         rig.airframe) * rig.area
@@ -5798,8 +5804,9 @@ end
           WindShipOpt.Canopy(assumptions, rig.area, rig.aspect_ratio,
               rig.airframe).mass_per_area * rig.area +
           1e-3assumptions[:control_unit_mass_per_force] * rig.max_force
+    ram_air = uniform_kite(PAPER_HULL, assumptions; rig.area, rig.max_force)
     @test WindShipOpt.rig_price_parts(rig, assumptions) ==
-          WindShipOpt.kite_price_parts(rig.area, rig.max_force, assumptions)
+          WindShipOpt.rig_price_parts(ram_air, assumptions)
     @test_throws ArgumentError WindShipOpt.design_rig(
         ShipDesign(:vlsfo, 140.0; single_skin_kite_area=300.0, rotor_area=400.0),
         PAPER_HULL, assumptions)

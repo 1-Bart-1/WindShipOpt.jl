@@ -3622,7 +3622,7 @@ Mass [kg] of the canopy with its lines of a ram-air kite of projected `area` [m^
 a kite of `frame`, without its control unit and tether, at `inputs`.
 """
 canopy_mass(area, inputs, frame=nothing) = area *
-    WindShipOpt.kite_canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
+    WindShipOpt.Canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
 
 """
     mass_law!(axis, sizes, per_area, low, high, largest_built, color)
