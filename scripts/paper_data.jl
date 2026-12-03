@@ -2249,6 +2249,10 @@ development_inputs = [
     (input=:canopy_life, label="canopy life", rig="soft kites", lever="life",
         reason="What a flight hour of the canopy costs; unmeasured, so what development " *
                "has to prove."),
+    (input=:canopy_sewing_time, label="canopy sewing time", rig="soft kites",
+        lever="price", reason="Cutting and sewing in series decide the labour in " *
+                              "each m\\textsuperscript{2} of cloth, a third of the " *
+                              "canopy's cost."),
     (input=:launch_mast_mass_per_size, label="kite launch mast mass", rig="soft kites",
         lever="price", reason="Its design sets the mass of the launch mast and docking " *
                               "head, the largest part of the kite's hardware price."),
@@ -2319,8 +2323,9 @@ only these is recosted on the routes of its design at the base inputs
 cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
     :canopy_life; :tether_price; :tether_lifetime; :kite_cycle_crew_cost;
     :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
-    :rotor_loss_rate; :wing_cost_per_mass; :suction_fan_cost_per_power;
-    :rotor_cost_per_area; :market_price_factor; :kite_lifetime;
+    :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
+    :converter_cost_per_power; :rotor_cost_per_area; :composite_material_cost;
+    :rigid_structure_labour; :kite_avionics_cost; :market_price_factor; :kite_lifetime;
     :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"

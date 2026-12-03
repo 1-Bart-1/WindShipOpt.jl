@@ -261,3 +261,24 @@ Checked 2026-11-06, each against its source read in full. The common stage is th
 | Launch costs (crew, course)                                  | Wages, hire and fuel, not manufactured                                                                                                                                                                                                    | no                                         | Operating costs, no stage.                                                                                                                                                                       |
 
 Measured effect of the changes (140 m e-methanol ship, base inputs, computed from the model): maintenance a year falls for 400 m² of rotors 74.7k → 49.8k USD, 800 m² of wings 51.4k → 34.2k, a 3,200 m² kite 27.8k → 18.5k; the 1,600 m² kite's wear per flight hour rises 69.1 → 70.6 USD/h with the tether, of which the tether is 10.7 USD/h; the 54 m² rigid kite's price falls 2.375 → 2.341 MUSD and its cost over a year of 3,000 flight hours and 150 launches 499k → 432k USD, the after value including the longer tether life of the creep estimate.
+
+## December 2026: every price built up (issue #744)
+
+The rows above for `canopy_structure_cost`, `rigid_cost_per_mass`, `rigid_avionics_cost`, `control_unit_cost_per_mass`, `suction_fan_cost_per_power` and `rigid_ship_power_cost` record what the model used before; each was a price paid or quoted per kg, per m² or per unit and is gone from `data/assumptions.yaml`. What replaced them:
+
+| Input | Value | Build-up and source |
+|---|---|---|
+| `labour_rate` | 26 USD/h | NREL blade cost model wage with benefits (Bortolotti et al. 2019, sec. 4.1) |
+| `welded_steel_cost_per_mass` | 1.93 USD/kg (1.46–2.75) | plate 0.75 × 1.21 for offcuts, paint 60 USD/m² on 12.7 m²/t, 10 h/t (Farkas–Jarmai hours of WISDEM's tower model doubled for flanges and internals) |
+| `winch_cost_per_mass` | 2.97 USD/kg (1.93–8.3) | stiffened welded steel: paint on 17 m²/t, 40 h/t |
+| `wing_cost_per_mass` | 3.46 USD/kg | 935 USD on 270 kg/m² with the steel at 1.93 |
+| `motor_cost_per_power` | 117 USD/kW (103–139) | Fingersh et al. 2006 p. 15 permanent-magnet generator × BLS PPI motors and generators 2.146 |
+| `converter_cost_per_power` | 164 USD/kW | Fingersh et al. 2006 full-power converter 79 USD/kW × BLS PPI controls 2.077 |
+| `canopy_sewing_time` | 0.6 h/m² of cloth (0.34–0.68) | a paraglider's 50 h (SKY 2017) over 73–90 m² of cloth; G-12 contract value added (BIS 2004, Mills) |
+| `composite_material_cost` | 19.5 USD/kg | carbon fibre and resin, Bortolotti et al. 2019 Tables 1–2 |
+| `rigid_structure_labour` | 1.2 h/kg (0.34–4.2), estimate | between a wind blade and a Schempp-Hirth sailplane |
+| `rigid_bought_mass_fraction` | 0.2 | MX2's motors, controllers and avionics (Echeverri et al. 2020 Part II) |
+| `rigid_drive_power_per_mass` | 647 W/kg | MX2's 1.2 MW of motors |
+| `kite_avionics_cost` | USD 52,200 (17,400–174,000), estimate | three times the EUR 15,000 prototype avionics of Joshi et al. 2025 |
+| `control_unit_power_per_force` | 6.25 W/kN | 1 kW for SkySails' 160 kN pod (Paulig et al. 2013, p. 554) |
+| `rigid_tether_price` | 233 USD/kg | rope price × 2.5 for a conductor tether (Joshi et al. 2024, pp. 10–11) |
