@@ -75,7 +75,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
   const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
-  const timeline = useRef(new Timeline()).current;
+  const timeline = useRef(Object.assign(new Timeline(), { loop: true })).current;
   useClock(timeline);
 
   const designs = useMemo(() => index.designs.map((design, k) => ({ ...design, index: k })), [index]);
