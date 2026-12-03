@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import above from "../ship/above.svg";
-import sideKite from "../ship/side-kite.svg";
-import sideNone from "../ship/side-none.svg";
-import sideRotors from "../ship/side-rotors.svg";
-import sideWings from "../ship/side-wings.svg";
+import above from "../ship/above.png";
+import sideKite from "../ship/side-kite.png";
+import sideNone from "../ship/side-none.png";
+import sideRotors from "../ship/side-rotors.png";
+import sideWings from "../ship/side-wings.png";
 
 /** A rig the drawing can carry: one of the three main ones, or none. */
 export type DrawnRig = "none" | "kite" | "wings" | "rotors";

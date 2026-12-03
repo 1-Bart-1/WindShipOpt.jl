@@ -576,8 +576,9 @@ end
 """
     draw_ship!(axis, faces, offset)
 
-The ship whose faces [`projected`](@ref) returns as `faces`, shifted by `offset` [m], each
-face in its shade with a seam of the same colour.
+The ship whose faces [`projected`](@ref) returns as `faces`, shifted by `offset` [m]: each
+face in its shade with a seam of the same colour, under the same faces shaded smoothly
+across the corners they share by [`corner_brightness`](@ref).
 """
 function draw_ship!(axis, faces, offset)
     polygons = [[Point2f(corner .+ offset) for corner in corners]
@@ -585,6 +586,31 @@ function draw_ship!(axis, faces, offset)
     colours = [shaded(colour, brightness) for (_, colour, brightness) in faces]
     poly!(axis, polygons; color=colours, strokecolor=colours,
         strokewidth=pt(figure_style["sizes"]["seam"]))
+    smooth = corner_brightness(faces)
+    for (polygon, (corners, colour, brightness)) in zip(polygons, faces)
+        triangles = [Makie.GLTriangleFace(1, i, i + 1) for i in 2:length(polygon)-1]
+        blended = [shaded(colour, smooth(colour, corner, brightness)) for corner in corners]
+        mesh!(axis, polygon, triangles; color=blended, shading=Makie.NoShading)
+    end
+end
+
+"""
+    corner_brightness(faces)
+
+A function of a face's colour, one of its corners and its brightness giving the mean
+brightness of the faces of `faces` in that colour at that corner within 0.15 of it, so that
+shading blends over a rounded hull and stays sharp at an edge.
+"""
+function corner_brightness(faces)
+    at = Dict{Tuple{String,NTuple{2,Float64}},Vector{Float64}}()
+    for (corners, colour, brightness) in faces, corner in corners
+        push!(get!(at, (colour, round.(corner; digits=2)), Float64[]), brightness)
+    end
+    return function (colour, corner, brightness)
+        near = filter(other -> abs(other - brightness) <= 0.15,
+            at[(colour, round.(corner; digits=2))])
+        return sum(near) / length(near)
+    end
 end
 
 """
@@ -643,7 +669,7 @@ function draw_side_kite!(axis, area, hull, offset)
     mast_foot = Point2f(offset) +
                 Point2f(WindShipOpt.launch_mast_position(hull, assumptions), deck)
     mast = mast_foot + Point2f(0, mast_top - deck)
-    lines!(axis, [mast_foot, mast]; color=:black, linewidth=1)
+    lines!(axis, [mast_foot, mast]; color=style_colour("keel"), linewidth=1)
     kite_foot = Point2f(mast_foot[1], offset[2] + foot)
     lines!(axis, [mast, kite_foot]; color=:gray50, linewidth=0.6, linestyle=:dash)
     draw_kite!(axis, kite_foot, span)
@@ -800,10 +826,11 @@ end
     site_ship_files()
 
 Write the companion site's drawings of the 140 m passage ship to site/src/ship/, drawn as
-[`ship_classes_figure`](@ref) draws ships, one figure unit to the metre: side-<rig>.svg
-bare and with each rig of [`site_rigs`](@ref) at its reference size, those with a rig in
-one frame, above.svg seen from above with the bow up, and hull.json, the colour names of
-its faces above the waterline and their corners [m], forward, to port and up.
+[`ship_classes_figure`](@ref) draws ships, as images of [`site_pixels`](@ref) to the metre:
+side-<rig>.png afloat, bare and with each rig of [`site_rigs`](@ref) at its reference size,
+those with a rig in one frame, above.png seen from above with the bow up, and hull.json,
+the colour names of its faces above the waterline and their corners [m], forward, to port
+and up.
 """
 function site_ship_files()
     folder = mkpath(joinpath(root, "site", "src", "ship"))
@@ -813,9 +840,12 @@ function site_ship_files()
     form = HullForm(hull, assumptions)
     check_drawn_hull(form, hull)
     faces = ship_faces(form, hull, "general cargo")
-    side = projected(faces, :side)
+    side = [(above_water(corners), colour, brightness)
+            for (corners, colour, brightness) in projected(faces, :side)
+            if maximum(last, corners) > 0]
     drawings = map(zip(rigs, ships)) do ((rig, area), ship)
         site_drawing() do axis
+            draw_sea!(axis, hull)
             draw_ship!(axis, side, (0.0, 0.0))
             rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
             rig in ("wings", "rotors") &&
@@ -824,17 +854,39 @@ function site_ship_files()
     end
     rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]
     for ((rig, _), (figure, frame)) in zip(rigs, drawings)
-        save_site_drawing(joinpath(folder, "side-$rig.svg"), figure,
+        save_site_drawing(joinpath(folder, "side-$rig.png"), figure,
             rig == "none" ? frame : reduce(union, rigged))
     end
     above = [([(-y, x) for (x, y) in corners], colour, brightness)
              for (corners, colour, brightness) in projected(faces, :above)]
     figure, frame = site_drawing(axis -> draw_ship!(axis, above, (0.0, 0.0)))
-    save_site_drawing(joinpath(folder, "above.svg"), figure, frame)
+    save_site_drawing(joinpath(folder, "above.png"), figure, frame)
     open(joinpath(folder, "hull.json"), "w") do io
         write_json(io, (; hull.length, hull.beam, hull.draft, faces=site_faces(faces)))
     end
 end
+
+"""
+    above_water(corners)
+
+The part at or above the waterline of the polygon of `corners`, across and up [m].
+"""
+function above_water(corners)
+    clipped = NTuple{2,Float64}[]
+    for (i, corner) in enumerate(corners)
+        next = corners[mod1(i + 1, length(corners))]
+        corner[2] >= 0 && push!(clipped, corner)
+        if (corner[2] < 0) != (next[2] < 0)
+            share = corner[2] / (corner[2] - next[2])
+            push!(clipped, (corner[1] + share * (next[1] - corner[1]), 0.0))
+        end
+    end
+    return clipped
+end
+
+"the sea seen from the side under `hull`, midship at the origin: a band half its draft deep"
+draw_sea!(axis, hull) = poly!(axis, Rect2f(-0.55hull.length, -hull.draft / 2,
+        1.1hull.length, hull.draft / 2); color=style_colour("sea"), strokewidth=0)
 
 """
     site_drawing(draw!)
@@ -852,11 +904,14 @@ function site_drawing(draw!)
     return figure, axis.finallimits[]
 end
 
+"pixels to the metre of the companion site's drawings, sharp at twice the widest it shows"
+site_pixels = 8
+
 "save the [`site_drawing`](@ref) `figure` at `path` with `frame` [m] filling it"
 function save_site_drawing(path, figure, frame)
     limits!(content(figure[1, 1]), frame)
     resize!(figure, round.(Int, widths(frame))...)
-    save(path, figure)
+    save(path, figure; px_per_unit=site_pixels)
 end
 
 """

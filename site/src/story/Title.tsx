@@ -21,7 +21,7 @@ export function Title() {
         </p>
         <ul className="grid max-w-5xl grid-cols-3 gap-3 md:gap-8">
           {MAIN_RIGS.map((rig) => (
-            <li key={rig} className="flex flex-col items-center gap-1">
+            <li key={rig} className="flex flex-col items-center gap-3 md:gap-4">
               <ShipDrawing rig={rig} className="w-full" />
               <span className="font-mono text-xs md:text-sm">{RIG_LABELS[rig]}</span>
             </li>

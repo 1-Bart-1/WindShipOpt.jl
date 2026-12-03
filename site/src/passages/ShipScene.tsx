@@ -201,7 +201,7 @@ export class ShipScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(30000, 64),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(brandColour("teal-light")).lerp(new THREE.Color(brandColour("sky")), 0.15) }));
+      new THREE.MeshBasicMaterial({ color: figureColours.sea }));
     water.rotation.x = -Math.PI / 2;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
