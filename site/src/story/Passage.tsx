@@ -44,7 +44,7 @@ function Replayed({ index }: { index: PassageIndex }) {
   return (
     <div ref={box} className="flex min-h-0 flex-1 flex-col gap-3">
       <p className="text-sm md:text-base"><span className="font-semibold">{words?.title}.</span> {words?.caption}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="mb-1 flex flex-wrap gap-2">
         <Switch label="Rig" choices={REPLAY_RIGS.filter((rig) => index.designs.some((entry) => entry.rig === rig)).map((rig) => [rig, RIG_LABELS[rig]] as const)}
           chosen={settings.rig} onChange={(rig) => set({ rig })} />
         <Switch label="Route" choices={index.routes.map((entry) => [entry.name, entry.label] as const)} chosen={route.name} onChange={(name) => set({ route: name })} />

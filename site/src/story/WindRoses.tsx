@@ -21,12 +21,12 @@ export function WindRoses({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="wind" step="The wind on each route" title="Each route brings the wind from its own side"
       caption="Around the ship, where the wind it feels on deck comes from over every routed passage: the longer a petal, the more of the time it blows from there, the darker, the stronger. A rig earns most on a route that brings the wind from the angles it likes, and the router steers each rig's ship towards them.">
-      <div className="flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap gap-2 md:mb-6">
         <Switch label="Rig" choices={rigs.map((name) => [name, RIG_LABELS[name]] as const)} chosen={rig} onChange={setRig} />
         <Switch label="Passages" choices={[["out", "Outbound"], ["back", "Return"], [undefined, "Round trip"]] as const} chosen={direction} onChange={setDirection} />
       </div>
       {index ? (
-        <div className="grid min-h-0 flex-1 grid-cols-2 content-center gap-x-4 gap-y-2 md:grid-cols-3 md:gap-x-10">
+        <div className="grid min-h-0 flex-1 grid-cols-2 [align-content:safe_center] gap-x-4 gap-y-2 md:grid-cols-3 md:gap-x-10">
           {index.routes.map((route) => <RouteRose key={route.name} index={index} route={route} direction={direction} rig={rig} />)}
         </div>
       ) : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passages…"}</Missing>}
