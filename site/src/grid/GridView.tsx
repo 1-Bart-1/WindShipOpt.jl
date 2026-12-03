@@ -34,7 +34,7 @@ export function useGridData() {
 export function GridView({ route }: { route: string }) {
   const data = useGridData();
   if (!data) return null;
-  if (!data.routes.some((entry) => entry.name === route))
+  if (!data.grids[route])
     return <p className="text-ink-light">No router grid was exported for this route.</p>;
   return <Grids data={data} route={route} />;
 }

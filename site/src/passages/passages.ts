@@ -32,10 +32,9 @@ export interface PassageIndex {
   /** fuel the passage ship burns, a key of `driveLabels`; missing in runs before it was recorded */
   drive?: string;
   routes: { name: string; label: string }[];
-  departures: { hours: number; label: string }[];
+  departures: { label: string }[];
   designs: PassageDesign[];
   pattern_samples: number;
-  port_hours: number;
 }
 
 /** Columns of a leg, one value per point the router sailed, in the units of passages_data.jl. */
@@ -80,7 +79,6 @@ export interface Leg {
 }
 
 export interface RoutePassages {
-  route: string;
   legs: Leg[];
 }
 
@@ -97,7 +95,6 @@ export interface WindField {
 }
 
 export interface RouteWinds {
-  route: string;
   winds: (WindField | null)[];
 }
 

@@ -91,8 +91,8 @@ describe("a passage replayed at a time", () => {
   });
 
   it("finds a leg by design, direction and departure", () => {
-    expect(findLeg({ route: "x", legs: [leg] }, 1, "out", 0)).toBe(leg);
-    expect(findLeg({ route: "x", legs: [leg] }, 1, "back", 0)).toBeUndefined();
+    expect(findLeg({ legs: [leg] }, 1, "out", 0)).toBe(leg);
+    expect(findLeg({ legs: [leg] }, 1, "back", 0)).toBeUndefined();
   });
 });
 
@@ -102,7 +102,7 @@ describe("a recorded kite cycle", () => {
   });
 
   it("is read into every leg of a loaded route, its stowed samples left empty", () => {
-    const loaded = { route: "x", legs: [{ ...leg, columns: { ...leg.columns, trim: { pattern: [null, [10, 20, 30, 40, 50, 60, 70, 80, 90]] } } }] } as unknown as Parameters<typeof readPassages>[0];
+    const loaded = { legs: [{ ...leg, columns: { ...leg.columns, trim: { pattern: [null, [10, 20, 30, 40, 50, 60, 70, 80, 90]] } } }] } as unknown as Parameters<typeof readPassages>[0];
     expect(readPassages(loaded, 2).legs[0].columns.trim.pattern).toEqual([null, { azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 }]);
   });
 

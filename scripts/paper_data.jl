@@ -2026,9 +2026,6 @@ function jackknife_error(statistic, n)
     return sqrt((n - 1) / n * sum(abs2, leave_out .- mean(leave_out)))
 end
 
-"hours a ship spends per port call [h]"
-port_hours() = 24assumptions[:port_time_per_call]
-
 """
     leg_tables(ship, inputs=assumptions)
 

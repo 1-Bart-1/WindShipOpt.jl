@@ -27,7 +27,6 @@ export interface GridData {
   fidelity: string;
   git_commit: string;
   weather: string;
-  routes: { name: string; label: string }[];
   grids: Record<string, Grid>;
 }
 
