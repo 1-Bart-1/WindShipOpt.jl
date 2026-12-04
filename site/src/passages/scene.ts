@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { VIDEO_SCALE } from "./video";
 
 /** Controls that turn `camera` about its target on a drag over `element`, leaving the wheel and a vertical swipe to scroll the page. */
 export function pageOrbitControls(camera: THREE.Camera, element: HTMLElement): OrbitControls {
@@ -27,6 +28,16 @@ export function disposeTree(root: THREE.Object3D) {
   });
 }
 
+/** Where a camera stands, the point it turns about and its vertical field of view [deg]. */
+export interface CameraView {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  fov: number;
+}
+
+/** The views of a page's 3D scenes as the reader left them, by scene, for a video of the page to start from. */
+export type Cameras = Partial<Record<string, CameraView>>;
+
 /** A 3D view drawn into `host` whose camera the viewer turns: its renderer, camera and controls. */
 export abstract class OrbitScene {
   protected scene = new THREE.Scene();
@@ -36,11 +47,14 @@ export abstract class OrbitScene {
   /** Called when the viewer starts to turn the view. */
   onMoved?: () => void;
 
-  /** A view whose camera has a vertical field of view `fov` [deg] and sees from `near` to `far`. */
-  constructor(protected host: HTMLElement, fov: number, near: number, far: number) {
+  /**
+   * A view whose camera has a vertical field of view `fov` [deg] and sees from `near` to `far`, drawn at a video's
+   * pixels while `recording`, its picture then kept to be copied.
+   */
+  constructor(protected host: HTMLElement, fov: number, near: number, far: number, recording = false) {
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: recording });
+    this.renderer.setPixelRatio(recording ? VIDEO_SCALE : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(clientWidth, clientHeight);
     host.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(fov, clientWidth / clientHeight, near, far);
@@ -59,6 +73,20 @@ export abstract class OrbitScene {
     this.renderer.setSize(clientWidth, clientHeight);
   }
 
+  /** Where the camera stands now. */
+  protected currentView(): CameraView {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone(), fov: this.camera.fov };
+  }
+
+  /** Put the camera where `view` has it. */
+  protected showView(view: CameraView) {
+    this.camera.position.copy(view.position);
+    this.controls.target.copy(view.target);
+    this.camera.fov = view.fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
   render() {
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
@@ -68,6 +96,7 @@ export abstract class OrbitScene {
     disposeTree(this.scene);
     this.controls.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
