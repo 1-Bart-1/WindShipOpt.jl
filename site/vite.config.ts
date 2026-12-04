@@ -8,7 +8,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { explorerPath, gridsPath, passagesDirectory } from "./data";
-import { figureColours } from "./figureStyle";
+import { figureStyle } from "./figureStyle";
 import { paperInputs } from "./paperInputs";
 import { paperNumbers } from "./paperNumbers";
 
@@ -68,7 +68,7 @@ export default defineConfig({
   base: "./",
   define: {
     __SITE_COMMIT__: JSON.stringify(siteCommit()), __PAPER_NUMBERS__: JSON.stringify(paperNumbers()),
-    __FIGURE_COLOURS__: JSON.stringify(figureColours()),
+    __FIGURE_STYLE__: JSON.stringify(figureStyle()),
     __PAPER_INPUTS__: JSON.stringify(paperInputs()),
   },
   build: {

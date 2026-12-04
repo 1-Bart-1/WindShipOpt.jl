@@ -1707,6 +1707,66 @@ function flight_numbers_file()
 end
 
 """
+    force_limit_table()
+
+At each force limit of the force limit step, the cheapest kite's area [m^2] and saving [%]
+on each ship, their mean saving and the standard error of its fall from the best:
+force_limit_table.tex.
+"""
+function force_limit_table()
+    savings = force_limit_savings(data_file)
+    errors = chosen_force_limit(savings).errors
+    ships = [ship for (ship, _, _) in study_ships()]
+    write_whole(joinpath(sections, "force_limit_table.tex")) do io
+        println(io, "\\begin{tabular}{@{}r", "rr"^length(ships), "rr@{}}\n\\toprule")
+        println(io, "Force limit & ", join(("\\multicolumn{2}{c}{$ship}" for ship in ships),
+            " & "), " & \\multicolumn{2}{c}{Mean} \\\\")
+        rules = ("\\cmidrule(lr){$(2k)-$(2k + 1)}" for k in 1:(length(ships) + 1))
+        println(io, join(rules))
+        println(io, "[kN/m\\textsuperscript{2}] & ",
+            join(fill("Area [m\\textsuperscript{2}] & Saving [\\%]", length(ships)), " & "),
+            " & Saving [\\%] & Fall's error \\\\\n\\midrule")
+        for (entry, error) in zip(savings, errors)
+            cells = [@sprintf("\\num{%.0f} & %.1f", entry.areas[ship], entry.savings[ship])
+                     for ship in ships]
+            @printf(io, "%.2f & %s & %.1f & %.1f \\\\\n", entry.limit, join(cells, " & "),
+                entry.saving, error)
+        end
+        println(io, "\\bottomrule\n\\end{tabular}")
+    end
+end
+
+"""
+    force_limit_numbers_file()
+
+Write as `\\NumForceLimit...` macros to paper/sections/force_limit_numbers.tex the force
+limit [kN/m^2] the force limit step chose, the ends of its range and how far the mean saving
+moves over the limits compared [whole points]. Where no run has taken that step, they are the
+limit the steps take instead ([`step_assumptions`](@ref)), the ends of its input's range and
+`--`, marked as draft results.
+"""
+function force_limit_numbers_file()
+    chosen = !isnothing(latest_step(:force_limit))
+    if chosen
+        savings = force_limit_savings(data_file)
+        choice = chosen_force_limit(savings)
+        mean_savings = [entry.saving for entry in savings]
+        spread = @sprintf("%.0f", maximum(mean_savings) - minimum(mean_savings))
+    else
+        entry = Assumptions().entries[:kite_max_force_per_area]
+        choice = (; entry.value, entry.low, entry.high)
+        spread = "--"
+    end
+    numbers = ["ForceLimit" => @sprintf("%.2f", choice.value),
+        "ForceLimitLow" => @sprintf("%.2f", choice.low),
+        "ForceLimitHigh" => @sprintf("%.2f", choice.high), "ForceLimitSpread" => spread]
+    draft = !chosen || paper_run.fidelity != :final
+    write_whole(joinpath(sections, "force_limit_numbers.tex")) do io
+        foreach(((name, text),) -> print(io, number_macro(name, text, draft)), numbers)
+    end
+end
+
+"""
     kite_share(table, column, angle, speeds)
 
 Share [%] of the kite's hours in true wind angle band `angle` at the ship speed bands

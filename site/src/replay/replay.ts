@@ -86,7 +86,7 @@ export function startHours(leg: Leg, settings: ReplaySettings): number {
 }
 
 /** The two ends of a leg of a route labelled `label`, which leaves from Rotterdam on the way out. */
-export const legEnds = (label: string, direction: Leg["direction"]) =>
+export const legEnds = (label: string, direction: Leg["direction"]): [string, string] =>
   direction === "out" ? ["Rotterdam", label] : [label, "Rotterdam"];
 
 /** Whether `design` carries a single unit of its rig, as a kite always does. */
