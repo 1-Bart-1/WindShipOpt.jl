@@ -12,6 +12,7 @@
 
 ### Changed
 
+- The class study's rig size search finds the cheapest size where the cost over area has more than one valley, as on container ships whose deck rigs stand in raised pairs. On e-ammonia it starts from the smallest size, each doubling of it and the largest, and refines every valley it sees; the force limit step starts its kite search on a class the same way. `data/size_guesses.csv` and `write_size_guesses` are gone, so nothing needs refreshing after inputs move. A search routes more sizes, about 55 % more on container ships' deck rigs, in fewer rounds.
 - BREAKING: each paper run chooses the ram-air kite's force limit per area instead of taking SkySails' 0.9 kN/m^2. Its first data step, `force_limit`, searches the kite's area again at four limits over `kite_max_force_per_area`'s range, now 0.45 to 1.0 kN/m^2 (was 0.5 to 1.3), on the three ships of the development study over a draft run's departures at every fidelity, and every later step runs on the limit with the highest mean saving; its table goes to the paper's appendix. The limit leaves the development study. Kite results change.
 - BREAKING: each entry of a kite's pattern table takes the best pattern any of the table's searches found at its wind speed, for any course and side weight; on the 800 m^2 kite 673 of 1456 entries improve. The side-force weights become 0, 0.05, 0.1, 0.2, 0.5 and 3, where the trim chooses, and the kite's trim scans each of them. Kite results change.
 
