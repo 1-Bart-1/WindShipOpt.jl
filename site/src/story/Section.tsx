@@ -6,18 +6,20 @@ import { drives, pricedDrives, type Drive, type ExplorerData } from "../explorer
 import { storyPages } from "./paging";
 
 /** One screen of the story: a step label, a headline, a line or two of caption, what carries it, and a cue to the next. */
-export function Section({ id, step, title, caption, scrolls, children }: {
+export function Section({ id, step, title, caption, scrolls, grows, children }: {
   id: string;
   step: string;
   title: ReactNode;
   caption?: ReactNode;
   /** whether what carries it may run longer than the screen, to be read by scrolling inside it */
   scrolls?: boolean;
+  /** whether it may run longer than a phone's screen, the page growing to hold it; it fits a wider screen */
+  grows?: boolean;
   children: ReactNode;
 }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`}
-      className="story-section flex h-svh flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10">
+      className={`story-section flex ${grows ? "min-h-svh md:h-svh" : "h-svh"} flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10`}>
       <header className="max-w-5xl space-y-2 md:pr-24">
         <span className="label">{step}</span>
         <h2 id={`${id}-title`} className="text-[1.7rem] leading-[0.95] md:text-[2.6rem]">{title}</h2>

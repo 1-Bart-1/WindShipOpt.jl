@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { brandColour } from "../brand";
+import type { NodeWinds } from "../grid/search";
 import { figureColours } from "../paper";
 
 /** One rig on a passage: the ship's hull and, where carried, the rig's geometry. */
@@ -81,6 +82,12 @@ export interface Leg {
   /** fuel energy of the leg [GJ]; missing in runs before it was recorded */
   fuel_energy?: number;
   columns: LegColumns;
+  /** what the router's search held at each water node of the route's grid, two characters each; missing in runs before it was recorded */
+  search?: string;
+  /** excess [%] above the passage found at which the search pruned, null where it searched every state */
+  limit_excess?: number | null;
+  /** the 10 m wind the passage met at the grid's nodes */
+  wind?: NodeWinds;
 }
 
 export interface RoutePassages {

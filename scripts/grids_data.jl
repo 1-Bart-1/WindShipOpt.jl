@@ -1,63 +1,31 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Site step of the grid page of the companion website in site/: the outbound corridor the
-# run routes on for every route, its nodes and the edges the router may take. Included by
-# paper.jl after explorer_data.jl.
+# Site step of the companion website in site/: the outbound corridor the run routes on for
+# every route, its nodes and the edges the router may take, which the passage page draws.
+# Included by paper.jl after explorer_data.jl.
 
 """
-    off_course(course, reference)
+    grid_edges(corridor)
 
-Angle [rad, 0..π] between the courses `course` and `reference` [rad from north].
+Per node of `corridor`, stage after stage, the bits of the steps of its usable edges.
 """
-off_course(course, reference) = abs(rem2pi(course - reference, RoundNearest))
-
-"""
-    centre_course(corridor, stage)
-
-Course [rad from north] of the centre line of `corridor` from `stage` to the next.
-"""
-function centre_course(corridor, stage)
-    centre = centre_index(corridor)
-    return WindShipOpt.bearing(corridor.lat[stage, centre], corridor.lon[stage, centre],
-        corridor.lat[stage + 1, centre], corridor.lon[stage + 1, centre])
-end
-
-"""
-    grid_node_columns(corridor)
-
-Per node of `corridor`, stage after stage: the bits of the steps of its usable edges, the
-bits of those running more than 90° off the course of the centre line, and whether its row
-line runs that far off to the next stage.
-"""
-function grid_node_columns(corridor)
+function grid_edges(corridor)
     stage_count, lateral_count = size(corridor.lat)
     edges = zeros(Int, lateral_count, stage_count)
-    backward = zeros(Int, lateral_count, stage_count)
-    row_backward = zeros(Int, lateral_count, stage_count)
-    for stage in 1:(stage_count - 1)
-        reference = centre_course(corridor, stage)
-        for lateral in 1:lateral_count
-            row_course = WindShipOpt.bearing(corridor.lat[stage, lateral],
-                corridor.lon[stage, lateral], corridor.lat[stage + 1, lateral],
-                corridor.lon[stage + 1, lateral])
-            row_backward[lateral, stage] = off_course(row_course, reference) > π / 2
-            for (step, course) in enumerate(view(corridor.edge_course, stage, lateral, :))
-                isnan(course) && continue
-                edges[lateral, stage] |= 1 << (step - 1)
-                off_course(course, reference) > π / 2 || continue
-                backward[lateral, stage] |= 1 << (step - 1)
-            end
+    for stage in 1:(stage_count - 1), lateral in 1:lateral_count
+        for (step, course) in enumerate(view(corridor.edge_course, stage, lateral, :))
+            isnan(course) || (edges[lateral, stage] |= 1 << (step - 1))
         end
     end
-    return (; edges=vec(edges), backward=vec(backward), row_backward=vec(row_backward))
+    return vec(edges)
 end
 
 """
     grid_data(corridor)
 
 The nodes of `corridor` for the site, stage after stage: positions [deg ×100], kinds (`w`
-water, `x` unusable) and the [`grid_node_columns`](@ref); its stage and row spacing [nmi].
+water, `x` unusable) and [`grid_edges`](@ref); its stage and row spacing [nmi].
 """
 function grid_data(corridor)
     stage_count, lateral_count = size(corridor.lat)
@@ -68,7 +36,7 @@ function grid_data(corridor)
         lateral_spacing=corridor.lateral_spacing / NAUTICAL_MILE,
         lat=vec(round.(Int, 100 .* permutedims(corridor.lat))),
         lon=vec(round.(Int, 100 .* permutedims(corridor.lon))), kind=String(vec(kind)),
-        grid_node_columns(corridor)...)
+        edges=grid_edges(corridor))
 end
 
 """

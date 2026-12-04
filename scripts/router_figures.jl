@@ -97,36 +97,6 @@ path_laterals(corridor, path) =
     [WindShipOpt.nearest_lateral(corridor, stage, point.lat, point.lon)
      for (stage, point) in enumerate(path)]
 
-"""
-    node_excess(record)
-
-Least objective of a passage through each node of the search of `record`, as it estimated
-it, in percent above the objective of the path it found, stage × lateral; `NaN` where no
-state was reached or none has an estimate onward.
-"""
-function node_excess(record)
-    through = through_node(record)
-    excess = 100 .* (through ./ record.found.objective .- 1)
-    excess[.!isfinite.(through)] .= NaN
-    return excess
-end
-
-"limit of a search in percent above the objective of the path it found"
-limit_excess(record) = 100 * (record.limit / record.found.objective - 1)
-
-"""
-    node_map(record)
-
-Whether the states of `record` at each node held none (0), only states the search pruned
-(1) or a state it searched on (2), stage × lateral.
-"""
-function node_map(record)
-    dims = (2, 3)
-    kept = any(kept_states(record); dims)
-    reached = any(isfinite.(record.cost); dims)
-    return permutedims(dropdims(reached .+ kept; dims))
-end
-
 "longitude and latitude [deg] of the nodes of `corridor` at `indices`, as points"
 node_points(corridor, indices) = Point2f.(corridor.lon[indices], corridor.lat[indices])
 
@@ -239,13 +209,16 @@ function draw_flights!(axis, days, flying)
 end
 
 "line style of the edges of a corridor"
-edge_style = (; color=(:black, 0.45), linewidth=style_size("dimension"))
+edge_style = (; color=style_colour("guide"), linewidth=style_size("dimension"))
 
 "colour of the nodes a search kept with no estimate onward"
-no_estimate_shade = :gray35
+no_estimate_shade = style_colour("unestimated")
 
 "colour of a node the search did not reach"
-unreached_shade = :gray55
+unreached_shade = style_colour("unreached")
+
+"colour of the outline of a node the search pruned"
+pruned_shade = style_colour("pruned")
 
 "diameter of a node the search did not reach, as a share of that of the others"
 unreached_dot = 0.5
@@ -274,12 +247,12 @@ function draw_search_map!(axis, case; colorrange, dot=node_dot(case.corridor))
                                for value in 0:2]
     scatter!(axis, node_points(corridor, unreached); color=unreached_shade,
         markersize=unreached_dot * dot, markerspace=:data)
-    scatter!(axis, node_points(corridor, pruned); color=:transparent, strokecolor=:gray45,
-        strokewidth=pt(0.3), markersize=dot, markerspace=:data)
-    nodes = scatter!(axis, node_points(corridor, kept); color=excess[kept],
-        colormap=:viridis, colorscale=sqrt, colorrange, nan_color=no_estimate_shade,
-        markersize=dot,
+    scatter!(axis, node_points(corridor, pruned); color=:transparent,
+        strokecolor=pruned_shade, strokewidth=style_size("node_outline"), markersize=dot,
         markerspace=:data)
+    nodes = scatter!(axis, node_points(corridor, kept); color=excess[kept],
+        colormap=style_colour_map("excess"), colorscale=sqrt, colorrange,
+        nan_color=no_estimate_shade, markersize=dot, markerspace=:data)
     draw_track!(axis, path)
     drawn = (; no_estimate=any(isnan, excess[kept]), pruned=!isempty(pruned),
         unreached=!isempty(unreached))
@@ -367,8 +340,8 @@ function met_wind_key!(position, scale)
     return key
 end
 
-"label of the colour bar of [`node_excess`](@ref)"
-excess_label = "best passage through node,\n% above the one found"
+"label of the colour bar of [`node_excess`](@ref), on two lines"
+excess_label = replace(style_label("excess"), ", " => ",\n"; count=1)
 
 """
     excess_range(case)
@@ -397,13 +370,12 @@ function router_legend_entries(drawn)
         LineElement(color=window_colour, linewidth=line_width),
         MarkerElement(marker='→', color=style_colour("wind"), markersize=pt(9)),
         MarkerElement(marker=:circle, color=no_estimate_shade, markersize=dot),
-        MarkerElement(marker=:circle, color=:transparent, strokecolor=:gray45,
-            strokewidth=pt(0.3), markersize=dot),
+        MarkerElement(marker=:circle, color=:transparent, strokecolor=pruned_shade,
+            strokewidth=style_size("node_outline"), markersize=dot),
         MarkerElement(marker=:circle, color=unreached_shade,
             markersize=unreached_dot * dot)]
-    labels = ["passage", "kite flying", "edges allowed", "zoomed window",
-        "wind at 10 m height, as met", "node kept, no estimate", "node pruned",
-        "node not reached"]
+    labels = style_label.(["passage", "flying", "edges", "window", "met_wind",
+        "unestimated", "pruned", "unreached"])
     shown = [true, true, true, true, true, drawn.no_estimate, drawn.pruned,
         drawn.unreached]
     return entries[shown], labels[shown]

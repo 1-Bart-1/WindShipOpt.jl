@@ -25,6 +25,110 @@ pattern_samples = 16
 "spacing of the exported wind field [deg] and its time step [h]"
 wind_field = (spacing=5.0, hours=12.0)
 
+"wind the site draws at the router's nodes: every `spacing` [nmi] across the corridor,
+within `reach` [nmi] of the passage at each stage"
+node_wind = (spacing=45.0, reach=270.0)
+
+"""
+    node_excess(record)
+
+Least objective of a passage through each node of the search of `record`, as it estimated
+it, in percent above the objective of the path it found, stage × lateral; `NaN` where no
+state was reached or none has an estimate onward.
+"""
+function node_excess(record)
+    through = through_node(record)
+    excess = 100 .* (through ./ record.found.objective .- 1)
+    excess[.!isfinite.(through)] .= NaN
+    return excess
+end
+
+"limit of a search in percent above the objective of the path it found"
+limit_excess(record) = 100 * (record.limit / record.found.objective - 1)
+
+"""
+    node_map(record)
+
+Whether the states of `record` at each node held none (0), only states the search pruned
+(1) or a state it searched on (2), stage × lateral.
+"""
+function node_map(record)
+    dims = (2, 3)
+    kept = any(kept_states(record); dims)
+    reached = any(isfinite.(record.cost); dims)
+    return permutedims(dropdims(reached .+ kept; dims))
+end
+
+"digits of the two-character codes of [`search_code`](@ref)"
+search_digits = ['A':'Z'; 'a':'z'; '0':'9'; '-'; '_']
+
+"""
+    search_code(level, excess)
+
+Two [`search_digits`](@ref) of a number from 0 to 4095 telling a node's search: 0 not
+reached, 1 pruned, 2 kept with no estimate onward, and from 3 kept with its
+[`node_excess`](@ref) `excess` [%] in tenths of a percent above -20 %, the last code
+standing for that or more.
+"""
+function search_code(level, excess)
+    code = level < 2 ? level : isnan(excess) ? 2 :
+           3 + clamp(round(Int, 10excess) + 200, 0, length(search_digits)^2 - 4)
+    return string(search_digits[code ÷ 64 + 1], search_digits[code % 64 + 1])
+end
+
+"the nodes (stage, lateral) where `water` holds, stage after stage, lateral after lateral"
+water_nodes(water) = [CartesianIndex(stage, lateral)
+                      for stage in axes(water, 1) for lateral in axes(water, 2)
+                      if water[stage, lateral]]
+
+"""
+    leg_search(record, corridor, leg, weather, departure, outbound)
+
+What the router's search in `record` saw on `corridor`, routing `leg` in `weather` from
+`departure` [h]: the [`search_code`](@ref) of each water node of the `outbound` corridor,
+whose stages `corridor` holds in this or the reverse order, stage after stage and lateral
+after lateral; the [`limit_excess`](@ref) [%] of the search, `nothing` for a search over all
+states; and the [`node_winds`](@ref) the passage met.
+"""
+function leg_search(record, corridor, leg, weather, departure, outbound)
+    oriented(matrix) = corridor === outbound ? matrix : reverse(matrix; dims=1)
+    level, excess = oriented(node_map(record)), oriented(node_excess(record))
+    limit = limit_excess(record)
+    return (; search=join(search_code(level[node], excess[node])
+                          for node in water_nodes(outbound.water)),
+        limit_excess=isfinite(limit) ? round(limit; digits=1) : nothing,
+        wind=node_winds(corridor, leg, weather, departure, outbound))
+end
+
+"""
+    node_winds(corridor, leg, weather, departure, outbound)
+
+The 10 m wind [0.1 m/s] of `weather` that `leg`, routed on `corridor` from `departure`
+[h], met at the nodes of [`node_wind`](@ref), each stage at the hour the passage reached
+it: the `rows` between two nodes, and for each stage of the `outbound` corridor the first
+lateral counted from 0 and the east and north wind at it and every `rows` laterals onward.
+"""
+function node_winds(corridor, leg, weather, departure, outbound)
+    stage_count, lateral_count = size(corridor.lat)
+    length(leg.path) == stage_count || error("the passage does not stop at every stage")
+    rows = max(1, round(Int, node_wind.spacing * NAUTICAL_MILE / corridor.lateral_spacing))
+    band = round(Int, node_wind.reach * NAUTICAL_MILE / corridor.lateral_spacing)
+    from, east, north = Int[], Vector{Int}[], Vector{Int}[]
+    for outbound_stage in 1:stage_count
+        stage = corridor === outbound ? outbound_stage : stage_count - outbound_stage + 1
+        lat, lon, hour = leg.path[stage]
+        centre = WindShipOpt.nearest_lateral(corridor, stage, lat, lon)
+        laterals = (rows * cld(max(centre - band, 1) - 1, rows) + 1):rows:min(
+            centre + band, lateral_count)
+        winds = [wind(weather, corridor.lat[stage, lateral], corridor.lon[stage, lateral],
+                     departure + hour) for lateral in laterals]
+        push!(from, first(laterals) - 1)
+        push!(east, round.(Int, 10 .* first.(winds)))
+        push!(north, round.(Int, 10 .* last.(winds)))
+    end
+    return (; rows, from, east, north)
+end
+
 """
     wind_side(east, north, course)
 
@@ -211,15 +315,15 @@ function recorded_trim(case, trace)
 end
 
 """
-    recorded_leg(case, leg, trace, direction, departure, start)
+    recorded_leg(case, leg, trace, search, direction, departure, start)
 
 The columns of one routed `leg` of `case` for the site, left at `start` [h] on the round
-trip of departure number `departure`, with its fuel energy [GJ]; integers in the units of
-the site: hours and kilonewtons ×10, degrees ×100 for positions, knots ×10, megawatts ×100,
-wind in m/s ×10, apparent angles in degrees, positive to starboard; the apparent wind at the
-rig's height and on deck, at 10 m.
+trip of departure number `departure`, with its fuel energy [GJ] and its [`leg_search`](@ref)
+`search`; integers in the units of the site: hours and kilonewtons ×10, degrees ×100 for
+positions, knots ×10, megawatts ×100, wind in m/s ×10, apparent angles in degrees, positive
+to starboard; the apparent wind at the rig's height and on deck, at 10 m.
 """
-function recorded_leg(case, leg, trace, direction, departure, start)
+function recorded_leg(case, leg, trace, search, direction, departure, start)
     sides = wind_sides(trace)
     deck = WindShipOpt.apparent_wind.(hypot.(trace.wind_east, trace.wind_north),
         trace.true_wind_angle, trace.speed)
@@ -239,7 +343,7 @@ function recorded_leg(case, leg, trace, direction, departure, start)
         event=[flight_event(trace, i) for i in eachindex(trace.time)],
         trim=recorded_trim(case, trace))
     return (; design=case.index, direction, departure, start, duration=leg.duration,
-        fuel_energy=round(Int, leg.fuel_energy / 1e9), columns)
+        fuel_energy=round(Int, leg.fuel_energy / 1e9), columns, search...)
 end
 
 "event code of sample `i` of a trace: 0 none, 1 launch, 2 landing, 3 forced landing"
@@ -273,8 +377,9 @@ The recorded outbound and return legs of `case` on the traced round trip `trip` 
 departure number `k` ([`angle_sums`](@ref)), and the times they span [h].
 """
 recorded_round_trip(case, trip, k) = (;
-    legs=[recorded_leg(case, trip.out, trip.out_trace, "out", k - 1, trip.departure),
-        recorded_leg(case, trip.back, trip.back_trace, "back", k - 1,
+    legs=[recorded_leg(case, trip.out, trip.out_trace, trip.out_search, "out", k - 1,
+            trip.departure),
+        recorded_leg(case, trip.back, trip.back_trace, trip.back_search, "back", k - 1,
             trip.back_departure)],
     span=(trip.departure, trip.back_departure + trip.back.duration))
 

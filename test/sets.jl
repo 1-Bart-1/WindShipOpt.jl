@@ -6271,6 +6271,17 @@ function recorded_names(recording, node)
     return union((recorded_names(recording, operand) for operand in operands)...)
 end
 
+@testset "an exported search lists water nodes stage by stage in codes the site reads" begin
+    water = BitMatrix([1 0 1; 1 1 0])
+    @test PaperData.water_nodes(water) == CartesianIndex.([(1, 1), (1, 3), (2, 1), (2, 2)])
+    @test PaperData.search_code(0, NaN) == "AA"
+    @test PaperData.search_code(1, NaN) == "AB"
+    @test PaperData.search_code(2, NaN) == "AC"
+    @test PaperData.search_code(2, 0.0) == "DL"
+    @test PaperData.search_code(2, 2.5) == "Dk"
+    @test PaperData.search_code(2, 1e6) == "__"
+end
+
 @testset "an exported passage keeps the routed track and the rig's frame" begin
     @test PaperData.wind_side(-10.0, 0.0, 0.0) == 1
     @test PaperData.wind_side(10.0, 0.0, 0.0) == -1
@@ -6304,7 +6315,7 @@ end
     leg = route(outbound, routing, weather, 24.0 * 31; time_cost=300.0)
     trace = LegTrace(table, leg, weather, 24.0 * 31)
     case = (; index=0, ship, patterns=nothing)
-    exported = PaperData.recorded_leg(case, leg, trace, "out", 0, 24.0 * 31)
+    exported = PaperData.recorded_leg(case, leg, trace, (;), "out", 0, 24.0 * 31)
     @test exported.columns.lat == round.(Int, trace.lat .* 100)
     @test exported.columns.lon == round.(Int, trace.lon .* 100)
     port_of_north = PaperData.wind_side.(trace.wind_east, trace.wind_north, trace.course)
@@ -6321,7 +6332,7 @@ end
     bare_leg = route(outbound, bare_routing, weather, 24.0 * 31; time_cost=300.0)
     bare_trace = LegTrace(bare_routing.table, bare_leg, weather, 24.0 * 31)
     on_deck = PaperData.recorded_leg((; index=0, ship=Ship(bare, assumptions),
-            patterns=nothing), bare_leg, bare_trace, "out", 0, 24.0 * 31).columns
+            patterns=nothing), bare_leg, bare_trace, (;), "out", 0, 24.0 * 31).columns
     @test on_deck.deck_wind == on_deck.apparent_wind &&
           on_deck.deck_angle == on_deck.apparent_angle
     @test all(abs(spin) <= 400 for spin in exported.columns.trim.spin)
@@ -6333,19 +6344,27 @@ end
     outbound, inbound = corridors
     weather = SyntheticWeather()
     departure = 24.0 * 31
-    out = route(outbound, routing, weather, departure; time_cost=300.0)
+    out_record, back_record = SearchRecord(), SearchRecord()
+    out = route(outbound, routing, weather, departure; time_cost=300.0, record=out_record)
     back_departure = departure +
                      WindShipOpt.turnaround_hours(routing.table.ship, outbound, assumptions)
-    back = route(inbound, routing, weather, back_departure; time_cost=300.0)
+    back = route(inbound, routing, weather, back_departure; time_cost=300.0,
+        record=back_record)
     trip = (; out, back, departure, back_departure,
         out_trace=LegTrace(routing.table, out, weather, departure),
-        back_trace=LegTrace(routing.table, back, weather, back_departure))
+        back_trace=LegTrace(routing.table, back, weather, back_departure),
+        out_search=PaperData.leg_search(out_record, outbound, out, weather, departure,
+            outbound),
+        back_search=PaperData.leg_search(back_record, inbound, back, weather,
+            back_departure, outbound))
     case = (; index=2, ship=Ship(design, assumptions), patterns=nothing)
     recorded = PaperData.recorded_round_trip(case, trip, 3)
     @test [leg.direction for leg in recorded.legs] == ["out", "back"]
     @test all(leg.design == 2 && leg.departure == 2 for leg in recorded.legs)
     @test [leg.start for leg in recorded.legs] == [departure, back_departure]
     @test recorded.span == (departure, back_departure + back.duration)
+    nodes = length(PaperData.water_nodes(outbound.water))
+    @test all(length(leg.search) == 2 * nodes for leg in recorded.legs)
 end
 
 @testset "a kite's recorded pattern flies on the lee side in the ship's frame" begin

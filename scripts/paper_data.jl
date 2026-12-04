@@ -645,7 +645,8 @@ function angle_sums(name, rig, area)
     route_tables = RouteTable.(tables)
     sums, legs = Dict{Tuple{String, String}, NTuple{3, Float64}}(), []
     traced = map(sampled_departures()) do departure
-        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly))
+        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly);
+            searched=rig in site_rigs)
         isnothing(trip) && return nothing
         out_trace = LegTrace(first(tables), trip.out, weather, departure)
         back_trace = LegTrace(last(tables), trip.back, weather, trip.back_departure)
@@ -658,23 +659,31 @@ function angle_sums(name, rig, area)
 end
 
 """
-    out_and_back(route_tables, name, departure, hourly)
+    out_and_back(route_tables, name, departure, hourly; searched=false)
 
 The legs `out` and `back` routed on the outbound and return `route_tables` on the true
 weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at time
 costs `hourly` [USD/h] out and back, and the time `back_departure` [h] the return leaves;
+where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back_search`.
 `nothing` if either leg fails.
 """
-function out_and_back(route_tables, name, departure, hourly)
+function out_and_back(route_tables, name, departure, hourly; searched=false)
     out_corridor, back_corridor = corridors(name)
+    out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
+                              (nothing, nothing)
     out = route(out_corridor, first(route_tables), weather, departure;
-        time_cost=first(hourly))
+        time_cost=first(hourly), record=out_record)
     isnothing(out) && return nothing
     back_departure = departure + turnaround(first(route_tables), out_corridor)
     back = route(back_corridor, last(route_tables), weather, back_departure;
-        time_cost=last(hourly))
+        time_cost=last(hourly), record=back_record)
     isnothing(back) && return nothing
-    return (; out, back, back_departure)
+    searched || return (; out, back, back_departure)
+    return (; out, back, back_departure,
+        out_search=leg_search(out_record, out_corridor, out, weather, departure,
+            out_corridor),
+        back_search=leg_search(back_record, back_corridor, back, weather, back_departure,
+            out_corridor))
 end
 
 """
