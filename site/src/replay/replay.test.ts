@@ -45,6 +45,12 @@ describe("the replay's caption", () => {
     });
   });
 
+  it("names a fitted area to the square metre", () => {
+    const wings = { rig: "wings", area: 2441.40625, length: 140, count: 3 } as PassageDesign;
+    expect(passageCaption(index, wings, "Guadeloupe", 0, "out", undefined).caption)
+      .toBe("A 140 m cargo ship on e-ammonia with 3 wing sails of 2,441 m² in all leaves Rotterdam on 2018-02-15.");
+  });
+
   it("leaves out what a run older than the page did not record", () => {
     const older = { departures: index.departures } as PassageIndex;
     expect(passageCaption(older, kite, "Guadeloupe", 0, "out", undefined).caption)
