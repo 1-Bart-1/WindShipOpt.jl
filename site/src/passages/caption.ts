@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { driveLabels } from "../explorer";
-import { rigNoun, type Leg, type PassageDesign, type PassageIndex } from "./passages";
+import { areaText, rigNoun, type Leg, type PassageDesign, type PassageIndex } from "./passages";
 
 /** The rigs a passage can be shown with. */
 export const PASSAGE_RIGS = ["kite", "wings", "rotors"] as const;
@@ -32,7 +32,7 @@ const unitNoun = (design: PassageDesign) => (single(design) ? rigNoun(design.rig
 
 /** What `design` carries, as a phrase: a single unit of its area, or its units and their area in all. */
 function carried(design: PassageDesign): string {
-  const area = `${design.area.toLocaleString("en")} m²`;
+  const area = areaText(design);
   return single(design) ? `a ${area} ${unitNoun(design)}` : `${design.count} ${unitNoun(design)} of ${area} in all`;
 }
 

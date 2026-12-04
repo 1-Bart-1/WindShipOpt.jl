@@ -26,6 +26,11 @@ export interface PassageDesign {
   attach_position?: number;
 }
 
+/** The area of `design`'s rig in m², rounded to the square metre. */
+export function areaText(design: PassageDesign): string {
+  return `${Math.round(design.area).toLocaleString("en")} m²`;
+}
+
 export interface PassageIndex {
   fidelity: string;
   git_commit: string;
