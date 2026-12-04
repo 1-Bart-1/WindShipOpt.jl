@@ -3,12 +3,16 @@
 # The TeX Live the paper, the extended abstract and the kite design paper build in:
 # the medium scheme plus the packages they load that it lacks.
 FROM texlive/texlive:latest-medium
-# A stale mirror makes tlmgr skip a package yet exit 0, so the build checks the local
-# database for each one and retries: every tlmgr run picks its mirror afresh.
+# A bad mirror makes tlmgr fail, or skip a package yet exit 0, and mirror.ctan.org
+# sends a runner to the same nearby mirror each time: so the build checks the local
+# database for each package and moves on to the next named mirror.
 RUN packages="elsarticle cleveref fontaxes newtx placeins titlesec xurl"; \
-    for attempt in 1 2 3; do \
-        tlmgr install $packages; \
+    for repository in \
+        https://mirror.ctan.org/systems/texlive/tlnet \
+        https://mirrors.mit.edu/CTAN/systems/texlive/tlnet \
+        https://ftp.fau.de/ctan/systems/texlive/tlnet; do \
+        tlmgr --repository "$repository" install $packages; \
         tlmgr info --only-installed --data installed $packages >/dev/null && exit 0; \
-        echo "tlmgr attempt $attempt left a package uninstalled, named above" >&2; \
+        echo "tlmgr from $repository left a package uninstalled, named above" >&2; \
     done; \
     exit 1
