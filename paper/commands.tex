@@ -52,6 +52,7 @@
 \InputIfFileExists{sections/study_runs}{}{}
 \input{sections/numbers}
 \input{sections/routing_value_numbers}
+\input{sections/fuel_method_numbers}
 % \todaynum{name}: the number NumToday<name> of the today step or of its routing check, or a mark until they have run.
 \InputIfFileExists{sections/today_numbers}{}{}
 \InputIfFileExists{sections/today_routing_numbers}{}{}
@@ -59,6 +60,11 @@
 \InputIfFileExists{sections/validation_numbers}{}{}
 \InputIfFileExists{sections/wind_height_numbers}{}{}
 \InputIfFileExists{sections/flight_numbers}{}{}
+\InputIfFileExists{sections/force_limit_numbers}{}{}
+\providecommand{\NumForceLimit}{\tbd{[force limit]}}
+\providecommand{\NumForceLimitLow}{\tbd{[low]}}
+\providecommand{\NumForceLimitHigh}{\tbd{[high]}}
+\providecommand{\NumForceLimitSpread}{\tbd{[spread]}}
 \newcommand{\todaynum}[1]{\ifcsname NumToday#1\endcsname\csname NumToday#1\endcsname\else\tbd{[today #1]}\fi}
 % \recostnum{name}: the number NumRecosting<name> of the recosting bias step, or a mark until it has run.
 \InputIfFileExists{sections/recosting_numbers}{}{}

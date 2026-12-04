@@ -4,53 +4,15 @@
 \label{app:validation}
 \label{sec:checks}
 
-Two figures set the model beside the strongest measurements that reach it: whole ships at sea and the weather they sail in (\cref{fig:validation_sea}), and the ship's resistance, engine and drift (\cref{fig:validation_ship}). \Cref{tab:validation} lists every check with its source and its gap, the model less the measurement, so a positive gap means the model gives more.
+Two figures set the model beside the strongest measurements that reach it: whole ships at sea and the weather they sail in (\cref{fig:validation_sea}), and the ship's resistance, engine and drift (\cref{fig:validation_ship}). \Cref{tab:validation} lists every check with its source, the sizes it reaches, its level of evidence and its gap, the model less the measurement, so a positive gap means the model gives more; a part with no check stands in it at level \given{4}. It is written from the same data as the map of the evidence in \cref{fig:evidence}, so the two cannot disagree.
 
 \begin{table*}[tbp]
 \centering
-\footnotesize
-\caption{\given{Each check of the model against measurement: what is compared, the measurement and its source, and the gap, the model less the measurement. Where a model value was set from the same measurement, the row says so and the gap shows only how far single units scatter about it.}}
+\scriptsize
+\caption{\given{Each check of the model against measurement: what is compared, the measurement and its source, the sizes of the units measured in square metres per unit where the part depends on size, the level of evidence the check gives (\cref{fig:evidence}: 1 full-scale data, 2 a towing tank or wind tunnel, 3 CFD, 4 first principles alone, with no check), and the gap, the model less the measurement. Where a model value was set from the same measurement, the row says so and the gap shows only how far single units scatter about it.}}
 \label{tab:validation}
 \given{%
-\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
-\toprule
-Part & Compared & Measured & Gap \\
-\midrule
-At sea & Rotors' fuel saving & two ships over months of service \citep{lr2025trlady,norsepower2019pelican} & $+$\NumMeasuredRotorGap{} points \\
- & Wing sails' fuel saving & two ships \citep{gcaptain2024pyxis,mol2024shofu} & $-$\NumMeasuredPyxisGap{} points, and below a range \\
- & Kite's fuel saved per day & the Beluga SkySails' first Atlantic crossing \citep{verkehrsrundschau2008beluga} & \NumBelugaTonnes{} against 0.5~t a day \\
- & Rotor thrust & speed trial of the ferry Copenhagen \citep{werner2023copenhagen} & within \NumCopenhagenThrustBow\,\% with the wind ahead, $+$\NumCopenhagenThrustBeam{} to $+$\NumCopenhagenThrustAft\,\% abeam and aft \\
-\addlinespace
-Weather & ERA5 wind at \SI{10}{m} & six moored buoys on the routes, 2017 to 2019 \citep{ndbc2026stdmet} & \NumEraWindBias~m/s low; \NumEraStrongWind\,\% low from \SI{12}{m/s} \\
- & ERA5 wave height & the same buoys & within \NumEraWaveBias~m; \NumEraHighWaves\,\% low from \SI{3}{m} \\
-\addlinespace
-Ship & Calm-water resistance & towing-tank models of a container ship, a tanker and a bulk carrier \citep{t2015,farkas2017} & \NumTankGapKcs, \NumTankGapTanker{} and \NumTankGapJbc\,\% \\
- & Calm-water power, uncalibrated & source designs of the classes \citep{man2019mr,man2022bulk,man2024container} & $-6$ to $+32$\,\%; one factor per class removes it \\
- & Coaster engine & Conoship CIP3800 and Damen Combi Freighter 3850 & $+11$\,\% \\
- & Added resistance in waves & \num{1127} model-test samples \citep{mittendorf2022} & inside their scatter \\
- & Hull side force and its centre & captive tests of a tanker \citep{toxopeus2011} & within the scatter of repeated runs \\
- & Hull side force at leeway & tank tests of two hulls without a skeg \citep{vanderkolk2021} & $+40$ to $+70$\,\% \\
- & Drag of the leeway & the same tests, carried to full scale \citep{kramer2022b} & about $-50$\,\% \\
- & Engine fuel at part load & MAN L21/31 test-bed fuel curves \citep{man2024l2131} & $+1$ to $+7$\,\% at 50 to 85\,\% load \\
-\addlinespace
-Rigs & Wing sail highest lift & wind tunnel and CFD of a two-element wing \citep{wright2024wingsail} & $+5$ to $+11$\,\%, the flap held \\
- & Suction sail force & strain gauges on two VentiFoils at sea \citep{ghorbani2024suction}, which set it & 0 \\
- & Losses between deck rigs & wind tunnel and CFD of 2 to 5 units \citep{bordogna2020,mboumba2022,guzelbulut2024arrangement} & $-7$ to $+8$ points of thrust kept \\
- & Kite glide ratio & a soft kite in flight \citep{oehler2019} & $-3$\,\% \\
- & VTOL kite lowest wind & Makani's Wing~7 power curve \citep{vanderlind2013} & $+1.2$\,m/s \\
-\addlinespace
-Mass & Rotor mass per area & 5 Norsepower rotors \citep{norsepower2025}, which set it & $-12$ to $+3$\,\% \\
- & Wing sail mass per area & 3 wing sails built \citep{oceanwings2026web,riviera2024windwing,oceanbird2026wing560} & $-30$ to $+102$\,\% \\
- & Suction sail mass per area & 3 suction sails built \citep{conoship2022econowind,econowind2026vf3,econowind2026vf5} & 0 to $+116$\,\% \\
- & Soft kite mass & SkySails kites of 160 and \SI{320}{kN} \citep{paulig2013} & $+4$ and $-4$\,\% \\
- & LEI kite mass & the TU Delft V2 kite \citep{schwoll2012}, whose tubes set it & $-25$\,\% \\
- & VTOL kite mass over size & wings built and designed \citep{sommerfeld2022scaling,vanhagen2023,noth2008} & exponent 2.4 to 2.6, inside their 2.2 to 3.1 \\
-\addlinespace
-Cost & Rotor price & 4 prices paid or quoted (\cref{tab:rotor_prices}) & $-15$ to $+3$\,\% \\
- & Canopy price & a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804} & above the kite, below the parafoils with their guidance \\
- & Shares of fuel, capital and crew in the ship's cost & published cost studies \citep{karvonen2020,healy2019} & inside their ranges \\
-\bottomrule
-\end{tabular}}
+\InputIfFileExists{sections/validation_table}{}{\tbd{Validation table pending: run the validation\_table step.}}}
 \end{table*}
 
 \subsection{At sea}
@@ -113,8 +75,3 @@ The hull's side force decides what the rig's side force costs, so it matters mos
 \end{table}
 
 A rig's mass sets its price and the cargo it displaces. The deck rigs follow their built units up to the tallest built (\cref{fig:deck_mass}); wing sails scatter by a factor of three between makers, so a heavy wing's structure would cost almost half as much again as we count and a light one's half. Only rotors have public prices: our build-up lies \given{3}\,\% above the smallest rotor's price and \given{9} to \given{15}\,\% under the other three (\cref{tab:rotor_prices}), so the rotors' cost errs slightly towards a cheaper rotor, which favours them a little.
-
-\subsection{Not yet checked}
-\label{sec:val_open}
-
-The forces of the wing sail, the suction sail and the kite, the losses between deck rigs and the masses of the kites are checked against single tests, which \cref{tab:validation} lists; none of them reaches a whole rig at sea but the rotor. Our classes' windage has no measurement \citep{blendermann1993}, the forecast is scored against ERA5 (\cref{fig:forecast}), not against observed weather, and the two-stroke engines' part-load fuel is not checked. Wing sails and suction sails have no public price tied to a product, and no ship kite a measured canopy life or loss rate, so these stay goals and estimates (\cref{tab:goals}).

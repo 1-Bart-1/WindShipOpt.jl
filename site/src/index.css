@@ -14,9 +14,7 @@
   --brand-sky: #d6d6e4;
   --brand-mustard: #e8a628;
   --brand-orange: #e06d2a;
-  --brand-orange-light: #f0a070;
   --brand-rust: #a3361b;
-  --brand-rust-light: #b84a2c;
   --brand-teal: #1f5e55;
   --brand-teal-light: #33796d;
   --brand-font-display: "Fraunces Variable", "Fraunces", Georgia, serif;
@@ -35,12 +33,10 @@
   --color-ink: var(--brand-ink);
   --color-ink-light: var(--brand-ink-light);
   --color-mid: var(--brand-mid);
-  --color-sky: var(--brand-sky);
   --color-mustard: var(--brand-mustard);
   --color-orange: var(--brand-orange);
   --color-rust: var(--brand-rust);
   --color-teal: var(--brand-teal);
-  --color-teal-light: var(--brand-teal-light);
 }
 
 html,
@@ -151,6 +147,7 @@ html:has(.story) {
 
 .story-section {
   scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 
 /* The ship and the kite's pattern side by side in a wide frame, the kite above the ship in a tall one. */

@@ -1,7 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-using Base.ScopedValues: with
 using Statistics: mean
 using Test
 using WindShipOpt
@@ -191,6 +190,11 @@ end
           WindShipOpt.lateral_centre(ship.hull)
 end
 
+@testset "a CSV line keeps an empty last field and commas inside quotes" begin
+    @test WindShipOpt.csv_fields("a,\"b,c\",") == ["a", "b,c", ""]
+    @test WindShipOpt.csv_fields("a,b") == ["a", "b"]
+end
+
 @testset "the hull's side force is as large and acts as far forward as tests show" begin
     path = joinpath(pkgdir(WindShipOpt), "data", "hull_centre_tests.csv")
     tests = [parse.(Float64, WindShipOpt.csv_fields(line)[2:8])
@@ -361,16 +365,22 @@ end
 """
     converged_pattern(problem, course)
 
-Parameters of the best pattern of `problem` on `course` [rad], each search restarted from
+Parameters of the best pattern of `problem` on `course` [rad], its search restarted from
 its own minimum until it finds nothing lower.
 """
-converged_pattern(problem, course) = with(WindShipOpt.SEARCH_RUNS => 16) do
-    last(WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course)))
+function converged_pattern(problem, course)
+    _, parameters = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
+    for _ in 1:15
+        _, restarted = WindShipOpt.optimal_pattern(problem, [parameters])
+        problem(restarted) < problem(parameters) || break
+        parameters = restarted
+    end
+    return parameters
 end
 
 @testset "restarting the pattern search from its own minimum finds a stronger pattern" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(60)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     _, once = WindShipOpt.optimal_pattern(problem, WindShipOpt.pattern_starts(course))
@@ -379,7 +389,7 @@ end
 
 @testset "a kite weaves its legs where weaving pulls harder than straight legs" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
-    course = deg2rad(120)
+    course = deg2rad(90)
     problem = WindShipOpt.PatternProblem(model, max_force,
         deg2rad(assumptions[:kite_min_elevation]), 12.0, course, 0.0)
     parameters = converged_pattern(problem, course)
@@ -418,8 +428,9 @@ end
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
     base_canopy, strong_canopy = WindShipOpt.Canopy.((assumptions, stronger), 800.0, 3.0)
-    @test strong_canopy.mass_per_area ≈
-          base_canopy.mass_per_area + assumptions[:canopy_mass_overhead]
+    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area +
+                                        WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
+              assumptions[:kite_max_force_per_area])
     @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
@@ -453,14 +464,23 @@ end
     @test all(gap -> -4.5 < gap[5] < 6, gaps)
 end
 
-@testset "a soft kite weighs within 6 % of the two SkySails kites at their force limits" begin
-    # Projected area [m^2], force limit [kN] and mass with lines [kg], data/kite_masses.csv.
-    for (area, force, built) in ((176.0, 160.0, 120.0), (312.5, 320.0, 250.0))
+@testset "a canopy with its lines weighs within 6 % of both SkySails kites, unfitted" begin
+    # Projected area [m^2], force limit [kN] and mass with lines, without pod [kg],
+    # data/kite_masses.csv.
+    masses = map(((176.0, 160.0, 120.0), (312.5, 320.0, 250.0))) do (area, force, built)
         inputs = with_value(assumptions, :kite_max_force_per_area, force / area)
-        mass = WindShipOpt.soft_kite_mass(area, assumptions[:kite_aspect_ratio], 1e3force,
-            inputs)
-        @test abs(mass / built - 1) < 0.06
+        canopy = WindShipOpt.Canopy(inputs, area, assumptions[:kite_aspect_ratio])
+        return canopy.mass_per_area * area, built
     end
+    @test all(((mass, built),) -> abs(mass / built - 1) < 0.06, masses)
+    @test abs((masses[2][1] / masses[1][1]) / (masses[2][2] / masses[1][2]) - 1) < 0.03
+end
+
+@testset "what carries a canopy's load weighs in proportion to force per area and span" begin
+    load_path(area, force) = WindShipOpt.load_path_mass(assumptions, area, 3.0, force)
+    @test load_path(800.0, 1.8) ≈ 2load_path(800.0, 0.9)
+    @test load_path(3200.0, 0.9) ≈ 2load_path(800.0, 0.9)
+    @test load_path(800.0, 0.9) ≈ assumptions[:canopy_load_path_mass] * 0.9 * sqrt(2400)
 end
 
 @testset "hulls fuller than Holtrop's range use the formulas at its limit" begin
@@ -520,19 +540,20 @@ end
 end
 
 """
-    uniform_kite(hull, assumptions)
+    uniform_kite(hull, assumptions; area=800.0, max_force=1e6)
 
-800 m^2 kite whose pattern table holds one force everywhere, towing from the launch mast.
+Kite of `area` [m^2] and tether force limit `max_force` [N] whose pattern table holds one
+force everywhere, towing from the launch mast.
 """
-function uniform_kite(hull, assumptions)
+function uniform_kite(hull, assumptions; area=800.0, max_force=1e6)
     pattern = WindShipOpt.PatternForce((0.3, 0.8, 0.2), 1.0, 0.3)
-    return KiteRig(; area=800.0, aspect_ratio=assumptions[:kite_aspect_ratio],
+    return KiteRig(; area, aspect_ratio=assumptions[:kite_aspect_ratio],
         tether_diameter=0.05, tether_length=300.0,
         reference_height=120.0, max_wind=30.0, min_flight_wind=4.0, launch_min_wind=5.0,
         launch_max_wind=17.0,
         launch_max_wave_height=Inf,
         rough_sea_launch_wind=assumptions[:kite_launch_sea_wind], landing_max_wind=20.0,
-        landing_max_wave_height=Inf, max_force=1e6,
+        landing_max_wave_height=Inf, max_force,
         attach_height=10.0,
         attach_position=WindShipOpt.launch_mast_position(hull, assumptions),
         wind_speeds=collect(3.0:3.0:30.0), courses=deg2rad.(0.0:15.0:180.0),
@@ -540,19 +561,12 @@ function uniform_kite(hull, assumptions)
 end
 
 """
-    kite_coaster(; kwargs...)
-
-Route table of an 85 m e-methanol coaster towed by a [`uniform_kite`](@ref), with inputs of
-`assumptions` changed by `kwargs`, and hourly cost and fuel price as router prices.
+Route table of an 85 m e-methanol coaster towed by a [`uniform_kite`](@ref), and hourly cost
+and fuel price as router prices.
 """
-function kite_coaster(; kwargs...)
-    inputs = foldl((case, input) -> with_value(case, first(input), last(input)), kwargs;
-        init=assumptions)
-    bare = Ship(ShipDesign(:methanol, 85.0), inputs)
-    kite = uniform_kite(bare.hull, inputs)
-    ship = WindShipOpt.with_rig(bare, kite)
-    table = RouteTable(PerformanceTable(ship, inputs))
-    return table, (; fuel=ship.fuel.price, time=500.0)
+kite_coaster = let bare = Ship(ShipDesign(:methanol, 85.0), assumptions)
+    ship = WindShipOpt.with_rig(bare, uniform_kite(bare.hull, assumptions))
+    RouteTable(PerformanceTable(ship, assumptions)), (; fuel=ship.fuel.price, time=500.0)
 end
 
 """
@@ -718,8 +732,10 @@ end
     WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
     forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
         deg2rad.([60.0, 90.0]), [0.0], columns)
-    @test forces[:, 1, 1] == kept
-    @test isfinite(forces[1, 2, 1].peak_tension)
+    stored(name) = only(WindShipOpt.read_pattern_table(joinpath(columns, name), (1,)))
+    @test stored("1-1.bin") == only(kept)
+    @test isfinite(stored("2-1.bin").peak_tension)
+    @test all(in((stored("1-1.bin"), stored("2-1.bin"))), forces)
     @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
 end
 
@@ -729,13 +745,13 @@ end
     aspect_ratio = assumptions[:kite_aspect_ratio]
     model, max_force, _ = WindShipOpt.kite_model(800.0, aspect_ratio, low_drag)
     course = deg2rad(60.0)
-    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.0],
+    flown = only(first(WindShipOpt.solved_patterns(model, max_force, low_drag, [6.5],
         [course], [0.0])))
     thrust = flown.force[1] * cos(course) + flown.force[2] * sin(course)
     @test isfinite(flown.peak_tension)
     @test thrust > 0
     problem = WindShipOpt.PatternProblem(model, max_force,
-        deg2rad(low_drag[:kite_min_elevation]), 6.0, course, 0.0)
+        deg2rad(low_drag[:kite_min_elevation]), 6.5, course, 0.0)
     starts = WindShipOpt.pattern_starts(course)
     missed, _ = WindShipOpt.optimal_pattern(problem, starts, () -> [])
     @test !isfinite(missed.peak_tension)
@@ -755,7 +771,7 @@ end
 end
 
 @testset "a launch needs the rough-sea wind from a rough sea on, a kite stays up in any sea" begin
-    table, prices = kite_coaster()
+    table, prices = kite_coaster
     passage(points, aloft) = WindShipOpt.kite_passage(table, points, aloft, prices)
     point(sea; kwargs...) = kite_point(table, sea, 4.0; kwargs...)
     speed = table.speeds[14]
@@ -780,7 +796,7 @@ end
 end
 
 @testset "launch and landing give no force while they last and the launch pays both" begin
-    table, prices = kite_coaster()
+    table, prices = kite_coaster
     ship_table = table.table
     @test ship_table.handling_hours ≈
           (assumptions[:kite_launch_minutes] + assumptions[:kite_landing_minutes]) / 60
@@ -800,7 +816,7 @@ end
 
 @testset "a kite lands inside its limits, outside them only when it can neither stay nor \
           have landed" begin
-    table, prices = kite_coaster()
+    table, prices = kite_coaster
     passage(points) = first(WindShipOpt.kite_passage(table, points, true, prices))
     point(headwind) = kite_point(table, 2.0, 1.0; headwind)
     rig = table.table.ship.rig
@@ -826,7 +842,7 @@ WindShipOpt.wind(::SteadyWind, lat, lon, time) = (0.0, -12.0)
 WindShipOpt.waves(::SteadyWind, lat, lon, time) = (0.0, 0.0, 0.0)
 
 @testset "a kite aloft is down by the time the ship arrives" begin
-    table, prices = kite_coaster()
+    table, prices = kite_coaster
     corridor, _ = corridors
     leg = route(corridor, table, SteadyWind(), 0.0; time_cost=prices.time,
         first_stage=size(corridor.lat, 1) - 1, first_aloft=true)
@@ -862,7 +878,8 @@ end
 end
 
 @testset "a kite's winch grows with its force, its cheaper launch mast with its size" begin
-    parts(area) = WindShipOpt.kite_price_parts(area, 500area, assumptions)
+    parts(area) = WindShipOpt.rig_price_parts(
+        uniform_kite(PAPER_HULL, assumptions; area, max_force=500area), assumptions)
     deck = WindShipOpt.kite_deck_masses(800.0, 4e5, assumptions)
     @test deck.winch ≈ 400 * assumptions[:winch_mass_per_force]
     @test deck.launch_mast ≈ 1e3assumptions[:launch_mast_mass_per_size] * sqrt(800)
@@ -889,7 +906,8 @@ end
     force = 1e3assumptions[:kite_max_force_per_area] * area
     @test force ≈ 2.88e6
     hardware = assumptions[:market_price_factor] *
-               sum(WindShipOpt.kite_price_parts(area, force, assumptions))
+               sum(WindShipOpt.rig_price_parts(
+                   uniform_kite(PAPER_HULL, assumptions; area, max_force=force), assumptions))
     @test hardware ≈ 1.10e6 rtol = 0.005
     @test sum(WindShipOpt.kite_deck_masses(area, force, assumptions)) ≈ 92e3 rtol = 0.005
     aspect_ratio = assumptions[:kite_aspect_ratio]
@@ -1074,16 +1092,16 @@ end
     env = Environment(worked)
     kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), worked).rig
     force(wind, angle) = rig_force(kite, env, wind, deg2rad(angle), 5.4, 0.0)
-    @test force(5.8751, 26.6411).thrust ≈ -53 atol = 5
-    @test force(5.8751, 26.6411).side ≈ 64224 rtol = 1e-3
-    @test force(6.6205, 50.2378).thrust ≈ 19924 rtol = 1e-3
-    @test force(6.6205, 50.2378).side ≈ 77383 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 108111 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 252889 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 272769 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 424378 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 554729 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 276190 rtol = 1e-3
+    @test force(5.8751, 26.6411).thrust ≈ -312 atol = 5
+    @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
+    @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
+    @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 105507 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 251753 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 272080 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 432965 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 547194 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 263530 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1124,6 +1142,15 @@ kite_rigs_by_area() =
         flown = filter(force -> isfinite(force.peak_tension), rig.forces)
         @test maximum(atand(hypot(force.force[2], force.force[3]), force.force[1])
                       for force in flown) <= edge
+    end
+end
+
+@testset "each pattern of a kite's table is the best its searches found at that wind" begin
+    for (area, rig) in kite_rigs_by_area()
+        model, max_force, _ = WindShipOpt.kite_model(area, rig.aspect_ratio, assumptions)
+        found = WindShipOpt.best_found(model, max_force, assumptions, rig.wind_speeds,
+            rig.courses, rig.side_weights, rig.forces)
+        @test found == collect(CartesianIndices(rig.forces))
     end
 end
 
@@ -1246,12 +1273,14 @@ function engine_output(ship, speed, (thrust, force))
            ship.powertrain.transmission_efficiency + force.power
 end
 
-@testset "wings and rotors trim to the least engine output of a fine scan" begin
+@testset "wings, rotors and kites trim to the least engine output of a fine scan" begin
     speed = 10.5KNOT
     rotors = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
     wings = Ship(ShipDesign(:methanol, 140.0; wing_area=1500.0), assumptions)
-    for ship in (rotors, wings), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
+    kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), assumptions)
+    for ship in (rotors, wings, kite), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
         settings = ship === wings ? wing_settings(ship.rig, 4001) :
+                   ship === kite ? range(0.0, last(ship.rig.side_weights); length=4001) :
                    reachable_spins(ship.rig, ship.env, speed, wind, angle, 4001)
         bare = engine_output(ship, speed,
             WindShipOpt.best_trim(ship, nothing, speed, wind, angle))
@@ -1793,6 +1822,15 @@ end
     end
 end
 
+@testset "the propeller makes the force its delivered power pays for, and none on no \
+          power" begin
+    ship = Ship(ShipDesign(:vlsfo, 140.0), assumptions)
+    speed = 6.0
+    delivered = delivered_power(ship.propeller, ship.env, speed, 4e5)
+    @test WindShipOpt.delivered_thrust(ship.propeller, ship.env, speed, delivered) ≈ 4e5
+    @test WindShipOpt.delivered_thrust(ship.propeller, ship.env, speed, 0.0) == 0.0
+end
+
 @testset "a class ship's table reaches its service speed in calm water, and an infeasible \
           knot stays infeasible next to it" begin
     for class in values(ship_classes())
@@ -1920,7 +1958,7 @@ end
 @testset "a steered kite turns within SkySails' flown turns, tighter where it loses less" begin
     stiffer = with_value(assumptions, :kite_turn_loss_radius,
         assumptions.entries[:kite_turn_loss_radius].low)
-    for (wind, course) in ((10.0, deg2rad(60)), (16.0, deg2rad(120)))
+    for (wind, course) in ((12.0, deg2rad(90)), (16.0, deg2rad(120)))
         turn = best_turn_spans(assumptions, wind, course)
         @test 1.9 <= turn <= 3.0
         @test best_turn_spans(stiffer, wind, course) < turn
@@ -2393,7 +2431,7 @@ WindShipOpt.waves(::FollowingSeaWeather, lat, lon, time) = (16.0, 14.0, 1.25π)
 @testset "a leg's trace shows the trim the router priced and the leeway it sails at" begin
     ship = Ship(ShipDesign(:vlsfo, 140.0; rotor_area=400.0), assumptions)
     table = RouteTable(PerformanceTable(ship, assumptions))
-    trace = WindShipOpt.LegTrace((Float64[] for _ in 1:15)..., (Bool[] for _ in 1:4)...,
+    trace = WindShipOpt.LegTrace((Float64[] for _ in 1:16)..., (Bool[] for _ in 1:4)...,
         Any[])
     calm_sea = WindShipOpt.SeaCondition(table.table, 0.0, 0.0, 0.0, 8.0, 0.0)
     point = WindShipOpt.SailedPoint(0.0, 0.0, calm_sea,
@@ -2404,6 +2442,18 @@ WindShipOpt.waves(::FollowingSeaWeather, lat, lon, time) = (16.0, 14.0, 1.25π)
     priced = WindShipOpt.best_trim(ship, ship.rig, only(trace.speed), 14.0,
         only(trace.true_wind_angle), first_knot).force
     @test only(trace.rig_thrust) == priced.thrust
+    sample = WindShipOpt.EdgeSample(table.table, FollowingSeaWeather(), 30.0, -30.0,
+        24.0 * 31, π / 2, 0.0)
+    slice = WindShipOpt.SpeedSlice(table.table, only(trace.speed))
+    waves = WindShipOpt.sea_resistance(slice, sample.condition)
+    added = WindShipOpt.trim_resistance(table.table, waves)
+    required = max(WindShipOpt.best_trim(ship, ship.rig, only(trace.speed), 14.0,
+        only(trace.true_wind_angle), added).thrust, 0.0)
+    drawn = only(trace.rig_thrust) - only(trace.rig_net_thrust)
+    @test priced.power > 0 && drawn > 0
+    @test delivered_power(ship.propeller, ship.env, only(trace.speed), required + drawn) ≈
+          delivered_power(ship.propeller, ship.env, only(trace.speed), required) +
+          ship.powertrain.transmission_efficiency * priced.power
     windage = WindShipOpt.wind_force(ship.windage, ship.env, 14.0,
         only(trace.true_wind_angle), only(trace.speed))
     @test only(trace.leeway) ==
@@ -2415,8 +2465,7 @@ end
     node_spacing(corridor) = WindShipOpt.distance(corridor.lat[end, 1],
         corridor.lon[end, 1], corridor.lat[end, 2], corridor.lon[end, 2]) /
                              WindShipOpt.NAUTICAL_MILE
-    coarse = first(route_corridors(:caribbean, mask; ocean_spacing=1440.0,
-        lateral_spacing=960.0))
+    coarse = first(corridors)
     finer_rows = first(route_corridors(:caribbean, mask; ocean_spacing=1440.0,
         lateral_spacing=480.0))
     finer_stages = first(route_corridors(:caribbean, mask; ocean_spacing=720.0,
@@ -2436,7 +2485,8 @@ struct FixedForecast{W}
 end
 WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
 
-@testset "a ship on a forecast holds through a gale it cannot sail in" begin
+@testset "a ship on a forecast holds through a gale it cannot sail in, and its leg's trace \
+          sails on after" begin
     corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
         lateral_spacing=480.0)
     departure = 24.0 * 31
@@ -2446,28 +2496,20 @@ WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
     ship = table.table.ship
     hotel = 3600WindShipOpt.fuel_power(ship.powertrain, 0.0) * ship.fuel.price
     held = 12.0 * (hotel + hourly)
-    calm = FixedForecast(SyntheticWeather())
-    for (forecast, tolerance) in ((nothing, 0.005), (calm, 0.02))
-        sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly,
-            forecast)
-        @test length(sailed.path) == size(corridor.lat, 1)
-        @test sailed.path[2][3] > 12.0
-        @test sailed.objective - held ≈ after.objective rtol = tolerance
-    end
-    endless = GaleWeather(SyntheticWeather(), Inf)
-    @test isnothing(forecast_route(corridor, table, endless, departure; time_cost=hourly))
-end
-
-@testset "a leg's trace sails on once the ship has held through a gale" begin
-    corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
-        lateral_spacing=480.0)
-    departure = 24.0 * 31
-    weather = GaleWeather(SyntheticWeather(), departure + 10.0)
     sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    planned = forecast_route(corridor, table, weather, departure; time_cost=hourly,
+        forecast=FixedForecast(SyntheticWeather()))
+    for (leg, tolerance) in ((sailed, 0.005), (planned, 0.02))
+        @test length(leg.path) == size(corridor.lat, 1)
+        @test leg.path[2][3] > 12.0
+        @test leg.objective - held ≈ after.objective rtol = tolerance
+    end
     trace = LegTrace(table.table, sailed, weather, departure)
     @test all(isfinite, trace.hours)
     @test first(trace.time) == 12.0
     @test sum(trace.hours) ≈ sailed.duration - 12.0
+    endless = GaleWeather(SyntheticWeather(), Inf)
+    @test isnothing(forecast_route(corridor, table, endless, departure; time_cost=hourly))
 end
 
 """
@@ -2901,12 +2943,16 @@ function headings_even(corridor; tolerance=deg2rad(10))
     return true
 end
 
-@testset "every node of every corridor offers an even spread of forward headings" begin
-    mask = north_atlantic_mask()
-    for route in (:caribbean, :new_york, :bilbao, :dakar, :houston, :tubarao),
-        scale in (1, 4), leg in route_corridors(route, mask; scale)
+"the corridors of every route at scales 1 and 4, by route and scale"
+scaled_corridors = Dict((route, scale) =>
+                            route_corridors(route, north_atlantic_mask(); scale)
+                        for route in keys(WindShipOpt.COASTAL_PATHS), scale in (1, 4))
 
+@testset "every node of every corridor offers an even spread of forward headings and stays \
+          within the latitudes a ship can sail" begin
+    for ((_, scale), legs) in scaled_corridors, leg in legs
         @test headings_even(leg)
+        @test all(abs(lat) <= WindShipOpt.SAILABLE_LATITUDE for lat in leg.lat[leg.water])
         scale == 1 || continue
         @test any(>(1), sum(leg.water; dims=2))
         @test all(1:6:(size(leg.lat, 1) - 1)) do stage
@@ -2918,21 +2964,12 @@ end
 end
 
 @testset "the route to Houston chooses its track across the Gulf of Mexico" begin
-    for leg in route_corridors(:houston, north_atlantic_mask())
+    for leg in scaled_corridors[(:houston, 1)]
         centre = WindShipOpt.centre_index(leg)
         gulf = [stage for stage in axes(leg.lat, 1) if leg.lon[stage, centre] < -85]
         rows = [count(leg.water[stage, :]) for stage in gulf]
         @test count(==(1), rows) == 1
         @test (maximum(rows) - 1) * leg.lateral_spacing >= 400 * WindShipOpt.NAUTICAL_MILE
-    end
-end
-
-@testset "no corridor reaches past the latitudes a ship can sail" begin
-    mask = north_atlantic_mask()
-    for route in (:caribbean, :new_york, :bilbao, :dakar, :houston, :tubarao),
-        scale in (1, 4), leg in route_corridors(route, mask; scale)
-
-        @test all(abs(lat) <= WindShipOpt.SAILABLE_LATITUDE for lat in leg.lat[leg.water])
     end
 end
 
@@ -2945,10 +2982,7 @@ on_some_passage(corridor, start=WindShipOpt.centre_index(corridor)) =
     all(reaches_port(corridor, node.I[2], node.I[1]) for node in findall(corridor.water))
 
 @testset "every node of a corridor lies on a passage from departure to port" begin
-    mask = north_atlantic_mask()
-    for route in (:caribbean, :new_york, :bilbao, :dakar, :houston, :tubarao),
-        scale in (1, 4), leg in route_corridors(route, mask; scale)
-
+    for legs in values(scaled_corridors), leg in legs
         @test on_some_passage(leg)
         stage = something(findfirst(>(1), vec(sum(leg.water; dims=2))), 1)
         lateral = findlast(leg.water[stage, :])
@@ -2959,9 +2993,7 @@ end
 
 @testset "a corridor's open sea keeps clear of land except in the approaches" begin
     mask = north_atlantic_mask()
-    for route in (:caribbean, :new_york, :bilbao, :dakar, :houston, :tubarao),
-        leg in route_corridors(route, mask)
-
+    for route in keys(WindShipOpt.COASTAL_PATHS), leg in scaled_corridors[(route, 1)]
         ends = WindShipOpt.approaches(WindShipOpt.route_paths(route))
         open_sea = [node for node in findall(leg.water)
                     if count(leg.water[node.I[1], :]) > 1 &&
@@ -3098,20 +3130,21 @@ end
     chmod(waves, 0o755)
 end
 
+"the weather of [`small_era5`](@ref), shared by the sets that only read it"
+era5 = small_era5(mktempdir())
+
 @testset "the climatology turns the year halfway between December and January" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    climate = small_climate(joinpath(directory, "climate"), weather)
+    climate = small_climate(joinpath(directory, "climate"), era5)
     new_year = 72.0
-    @test WindShipOpt.month_position(weather.origin, new_year) ≈ -0.5
+    @test WindShipOpt.month_position(era5.origin, new_year) ≈ -0.5
     @test all(WindShipOpt.climate_wind(climate, 40.5, -30.5, new_year) .≈ (6.5, -1, 15))
     @test WindShipOpt.climate_wind(climate, 40.5, -30.5, new_year + 24 * 15.5)[1] ≈ 1.0
 end
 
 @testset "a forecast's weight is fitted on the other years, near zero for noise" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    archive = small_archive(joinpath(directory, "forecast"), weather, year -> 0.0;
+    archive = small_archive(joinpath(directory, "forecast"), era5, year -> 0.0;
         noise=issue -> issue <= 2 ? 0.0 : isodd(issue) ? 20.0 : -20.0)
     @test all(isapprox.(archive.wind.weights[2018], 1; atol=0.001))
     @test all(archive.wind.weights[2017] .< 0.02)
@@ -3124,51 +3157,46 @@ end
 
 @testset "a sparse archive fits its bias on the issues it holds, not on its holes" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    archive = small_archive(joinpath(directory, "forecast"), weather, year -> 1.5; hole=4)
+    archive = small_archive(joinpath(directory, "forecast"), era5, year -> 1.5; hole=4)
     @test all(isapprox.(archive.wind.bias[2017]["u10"], 1.5; atol=0.01))
 end
 
 @testset "wind and waves come from one issue; an archive issued apart is refused" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    known = ArchivedForecast(small_archive(joinpath(directory, "daily"), weather,
+    known = ArchivedForecast(small_archive(joinpath(directory, "daily"), era5,
             year -> 0.0), 73.0)
     @test known.issue == 2 && known.issued == 48.0
-    @test_throws "issued apart" small_archive(joinpath(directory, "forecast"), weather,
+    @test_throws "issued apart" small_archive(joinpath(directory, "forecast"), era5,
         year -> 0.0; wind_schedule=(60.0, "2017-12-31T12:00:00", 6))
 end
 
 @testset "a forecast off by a fixed bias reads the weather once that bias is removed" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    archive = small_archive(joinpath(directory, "forecast"), weather, year -> 1.5)
+    archive = small_archive(joinpath(directory, "forecast"), era5, year -> 1.5)
     known = ArchivedForecast(archive, 24.0 * 3 + 7.0)
     for time in known.issued .+ (6.0, 12.0, 21.0)
         @test all(isapprox.(wind(known, 40.5, -30.5, time),
-            wind(weather, 40.5, -30.5, time); atol=0.01))
+            wind(era5, 40.5, -30.5, time); atol=0.01))
         @test all(isapprox.(waves(known, 40.5, -30.5, time),
-            waves(weather, 40.5, -30.5, time); atol=0.01))
+            waves(era5, 40.5, -30.5, time); atol=0.01))
     end
 end
 
 @testset "a forecast's bias is learnt from the other years only" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    archive = small_archive(joinpath(directory, "forecast"), weather,
+    archive = small_archive(joinpath(directory, "forecast"), era5,
         year -> year == 2017 ? 1.0 : 3.0)
     late_2017 = ArchivedForecast(archive, 24.0 * 2 + 7.0)
     @test late_2017.year == 2017
     time = late_2017.issued + 18.0
     @test first(wind(late_2017, 40.5, -30.5, time)) ≈
-          first(wind(weather, 40.5, -30.5, time)) + 1.0 - 3.0 atol = 0.02
+          first(wind(era5, 40.5, -30.5, time)) + 1.0 - 3.0 atol = 0.02
     @test first(waves(late_2017, 40.5, -30.5, time)) ≈ 2.0 + 0.5 - 1.5 atol = 0.01
 end
 
 @testset "a ship reads the last forecast to reach it, beyond its leads climatology" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    archive = small_archive(joinpath(directory, "forecast"), weather, year -> 0.0)
+    archive = small_archive(joinpath(directory, "forecast"), era5, year -> 0.0)
     third = 24.0 * 3
     @test ArchivedForecast(archive, third + WindShipOpt.FORECAST_LATENCY).issued == third
     @test ArchivedForecast(archive, third + 5.0).issued == third - 24.0
@@ -3179,8 +3207,7 @@ end
 
 @testset "a ship whose latest forecast is missing from the archive reads the one before" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    control = small_archive(joinpath(directory, "forecast"), weather, year -> 0.0)
+    control = small_archive(joinpath(directory, "forecast"), era5, year -> 0.0)
     for name in ("direction_east", "direction_north", "height", "period")
         open(joinpath(directory, "forecast", "waves", "$name.f16"), "r+") do io
             issue_bytes = filesize(io) ÷ 4
@@ -3188,22 +3215,21 @@ end
             write(io, fill(NaN16, issue_bytes ÷ 2))
         end
     end
-    archive = ForecastArchive(joinpath(directory, "forecast"), weather, control.climate)
+    archive = ForecastArchive(joinpath(directory, "forecast"), era5, control.climate)
     fourth = 24.0 * 4
     @test ArchivedForecast(archive, fourth + 7.0).issued == fourth - 24.0
 end
 
 @testset "a ship reads the climatology's waves where its forecast has none" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    control = small_archive(joinpath(directory, "forecast"), weather, year -> 0.0)
+    control = small_archive(joinpath(directory, "forecast"), era5, year -> 0.0)
     for name in ("direction_east", "direction_north", "height", "period")
         path = joinpath(directory, "forecast", "waves", "$name.f16")
         values = read!(path, Vector{Float16}(undef, filesize(path) ÷ 2))
         values[1:4:end] .= NaN16
         write(path, values)
     end
-    known = ArchivedForecast(ForecastArchive(joinpath(directory, "forecast"), weather,
+    known = ArchivedForecast(ForecastArchive(joinpath(directory, "forecast"), era5,
             control.climate), 24.0 * 3 + 7.0)
     time = known.issued + 18.0
     @test all(waves(known, 40.0, -31.0, time) .≈ (1.5, 7.0, π / 2))
@@ -3211,12 +3237,11 @@ end
 
 @testset "a ship reads no waves where the climatology has none, whatever its forecast" begin
     directory = mktempdir()
-    weather = small_era5(joinpath(directory, "era5"))
-    control = small_archive(joinpath(directory, "forecast"), weather, year -> 0.0)
+    control = small_archive(joinpath(directory, "forecast"), era5, year -> 0.0)
     path = joinpath(directory, "forecast", "climate", "waves", "height.f32")
     write(path, fill(NaN32, filesize(path) ÷ 4))
-    climate = Climatology(joinpath(directory, "forecast", "climate"), weather.origin)
-    known = ArchivedForecast(ForecastArchive(joinpath(directory, "forecast"), weather,
+    climate = Climatology(joinpath(directory, "forecast", "climate"), era5.origin)
+    known = ArchivedForecast(ForecastArchive(joinpath(directory, "forecast"), era5,
             climate), 24.0 * 3 + 7.0)
     @test waves(known, 40.5, -30.5, known.issued + 18.0) == (0.0, 0.0, 0.0)
 end
@@ -3360,34 +3385,18 @@ end
 kite_route_table = shared_route_table(ShipDesign(:methanol, 85.0; kite_area=400.0))
 
 @testset "a kite takes the ERA5 wind aloft at its own height, its ship the table there" begin
-    weather = small_era5(mktempdir())
     table = kite_route_table.table
     height = table.kite_height
     expected = 6 + 6 * log(height / 100) / log(10)
     edge = (2, centre_index(corridor), WindShipOpt.STRAIGHT_ON, 0.0, 100.0)
-    sample = WindShipOpt.EdgeSample(table, weather, corridor, edge...)
+    sample = WindShipOpt.EdgeSample(table, era5, corridor, edge...)
     @test 100 < height < 1000
     @test hypot(sample.headwind, sample.crosswind) ≈ expected
     @test sample.wind_speed ≈ expected / table.kite_wind_factor
     rotors = shared_route_table(ShipDesign(:methanol, 85.0; rotor_area=200.0)).table
-    stood = WindShipOpt.EdgeSample(rotors, weather, corridor, edge...)
-    @test stood.wind_speed ≈ hypot(wind(weather, 40.5, -30.5, 100.0)...)
+    stood = WindShipOpt.EdgeSample(rotors, era5, corridor, edge...)
+    @test stood.wind_speed ≈ hypot(wind(era5, 40.5, -30.5, 100.0)...)
     @test stood.headwind == stood.crosswind == 0
-end
-
-@testset "a kite ship's search keeps one kite state per node and time, down at port" begin
-    weather, departure = SyntheticWeather(), 24.0 * 31
-    record = SearchRecord()
-    leg = route(corridor, kite_route_table, weather, departure; time_cost=hourly, record)
-    reached = isfinite.(record.cost)
-    @test any(reached[:, :, 2, :])
-    @test !any(reached[:, :, 1, :] .& reached[:, :, 2, :])
-    @test !any(reached[:, :, 2, end])
-    searched = WindShipOpt.with_router_settings(WindShipOpt.with_changed(
-        WindShipOpt.ROUTER_SETTINGS[]; kite_states_searched=true)) do
-        route(corridor, kite_route_table, weather, departure; time_cost=hourly)
-    end
-    @test leg.objective ≈ searched.objective rtol = 0.01
 end
 
 @testset "a plan weighing wind error expects a kite that just pulls to fly sometimes" begin
@@ -3850,15 +3859,13 @@ end
     @test !PaperRuns.reads_unchanged(stored([:retired_input => 1.0]), case)
 end
 
-@testset "a round trip at a held speed or with a model part off is stored apart" begin
+@testset "a round trip at a held speed or on a fixed course is stored apart" begin
     @eval PaperRuns weather_name = "synthetic"
-    case_at(held_knots, part; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
-        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots, part)
-    @test allunique(PaperRuns.case_directory(case_at(held_knots, :none), [24.0])
+    case_at(held_knots; course=:routed) = (; design=ShipDesign(:vlsfo, 100.0),
+        assumptions, route=:caribbean, scale=8.0, course, forecast=false, held_knots)
+    @test allunique(PaperRuns.case_directory(case_at(held_knots), [24.0])
                     for held_knots in (nothing, 8.0, 9.0))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, part), [24.0])
-                    for part in (:none, :waves, :windage))
-    @test allunique(PaperRuns.case_directory(case_at(nothing, :none; course), [24.0])
+    @test allunique(PaperRuns.case_directory(case_at(nothing; course), [24.0])
                     for course in (:routed, :common_perfect))
 end
 
@@ -3878,31 +3885,38 @@ end
     @test routed(:draft) == final[1:2:end]
 end
 
+"""
+    written_run(name; fidelity=:draft, finished="", commit="c", branch=<this branch>,
+        steps=String[], fields...)
+
+Directory of run `name` written in the runs directory in use: at `fidelity`, `finished` at
+that time or unfinished when empty, made at git `commit` on `branch` with a clean tree, with
+the steps named `steps` done and the further record `fields`.
+"""
+function written_run(name; fidelity=:draft, finished="", commit="c",
+        branch=PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"), steps=String[],
+        fields...)
+    directory = mkpath(joinpath(PaperRuns.runs_directory, name))
+    record = Dict{String, Any}("fidelity" => string(fidelity), "finished" => finished,
+        "git_commit" => commit, "git_dirty" => false, "git_branch" => branch,
+        "steps" => [Dict("name" => step) for step in steps],
+        (string(key) => value for (key, value) in fields)...)
+    open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
+    return directory
+end
+
 @testset "resuming never takes over another branch's unfinished run" begin
     @eval PaperRuns runs_directory = mktempdir()
-    other_branch = joinpath(PaperRuns.runs_directory, "2000-01-01T0000")
-    mkpath(other_branch)
-    open(joinpath(other_branch, "run.toml"), "w") do io
-        PaperRuns.TOML.print(io, Dict("fidelity" => "draft", "finished" => "",
-            "git_branch" => "other", "code_hash" => "", "requested" => String[],
-            "steps" => Dict{String, Any}[]))
-    end
+    other_branch = written_run("2000-01-01T0000"; branch="other", requested=String[])
     @test PaperRuns.open_run(:draft, [:designs], true).directory != other_branch
     @test isempty(PaperRuns.TOML.parsefile(joinpath(other_branch, "run.toml"))["requested"])
 end
 
 @testset "a table reads its own branch's study before a newer one of another branch" begin
-    function finished_run(name, branch)
-        directory = joinpath(PaperRuns.runs_directory, name)
-        mkpath(directory)
-        touch(joinpath(directory, "study.csv"))
-        record = Dict("fidelity" => "final", "finished" => "done", "git_branch" => branch)
-        open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
-        return joinpath(directory, "study.csv")
-    end
-    branch = PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD")
-    own = finished_run("2026-01-01T0000", branch)
-    other = finished_run("2026-01-01T0001", "another-branch")
+    own = touch(joinpath(written_run("2026-01-01T0000"; fidelity=:final, finished="done"),
+        "study.csv"))
+    other = touch(joinpath(written_run("2026-01-01T0001"; fidelity=:final, finished="done",
+        branch="another-branch"), "study.csv"))
     PaperRuns.paper_run = PaperRuns.PaperRun(:final)
     @test PaperRuns.data_file("study.csv") == own
     rm(own)
@@ -3910,16 +3924,10 @@ end
 end
 
 @testset "figure and table steps read their source run before a finished one" begin
-    function run_with(name, finished)
-        directory = joinpath(PaperRuns.runs_directory, name)
-        mkpath(directory)
-        touch(joinpath(directory, "data.csv"))
-        record = Dict("fidelity" => "final", "finished" => finished, "git_branch" => "other")
-        open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
-        return joinpath(directory, "data.csv")
-    end
-    unfinished = run_with("2026-02-01T0000", "")
-    finished = run_with("2026-01-01T0000", "done")
+    unfinished = touch(joinpath(written_run("2026-02-01T0000"; fidelity=:final,
+        branch="other"), "data.csv"))
+    finished = touch(joinpath(written_run("2026-01-01T0000"; fidelity=:final,
+        finished="done", branch="other"), "data.csv"))
     PaperRuns.paper_run = PaperRuns.PaperRun(:final)
     @test PaperRuns.data_file("data.csv") == finished
     PaperRuns.paper_run = PaperRuns.PaperRun(:final; source="2026-02-01T0000")
@@ -3927,15 +3935,15 @@ end
 end
 
 """
-    store_run(fidelity, trip_model; commit="a", only=nothing)
+    store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns)
 
 A run of the paper at `fidelity` with round-trip code `trip_model` at clean `commit`,
-computing only the cases matching `only`, set as the run in use.
+computing only the cases matching `only`, set as the run in use of the script module `runs`.
 """
-store_run(fidelity, trip_model; commit="a", only=nothing) =
-    PaperRuns.paper_run = PaperRuns.PaperRun(mktempdir(), fidelity,
+store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns) =
+    runs.paper_run = runs.PaperRun(mktempdir(), fidelity,
         Dict{String, Any}("git_commit" => commit, "git_dirty" => false), only,
-        Dict{Symbol, Vector{Any}}(), trip_model, PaperRuns.StepTally())
+        Dict{Symbol, Vector{Any}}(), trip_model, runs.StepTally())
 
 @testset "a rig's stored trip serves an input it never reads, and no other" begin
     store_run(:draft, "rotor code")
@@ -4072,10 +4080,12 @@ stored_departures(directories) =
     [PaperRuns.departure_entry(PaperRuns.departure_directory(directory, 24.0), case).trip
      for (case, directory) in zip(handed_cases, directories)]
 
+"a fresh case directory for each of `handed_cases`, with a draft run of code `code` in use"
+handed_directories() = (store_run(:draft, "code"); [mktempdir() for _ in handed_cases])
+
 @testset "a job ended at its wall time is launched again until its shard is stored" begin
-    store_run(:draft, "code")
     jobs = StubJobs(Dict(1 => 1, 3 => 1), 0)
-    directories = [mktempdir() for _ in handed_cases]
+    directories = handed_directories()
     PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     @test stored_departures(directories) == (1:10) .^ 2
     @test jobs.launches == Dict(1 => 2, 2 => 1, 3 => 2, 4 => 1)
@@ -4088,9 +4098,8 @@ stored_departures(directories) =
 end
 
 @testset "a batch whose job stores nothing stops the run naming its departures lacking" begin
-    store_run(:draft, "code")
     jobs = StubJobs(Dict(2 => 0), 1)
-    directories = [mktempdir() for _ in handed_cases]
+    directories = handed_directories()
     lacking = try
         PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     catch error
@@ -4108,8 +4117,7 @@ end
 end
 
 @testset "a resumed run routes only the departures its stopped run did not store" begin
-    store_run(:draft, "code")
-    directories = [mktempdir() for _ in handed_cases]
+    directories = handed_directories()
     @test_throws ErrorException PaperRuns.job_trips(StubJobs(Dict(2 => 0), 0),
         handed_cases, directories, [24.0])
     jobs = StubJobs(Dict{Int, Int}(), 0)
@@ -4119,8 +4127,7 @@ end
 end
 
 @testset "a job a stopped run left running is waited for rather than launched again" begin
-    store_run(:draft, "code")
-    directories = [mktempdir() for _ in handed_cases]
+    directories = handed_directories()
     left = StubJobs(Dict{Int, Int}(), 0)
     batch = (; cases=handed_cases, directories, departures=[24.0])
     jobs = StubJobs(Dict{Int, Int}(), 0;
@@ -4140,8 +4147,7 @@ end
 end
 
 @testset "a stored round trip leaves its departures unrouted" begin
-    store_run(:draft, "code")
-    directories = [mktempdir() for _ in handed_cases]
+    directories = handed_directories()
     batch = (; cases=handed_cases, directories, departures=[24.0])
     PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
     @test PaperRuns.shard_missing(batch, 1, 4) == [2]
@@ -4171,8 +4177,7 @@ end
 end
 
 @testset "a run resumed on new round-trip code hands out a batch of its own" begin
-    directories = [mktempdir() for _ in handed_cases]
-    store_run(:draft, "code")
+    directories = handed_directories()
     batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
     @test PaperRuns.write_batch(handed_cases, directories, [24.0]) == batch
     PaperRuns.paper_run = PaperRuns.PaperRun(PaperRuns.paper_run.directory, :draft,
@@ -4185,34 +4190,12 @@ end
 @testset "run jobs that find their run unmoved are counted until it moves" begin
     @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
     @test PaperRuns.stalled_run_jobs(:draft) == 0
-    directory = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
-    mkpath(directory)
-    record = Dict("fidelity" => "draft", "finished" => "", "git_commit" => "a",
-        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
-        "steps" => [Dict("name" => "designs")])
-    write_record() = open(io -> PaperRuns.TOML.print(io, record),
-        joinpath(directory, "run.toml"), "w")
-    write_record()
+    written_run("2026-01-01T0000"; commit="a", steps=["designs"])
     @test PaperRuns.stalled_run_jobs(:draft) == 0
     @test PaperRuns.stalled_run_jobs(:draft) == 1
     @test PaperRuns.stalled_run_jobs(:draft) == 2
-    push!(record["steps"], Dict("name" => "routes"))
-    write_record()
+    written_run("2026-01-01T0000"; commit="a", steps=["designs", "routes"])
     @test PaperRuns.stalled_run_jobs(:draft) == 0
-end
-
-"""
-    unfinished_run(fidelity, name; commit)
-
-Directory of an unfinished run at `fidelity` named `name`, on this branch at `commit`.
-"""
-function unfinished_run(fidelity, name; commit)
-    directory = mkpath(joinpath(PaperRuns.runs_directory, name))
-    record = Dict("fidelity" => string(fidelity), "finished" => "", "git_commit" => commit,
-        "git_branch" => PaperRuns.git_output("rev-parse", "--abbrev-ref", "HEAD"),
-        "steps" => Dict{String, Any}[])
-    open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
-    return directory
 end
 
 "layout of a value in older code"
@@ -4238,7 +4221,7 @@ end
 
 @testset "a run job never reads the batches a final run of another commit left" begin
     @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
-    directory = unfinished_run(:final, "2026-11-20T2000"; commit="older commit")
+    directory = written_run("2026-11-20T2000"; fidelity=:final, commit="older commit")
     batches = mkpath(PaperRuns.jobs_directory(directory))
     older_code_file(joinpath(batches, "0123abcd.bin"))
     @test PaperRuns.stalled_run_jobs(:final) == 0
@@ -4249,7 +4232,7 @@ end
     @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
     @eval PaperRuns cases_directory = mktempdir()
     store_run(:draft, PaperRuns.checkout_trip_model())
-    PaperRuns.paper_run.directory = unfinished_run(:draft, "2026-01-01T0000"; commit="a")
+    PaperRuns.paper_run.directory = written_run("2026-01-01T0000"; commit="a")
     stores = [joinpath(PaperRuns.cases_directory, "store $k") for k in 1:2]
     PaperRuns.note_stores(PaperRuns.paper_run, stores)
     case = first(handed_cases)
@@ -4291,11 +4274,11 @@ end
 
 @testset "a final run resumes only an unfinished run of its own commit, a draft any" begin
     @eval PaperRuns runs_directory = mktempdir()
-    own = unfinished_run(:final, "2026-01-01T0000";
+    own = written_run("2026-01-01T0000"; fidelity=:final,
         commit=PaperRuns.git_output("rev-parse", "HEAD"))
-    unfinished_run(:final, "2026-01-02T0000"; commit="older commit")
+    written_run("2026-01-02T0000"; fidelity=:final, commit="older commit")
     @test first.(PaperRuns.resumable_runs(:final)) == [own]
-    unfinished_run(:draft, "2026-01-03T0000"; commit="older commit")
+    written_run("2026-01-03T0000"; commit="older commit")
     @test length(PaperRuns.resumable_runs(:draft)) == 1
 end
 
@@ -4368,20 +4351,14 @@ function in_checkout(checkout=mktempdir())
 end
 
 """
-    written_run(name, steps; commit="c", fidelity="draft", study=false)
+    stepped_run(name, steps; study=false, fields...)
 
-Write run `name` of `commit` at `fidelity` with `steps` steps done, one of them a method
-study's record where `study`, in the checkout in use.
+[`written_run`](@ref) `name` on branch `b` with `steps` steps done, the first a method
+study's record where `study`.
 """
-function written_run(name, steps; commit="c", fidelity="draft", study=false)
-    names = [study ? "sea_effect_record" : "classes"; ["step $k" for k in 2:steps]]
-    record = Dict("fidelity" => fidelity, "finished" => "", "git_commit" => commit,
-        "git_dirty" => false, "git_branch" => "b",
-        "steps" => [Dict("name" => name) for name in names[1:steps]])
-    directory = mkpath(joinpath(PaperRuns.runs_directory, name))
-    open(io -> PaperRuns.TOML.print(io, record), joinpath(directory, "run.toml"), "w")
-    return directory
-end
+stepped_run(name, steps; study=false, fields...) =
+    written_run(name; branch="b", fields...,
+        steps=[study ? "sea_effect_record" : "classes"; ["step $k" for k in 2:steps]])
 
 """
     stored_files(store, names)
@@ -4393,7 +4370,7 @@ stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
 
 @testset "a pushed run carries the round trips and departures it uses and no others" begin
     checkout = in_checkout()
-    directory = written_run("2026-01-01T0000", 1)
+    directory = stepped_run("2026-01-01T0000", 1)
     mkpath(joinpath(directory, "cases"))
     write(joinpath(directory, "cases", "classes.csv"), "case,store,commit,dirty," *
         "trip_model,processor\n\"class=a, b\",\"s1\",\"c\",\"false\",\"m1\",\"cpu\"\n")
@@ -4435,9 +4412,9 @@ end
 
 @testset "a commit keeps its most complete run, and a pull never undoes steps" begin
     checkout = in_checkout()
-    written_run("2026-01-01T0000", 2)
-    written_run("2026-01-01T0001", 2)
-    written_run("2026-01-01T0002", 3)
+    stepped_run("2026-01-01T0000", 2)
+    stepped_run("2026-01-01T0001", 2)
+    stepped_run("2026-01-01T0002", 3)
     releases = StubReleases()
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     @test_throws "keeps run 2026-01-01T0000" PaperRuns.push_run(releases,
@@ -4445,7 +4422,7 @@ end
     PaperRuns.push_run(releases, "2026-01-01T0002", checkout)
     @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
           "run 2026-01-01T0002, 3 steps"
-    written_run("2026-01-01T0002", 4)
+    stepped_run("2026-01-01T0002", 4)
     PaperRuns.pull_runs(releases, "c", checkout)
     @test length(PaperRuns.TOML.parsefile(joinpath(PaperRuns.runs_directory,
         "2026-01-01T0002", "run.toml"))["steps"]) == 4
@@ -4453,8 +4430,8 @@ end
 
 @testset "a method study's run keeps its own asset beside its commit's paper run" begin
     checkout = in_checkout()
-    written_run("2026-01-01T0000", 3)
-    written_run("2026-01-01T0001", 1; study=true)
+    stepped_run("2026-01-01T0000", 3)
+    stepped_run("2026-01-01T0001", 1; study=true)
     releases = StubReleases()
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     PaperRuns.push_run(releases, "2026-01-01T0001", checkout)
@@ -4469,13 +4446,13 @@ end
 
 @testset "a back-fill keeps each named run, a commit's fullest one, no unnamed study" begin
     in_checkout()
-    written_run("2026-01-01T0000", 3)
-    written_run("2026-01-01T0001", 1; study=true)
-    written_run("2026-01-01T0002", 2; study=true)
-    written_run("2026-01-01T0003", 2; commit="d")
-    written_run("2026-01-01T0004", 5; commit="d")
-    written_run("2026-01-01T0005", 1; commit="d", fidelity="final")
-    written_run("2026-01-01T0006", 2; commit="d")
+    stepped_run("2026-01-01T0000", 3)
+    stepped_run("2026-01-01T0001", 1; study=true)
+    stepped_run("2026-01-01T0002", 2; study=true)
+    stepped_run("2026-01-01T0003", 2; commit="d")
+    stepped_run("2026-01-01T0004", 5; commit="d")
+    stepped_run("2026-01-01T0005", 1; commit="d", fidelity="final")
+    stepped_run("2026-01-01T0006", 2; commit="d")
     studies = Dict("sea_effect" => Dict("run" => "2026-01-01T0001"),
         "base_kite" => Dict("run" => "2026-01-01T0006"))
     kept, skipped = PaperRuns.backfill_runs(PaperRuns.runs_directory, studies)
@@ -4548,9 +4525,7 @@ end
 end
 
 @testset "a round trip resumed from its stored departures routes only those missing" begin
-    JobTrips.paper_run = JobTrips.PaperRun(mktempdir(), :draft,
-        Dict{String, Any}("git_commit" => "a", "git_dirty" => false), nothing,
-        Dict{Symbol, Vector{Any}}(), "code", JobTrips.StepTally())
+    store_run(:draft, "code"; runs=JobTrips)
     case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
     departures = JobTrips.departures[1:2]
     directory = mktempdir()
@@ -4570,9 +4545,7 @@ end
 
 @testset "a job computing round trips combines each of its cases once all departures are in" begin
     @eval JobTrips runs_directory = joinpath(mktempdir(), "runs")
-    JobTrips.paper_run = JobTrips.PaperRun(mktempdir(), :draft,
-        Dict{String, Any}("git_commit" => "a", "git_dirty" => false), nothing,
-        Dict{Symbol, Vector{Any}}(), "code", JobTrips.StepTally())
+    store_run(:draft, "code"; runs=JobTrips)
     case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
     directories = [mktempdir(), mktempdir()]
     batch = JobTrips.write_batch([case, case], directories, JobTrips.departures[1:2])
@@ -4928,10 +4901,12 @@ end
 soft_mass_per_area(area, inputs) =
     WindShipOpt.soft_kite_mass(area, 3.0, 500area, inputs) / area
 
-@testset "a soft kite's canopy weighs the same per area until its cloth grows heavier" begin
-    canopy_mass(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area
-    @test canopy_mass(200.0) ≈ canopy_mass(3000.0)
-    @test canopy_mass(16000.0) > 1.5canopy_mass(3000.0)
+@testset "a canopy's cloth weighs the same per area until it grows heavier" begin
+    cloth_mass(area) = WindShipOpt.Canopy(assumptions, area, 3.0).mass_per_area -
+                       WindShipOpt.load_path_mass(assumptions, area, 3.0,
+        assumptions[:kite_max_force_per_area])
+    @test cloth_mass(200.0) ≈ cloth_mass(3000.0)
+    @test cloth_mass(16000.0) > 1.5cloth_mass(3000.0)
     model, _ = WindShipOpt.kite_model(200.0, 3.0, assumptions)
     @test model.mass > 200soft_mass_per_area(200.0, assumptions)
 end
@@ -5016,8 +4991,7 @@ end
     largest = WindShipOpt.largest_rigid_kite_area(hull, assumptions)
     @test sqrt(largest * assumptions[:rigid_aspect_ratio]) ≈
           assumptions[:deck_length_fraction] * hull.length
-    rig = WindShipOpt.rigid_kite_rig(largest, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(largest, hull, assumptions; courses=[π / 2])
     @test rig.area == largest
     @test isnothing(WindShipOpt.rigid_kite_rig(1.01largest, hull, assumptions))
 end
@@ -5054,17 +5028,41 @@ end
           factor * (1 + assumptions[:installation_fraction]) * hover_power
 end
 
-@testset "a rigid kite's station is a soft kite's deck system and controls, and its tether" begin
-    one, large = rigid_test_kite(assumptions), rigid_test_kite(assumptions; area=216.0)
-    parts = WindShipOpt.rig_price_parts(one, assumptions)
-    @test parts.deck ≈ WindShipOpt.kite_deck_price(one.area, one.max_force, assumptions)
-    @test parts.controls == assumptions[:kite_controls_cost]
-    @test parts.tether == assumptions[:rigid_tether_cost]
-    @test WindShipOpt.rig_price_parts(large, assumptions).tether ≈ 8parts.tether
-    tether = WindShipOpt.rope_mass(large.tether_diameter, large.tether_length, assumptions)
-    @test 1e3WindShipOpt.rig_costs(large, assumptions)[2] ≈
-          sum(WindShipOpt.kite_deck_masses(large.area, large.max_force, assumptions)) +
-          large.airframe.mass + tether
+@testset "the paper's worked example of the 216 m^2 VTOL kite's price and mass holds" begin
+    kite = rigid_test_kite(assumptions; area=216.0)
+    @test kite.max_force ≈ 1000.08e3
+    @test kite.tether_length ≈ 597.6 rtol = 0.001
+    @test kite.airframe.mass ≈ 10.49e3 rtol = 0.005
+    @test kite.airframe.hover_power ≈ 4.93e6 rtol = 0.005
+    @test WindShipOpt.rigid_airframe_price(kite, assumptions) ≈ 6.22e6 rtol = 0.005
+    parts = WindShipOpt.rig_price_parts(kite, assumptions)
+    @test assumptions[:market_price_factor] * sum(parts) ≈ 1.99e6 rtol = 0.005
+    tether = WindShipOpt.tether_mass(kite, assumptions)
+    @test tether ≈ 1.83e3 rtol = 0.005
+    @test WindShipOpt.consumable_costs(kite, assumptions) ==
+          (0.0, assumptions[:rigid_tether_price] * tether)
+    @test assumptions[:rigid_tether_price] * tether ≈ 3.40e5 rtol = 0.005
+    deck = sum(WindShipOpt.kite_deck_masses(kite.area, kite.max_force, assumptions))
+    @test deck ≈ 27.64e3 rtol = 0.005
+    price, mass = WindShipOpt.rig_costs(kite, assumptions)
+    @test price ≈ 8.55e6 rtol = 0.005
+    @test 1e3mass ≈ deck + kite.airframe.mass + tether
+end
+
+@testset "a VTOL kite's tether is bought with no market factor and worn by its life" begin
+    kite = rigid_test_kite(assumptions)
+    price(inputs) = first(WindShipOpt.rig_costs(kite, inputs))
+    _, tether = WindShipOpt.consumable_costs(kite, assumptions)
+    raised = with_value(assumptions, :rigid_tether_price,
+        assumptions[:rigid_tether_price] + 1.0)
+    @test price(raised) - price(assumptions) ≈ WindShipOpt.tether_mass(kite, assumptions)
+    @test WindShipOpt.wear_cost(kite, assumptions) ≈
+          assumptions[:rigid_upkeep_per_area] * kite.area +
+          tether / assumptions[:tether_lifetime]
+    _, _, annuity = WindShipOpt.rig_costs(kite, assumptions)
+    recovery = WindShipOpt.capital_recovery(assumptions[:discount_rate],
+        assumptions[:kite_lifetime])
+    @test annuity ≈ recovery * (price(assumptions) - tether)
 end
 
 @testset "each launch wears the tether by its bends over drum and sheaves" begin
@@ -5092,8 +5090,7 @@ end
 
 @testset "a rigid wing flies no lower than its loops or a level sweep allow" begin
     hull = Hull(140.0, assumptions)
-    rig = WindShipOpt.rigid_kite_rig(54.0, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(54.0, hull, assumptions; courses=[π / 2])
     model, = WindShipOpt.rigid_kite_model(54.0, assumptions)
     elevation = deg2rad(assumptions[:kite_min_elevation])
     @test rig.min_flight_wind >= WindShipOpt.crosswind_min_wind(model, elevation)
@@ -5144,12 +5141,13 @@ end
     fleet = rigid_test_kite(assumptions)
     capital = first(WindShipOpt.rig_costs(fleet, assumptions))
     airframes = WindShipOpt.rigid_airframe_price(fleet, assumptions)
+    _, tether = WindShipOpt.consumable_costs(fleet, assumptions)
     @test WindShipOpt.rig_maintenance(fleet, capital, raised(:rig_maintenance_fraction)) -
           WindShipOpt.rig_maintenance(fleet, capital, assumptions) ≈
-          0.01 * (capital - airframes)
+          0.01 * (capital - airframes - tether)
     rotors = WindShipOpt.RotorRig(400.0, Hull(140.0, assumptions), assumptions)
     @test WindShipOpt.upkept_price(WindShipOpt.CombinedRig(fleet, rotors), assumptions) ≈
-          airframes
+          airframes + tether
 end
 
 @testset "sizes swept stay within what fits and bracket the given size" begin
@@ -5302,6 +5300,40 @@ end
     @test PaperData.next_sizes(points, grid) ≈ [grid[2], grid[20]]
 end
 
+@testset "the kite's force limit is the one saving most, its range where the saving clearly falls" begin
+    falls = Dict(0.45 => (3.9, 4.1), 0.63 => (-2.0, 4.0), 0.82 => (0.0, 0.0),
+        1.0 => (2.9, 3.1))
+    dates = ("2017-01-15", "2017-07-15")
+    cost(saving) = 10.0 * (1 - saving / 100)
+    table = Dict{String, Vector}("ship" => String[], "limit" => Float64[],
+        "area" => Float64[], "cost" => Float64[])
+    departures = Dict{String, Vector}("ship" => String[], "limit" => Float64[],
+        "area" => Float64[], "date" => String[], "cost" => Float64[])
+    function add!(ship, limit, area, day_savings)
+        push!.((table["ship"], table["limit"], table["area"], table["cost"]),
+            (ship, limit, area, cost(sum(day_savings) / 2)))
+        for (date, saving) in zip(dates, day_savings)
+            push!.((departures["ship"], departures["limit"], departures["area"],
+                    departures["date"], departures["cost"]),
+                (ship, limit, area, date, cost(saving)))
+        end
+    end
+    for ship in ("140 m", "Kamsarmax bulk carrier")
+        add!(ship, 0.0, 0.0, (0.0, 0.0))
+        for (limit, (first_fall, second_fall)) in falls
+            add!(ship, limit, 3200.0, (9.0 - first_fall, 9.0 - second_fall))
+            add!(ship, limit, 1600.0, (1.0, 1.0))
+        end
+    end
+    savings = PaperData.force_limit_savings(table, departures)
+    @test [entry.limit for entry in savings] == [0.45, 0.63, 0.82, 1.0]
+    @test all(entry -> all(==(3200.0), values(entry.areas)), savings)
+    @test [entry.saving for entry in savings] ≈ [5.0, 8.0, 9.0, 6.0]
+    choice = PaperData.chosen_force_limit(savings)
+    @test (choice.value, choice.low, choice.high) == (0.82, 0.45, 1.0)
+    @test choice.errors ≈ [0.1, 3.0, 0.0, 0.1]
+end
+
 @testset "a size search from a guess far off still finds the cheapest size" begin
     grid = PaperData.size_grid(500.0, 64000.0)
     for best in (500.0, 3000.0, 20000.0, 64000.0), guess in (500.0, 4000.0, 64000.0)
@@ -5373,6 +5405,34 @@ end
           sort([Main.assumptions[:e_methanol_price], 40.0, 90.0, 120.0])
 end
 
+@testset "re-pricing the base routes matches routing each e-ammonia price where the routes \
+          stay the same, and the base price's best size is checked at each price" begin
+    base_price = Main.assumptions[:e_ammonia_price]
+    # rig, area, cost and fuel cost at the base price; the large kite burns least fuel, and
+    # the lei kite is missing, as from a run made before it
+    cases = [("none", 0.0, 10.0, 4.0), ("kite", 800.0, 8.0, 2.0),
+        ("kite", 1600.0, 8.5, 1.0), ("wings", 800.0, 9.0, 3.0), ("rotors", 400.0, 9.0, 3.0),
+        ("suction", 400.0, 9.0, 3.0), ("vtol", 80.0, 9.5, 3.5)]
+    prices = first(PaperData.situation_inputs[:e_ammonia_price])
+    lines = [(input, value, case...) for (input, value) in
+             [("base", 0.0); [("e_ammonia_price", price) for price in prices]]
+             for case in cases]
+    factor(value) = value == 0 ? 1.0 : value / base_price
+    table = Dict{String, Vector}("ship" => fill("140 m", length(lines)),
+        "route" => fill("caribbean", length(lines)),
+        "drive" => fill("ammonia", length(lines)),
+        "input" => [line[1] for line in lines], "value" => [line[2] for line in lines],
+        "rig" => [line[3] for line in lines], "area" => [line[4] for line in lines],
+        "cost" => [line[5] + line[6] * (factor(line[2]) - 1) for line in lines],
+        "fuel_cost" => [line[6] * factor(line[2]) for line in lines])
+    savings = PaperData.fuel_method_savings(table)
+    @test length(savings) == length(prices) * (length(unique(first.(cases))) - 1)
+    @test all(isapprox(routed, repriced) for (_, _, _, routed, repriced, _) in savings)
+    # the large kite is cheapest once the price is more than 1.5 times the base
+    short = [(price, rig) for (_, price, rig, routed, _, kept) in savings if kept < routed]
+    @test short == [(price, "kite") for price in prices if price > 1.5base_price]
+end
+
 @testset "ship classes group by cargo on deck, free deck first, each by deadweight" begin
     classes = sort(collect(values(ship_classes())); by=PaperData.deck_order)
     labels = PaperData.deck_label.(classes)
@@ -5429,7 +5489,7 @@ end
 
 @testset "an input prints under its name in words, the rigid kite named only as a prefix" begin
     @test PaperData.input_label(:e_ammonia_price) == "e-ammonia price"
-    @test PaperData.input_label(:rigid_tether_cost) == "rigid kite tether cost"
+    @test PaperData.input_label(:rigid_tether_price) == "rigid kite tether price"
     @test PaperData.input_label(:rotor_max_wind) == "rotor max wind"
     @test PaperData.input_label(:cargo_per_teu) == "cargo per TEU"
     @test PaperData.input_label(:mast_rigid_share) == "mast rigid share"
@@ -5502,15 +5562,29 @@ end
               for name in keys(assumptions.entries) if !(name in goals))
 end
 
+"an 85 m e-methanol coaster with a 400 m² kite"
+kite_design = ShipDesign(:methanol, 85.0; kite_area=400.0)
+kite_trip = round_trip(Ship(kite_design, assumptions; route=:caribbean),
+    corridors..., SyntheticWeather(), [24.0 * 31], assumptions)
+
 @testset "a kite costed on its routes at the goals costs what routing found, and more \
           at today's values" begin
-    kite = ShipDesign(:methanol, 85.0; kite_area=400.0)
-    trip = round_trip(Ship(kite, assumptions; route=:caribbean), corridors...,
-        SyntheticWeather(), [24.0 * 31], assumptions)
-    case = (; design=kite, assumptions, route=:caribbean, corridors)
-    @test PaperData.changed_cost(case, trip) ≈ trip.cost_per_tonne_km
+    case = (; design=kite_design, assumptions, route=:caribbean, corridors)
+    @test PaperData.changed_cost(case, kite_trip) ≈ kite_trip.cost_per_tonne_km
     today = merge(case, (; assumptions=at_today(assumptions)))
-    @test PaperData.changed_cost(today, trip) > trip.cost_per_tonne_km
+    @test PaperData.changed_cost(today, kite_trip) > kite_trip.cost_per_tonne_km
+end
+
+@testset "a kite routed at half its canopy life costs no more than its route at the \
+          full life costed at half" begin
+    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
+    departure = [24.0 * 241]
+    found = round_trip(Ship(kite_design, assumptions; route=:caribbean), corridors...,
+        SyntheticWeather(), departure, assumptions)
+    again = round_trip(Ship(kite_design, shorter; route=:caribbean), corridors...,
+        SyntheticWeather(), departure, shorter)
+    case = (; design=kite_design, assumptions=shorter, route=:caribbean, corridors)
+    @test again.cost_per_tonne_km <= PaperData.changed_cost(case, found)
 end
 
 @testset "a change of only what a route costs is recosted on the base route, its fuel \
@@ -5520,14 +5594,11 @@ end
     @test PaperData.cost_only(longer)
     @test !PaperData.cost_only(with_value(assumptions, :kite_max_force_per_area, 1.0))
     @test !PaperData.cost_only(with_value(assumptions, :rotor_out_of_service, 0.1))
-    kite = ShipDesign(:methanol, 85.0; kite_area=400.0)
-    trip = round_trip(Ship(kite, assumptions; route=:caribbean), corridors...,
-        SyntheticWeather(), [24.0 * 31], assumptions)
-    case = (; design=kite, assumptions=longer, route=:caribbean, corridors)
-    recosted = PaperData.recosted_trip(case, trip)
-    @test recosted.cost_per_tonne_km ≈ PaperData.changed_cost(case, trip)
-    @test recosted.cost_per_tonne_km < trip.cost_per_tonne_km
-    @test recosted.fuel_per_tonne_km == trip.fuel_per_tonne_km
+    case = (; design=kite_design, assumptions=longer, route=:caribbean, corridors)
+    recosted = PaperData.recosted_trip(case, kite_trip)
+    @test recosted.cost_per_tonne_km ≈ PaperData.changed_cost(case, kite_trip)
+    @test recosted.cost_per_tonne_km < kite_trip.cost_per_tonne_km
+    @test recosted.fuel_per_tonne_km == kite_trip.fuel_per_tonne_km
     @test isempty(recosted.departures)
     @test_throws ArgumentError PaperData.recosted_trips(
         [merge(case, (; assumptions=with_value(assumptions, :kite_max_wind, 20.0)))],
@@ -5610,6 +5681,24 @@ end
     end
 end
 
+@testset "every check has an evidence level and every other row a goal or an estimate" begin
+    rows = PaperData.evidence_rows()
+    levels = [row.level for row in rows if !isnothing(row.level)]
+    @test all(in(eachindex(PaperData.evidence_levels)), levels)
+    @test all(row -> row.part in first.(PaperData.evidence_parts), rows)
+    others = [input for row in rows if isnothing(row.level) for input in row.inputs]
+    @test !isempty(others) &&
+          all(in(("goal", "estimate")), PaperData.evidence_kind.(others))
+end
+
+@testset "a check far below the sizes used counts as first principles alone" begin
+    tank = (level=2, sizes=nothing)
+    flown = (level=1, sizes=(100.0, 300.0))
+    @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
+    @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
+    @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
 @testset "the development table shows every input of the development study" begin
     @test all(entry -> entry.rig in first.(PaperData.development_groups),
         PaperData.development_inputs)
@@ -5647,8 +5736,7 @@ end
     hull = Hull(ship_classes()["Neo-Panamax container ship"], assumptions)
     @test WindShipOpt.largest_rigid_kite_area(hull, assumptions) ≈
           hull.beam^2 / assumptions[:rigid_aspect_ratio]
-    rig = WindShipOpt.rigid_kite_rig(80.0, hull, assumptions; courses=[π / 2],
-        side_weights=[0.0])
+    rig = WindShipOpt.rigid_kite_rig(80.0, hull, assumptions; courses=[π / 2])
     @test rig.attach_position ≈ WindShipOpt.launch_mast_position(hull, assumptions)
 end
 
@@ -5666,14 +5754,15 @@ end
 
 @testset "an LEI canopy is one skin and its tubes, priced as a ram-air canopy" begin
     frame, area = WindShipOpt.TubeFrame(), 200.0
-    rating = assumptions[:lei_max_force_per_area] /
-             assumptions[:canopy_cloth_reference_force]
+    aspect_ratio = assumptions[:lei_aspect_ratio]
+    load_path = WindShipOpt.load_path_mass(assumptions, area, aspect_ratio,
+        assumptions[:lei_max_force_per_area])
     weight = assumptions[:canopy_cloth_weight]
     tubes = WindShipOpt.tube_mass(assumptions, area)
     surface = assumptions[:lei_tube_surface]
-    canopy = WindShipOpt.Canopy(assumptions, area, frame)
+    canopy = WindShipOpt.Canopy(assumptions, area, aspect_ratio, frame)
     @test canopy.mass_per_area ≈ 1e-3assumptions[:lei_flat_area_ratio] * weight +
-                                 assumptions[:canopy_mass_overhead] * rating + tubes
+                                 load_path + tubes
     price(weight) = WindShipOpt.cloth_price(assumptions, weight)
     @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
                                  assumptions[:lei_flat_area_ratio] * price(weight) +
@@ -5711,28 +5800,31 @@ end
     rig = KiteRig(200.0, assumptions[:lei_aspect_ratio], hull, assumptions;
         courses=[π / 2], frame=WindShipOpt.TubeFrame())
     @test rig.airframe isa WindShipOpt.TubeFrame
+    ram_air = uniform_kite(hull, assumptions; rig.area, rig.max_force)
     @test WindShipOpt.rig_price_parts(rig, assumptions) ==
-          WindShipOpt.kite_price_parts(rig.area, rig.max_force, assumptions)
+          WindShipOpt.rig_price_parts(ram_air, assumptions)
     canopy, = WindShipOpt.consumable_costs(rig, assumptions)
     @test canopy ≈ WindShipOpt.canopy_price(assumptions, rig.area, rig.aspect_ratio,
         rig.airframe) * rig.area
     @test WindShipOpt.kite_mass(rig, assumptions) ≈
-          WindShipOpt.Canopy(assumptions, rig.area, rig.airframe).mass_per_area * rig.area +
+          WindShipOpt.Canopy(assumptions, rig.area, rig.aspect_ratio,
+              rig.airframe).mass_per_area * rig.area +
           1e-3assumptions[:control_unit_mass_per_force] * rig.max_force
 end
 
 @testset "a single-skin canopy is one skin and more bridle, sewn as a ram-air canopy" begin
-    canopy = WindShipOpt.Canopy(assumptions, 500.0, WindShipOpt.SingleSkin())
-    rating = WindShipOpt.force_rating(assumptions)
+    aspect_ratio = assumptions[:kite_aspect_ratio]
+    canopy = WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio, WindShipOpt.SingleSkin())
+    load_path = WindShipOpt.load_path_mass(assumptions, 500.0, aspect_ratio,
+        assumptions[:kite_max_force_per_area])
     skin = assumptions[:canopy_flat_area_ratio]
     weight = assumptions[:canopy_cloth_weight]
     @test canopy.mass_per_area ≈ 1e-3skin * weight +
-                                 assumptions[:single_skin_line_ratio] *
-                                 assumptions[:canopy_mass_overhead] * rating
+                                 assumptions[:single_skin_line_ratio] * load_path
     @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
                                  skin * WindShipOpt.cloth_price(assumptions, weight)
     @test canopy.mass_per_area <
-          WindShipOpt.Canopy(assumptions, 500.0, assumptions[:kite_aspect_ratio]).mass_per_area
+          WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio).mass_per_area
 end
 
 @testset "a single-skin kite flies the ram-air polar at its lower glide ratio" begin
@@ -5750,10 +5842,12 @@ end
     rig = KiteRig(300.0, assumptions[:kite_aspect_ratio], PAPER_HULL, assumptions;
         courses=[π / 2], frame=WindShipOpt.SingleSkin())
     @test WindShipOpt.kite_mass(rig, assumptions) ≈
-          WindShipOpt.Canopy(assumptions, rig.area, rig.airframe).mass_per_area * rig.area +
+          WindShipOpt.Canopy(assumptions, rig.area, rig.aspect_ratio,
+              rig.airframe).mass_per_area * rig.area +
           1e-3assumptions[:control_unit_mass_per_force] * rig.max_force
+    ram_air = uniform_kite(PAPER_HULL, assumptions; rig.area, rig.max_force)
     @test WindShipOpt.rig_price_parts(rig, assumptions) ==
-          WindShipOpt.kite_price_parts(rig.area, rig.max_force, assumptions)
+          WindShipOpt.rig_price_parts(ram_air, assumptions)
     @test_throws ArgumentError WindShipOpt.design_rig(
         ShipDesign(:vlsfo, 140.0; single_skin_kite_area=300.0, rotor_area=400.0),
         PAPER_HULL, assumptions)
@@ -6255,6 +6349,17 @@ function recorded_names(recording, node)
     return union((recorded_names(recording, operand) for operand in operands)...)
 end
 
+@testset "an exported search lists water nodes stage by stage in codes the site reads" begin
+    water = BitMatrix([1 0 1; 1 1 0])
+    @test PaperData.water_nodes(water) == CartesianIndex.([(1, 1), (1, 3), (2, 1), (2, 2)])
+    @test PaperData.search_code(0, NaN) == "AA"
+    @test PaperData.search_code(1, NaN) == "AB"
+    @test PaperData.search_code(2, NaN) == "AC"
+    @test PaperData.search_code(2, 0.0) == "DL"
+    @test PaperData.search_code(2, 2.5) == "Dk"
+    @test PaperData.search_code(2, 1e6) == "__"
+end
+
 @testset "an exported passage keeps the routed track and the rig's frame" begin
     @test PaperData.wind_side(-10.0, 0.0, 0.0) == 1
     @test PaperData.wind_side(10.0, 0.0, 0.0) == -1
@@ -6288,7 +6393,7 @@ end
     leg = route(outbound, routing, weather, 24.0 * 31; time_cost=300.0)
     trace = LegTrace(table, leg, weather, 24.0 * 31)
     case = (; index=0, ship, patterns=nothing)
-    exported = PaperData.recorded_leg(case, leg, trace, "out", 0, 24.0 * 31)
+    exported = PaperData.recorded_leg(case, leg, trace, (;), "out", 0, 24.0 * 31)
     @test exported.columns.lat == round.(Int, trace.lat .* 100)
     @test exported.columns.lon == round.(Int, trace.lon .* 100)
     port_of_north = PaperData.wind_side.(trace.wind_east, trace.wind_north, trace.course)
@@ -6296,6 +6401,18 @@ end
           round.(Int, rad2deg.(port_of_north .* trace.apparent_angle))
     @test any(<(0), exported.columns.apparent_angle) &&
           any(>(0), exported.columns.apparent_angle)
+    (; thrust, net_thrust, deck_wind, deck_angle, apparent_wind, apparent_angle) =
+        exported.columns
+    @test all(net_thrust .<= thrust) && any(net_thrust .< thrust)
+    @test sign.(deck_angle) == sign.(apparent_angle)
+    bare = ShipDesign(:methanol, 85.0)
+    bare_routing = shared_route_table(bare)
+    bare_leg = route(outbound, bare_routing, weather, 24.0 * 31; time_cost=300.0)
+    bare_trace = LegTrace(bare_routing.table, bare_leg, weather, 24.0 * 31)
+    on_deck = PaperData.recorded_leg((; index=0, ship=Ship(bare, assumptions),
+            patterns=nothing), bare_leg, bare_trace, (;), "out", 0, 24.0 * 31).columns
+    @test on_deck.deck_wind == on_deck.apparent_wind &&
+          on_deck.deck_angle == on_deck.apparent_angle
     @test all(abs(spin) <= 400 for spin in exported.columns.trim.spin)
 end
 
@@ -6305,19 +6422,27 @@ end
     outbound, inbound = corridors
     weather = SyntheticWeather()
     departure = 24.0 * 31
-    out = route(outbound, routing, weather, departure; time_cost=300.0)
+    out_record, back_record = SearchRecord(), SearchRecord()
+    out = route(outbound, routing, weather, departure; time_cost=300.0, record=out_record)
     back_departure = departure +
                      WindShipOpt.turnaround_hours(routing.table.ship, outbound, assumptions)
-    back = route(inbound, routing, weather, back_departure; time_cost=300.0)
+    back = route(inbound, routing, weather, back_departure; time_cost=300.0,
+        record=back_record)
     trip = (; out, back, departure, back_departure,
         out_trace=LegTrace(routing.table, out, weather, departure),
-        back_trace=LegTrace(routing.table, back, weather, back_departure))
+        back_trace=LegTrace(routing.table, back, weather, back_departure),
+        out_search=PaperData.leg_search(out_record, outbound, out, weather, departure,
+            outbound),
+        back_search=PaperData.leg_search(back_record, inbound, back, weather,
+            back_departure, outbound))
     case = (; index=2, ship=Ship(design, assumptions), patterns=nothing)
     recorded = PaperData.recorded_round_trip(case, trip, 3)
     @test [leg.direction for leg in recorded.legs] == ["out", "back"]
     @test all(leg.design == 2 && leg.departure == 2 for leg in recorded.legs)
     @test [leg.start for leg in recorded.legs] == [departure, back_departure]
     @test recorded.span == (departure, back_departure + back.duration)
+    nodes = length(PaperData.water_nodes(outbound.water))
+    @test all(length(leg.search) == 2 * nodes for leg in recorded.legs)
 end
 
 @testset "a kite's recorded pattern flies on the lee side in the ship's frame" begin
@@ -6373,45 +6498,6 @@ end
     @test (lossy.cost_per_tonne_km - base.cost_per_tonne_km) * tonne_km ≈
           0.5rig.count * WindShipOpt.crash_cost(rig, assumptions) * hours /
           (8760assumptions[:availability])
-end
-
-@testset "switching windage off removes the wind load" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    function force(windage)
-        load = WindShipOpt.wind_force(windage, ship.env, 15.0, π / 3, 5.0)
-        return [getfield(load, name) for name in fieldnames(typeof(load))]
-    end
-    @test any(component -> abs(component) > 1.0, force(ship.windage))
-    @test all(component -> abs(component) < 1e-6,
-        force(PaperData.simplified_ship(ship, :windage).windage))
-end
-
-@testset "a free side force leaves the rig's side force without leeway or rudder drag" begin
-    ship = Ship(ShipDesign(:ammonia, 140.0), PaperData.assumptions)
-    force = RigForce(1e5, 3e5, 3e6, -2e6)
-    drag(balance) = balance.leeway_drag + balance.rudder_drag
-    free = PaperData.simplified_ship(ship, :side_force)
-    @test drag(WindShipOpt.HullBalance(ship, 6.0, force, 0.0)) > 0
-    @test drag(WindShipOpt.HullBalance(free, 6.0, force, 0.0)) == 0
-    @test WindShipOpt.HullBalance(PaperData.simplified_ship(ship, :weak_hull), 6.0,
-        force, 0.0).leeway > WindShipOpt.HullBalance(ship, 6.0, force, 0.0).leeway
-end
-
-@testset "a model part the study's recorded run predates prints stale until it reruns" begin
-    run = mktempdir()
-    rigs = ["none", PaperData.rig_names...]
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs)))
-    @eval PaperData study_file(study, name) = joinpath($run, name)
-    @test PaperData.study_holds(PaperData.switched(:none))
-    @test !PaperData.study_holds(PaperData.switched(:side_force))
-    write(joinpath(run, "model_parts.csv"), "ship,rig,part,cost\n",
-        join(("140 m,$rig,none,1.0\n" for rig in rigs[1:(end - 1)])))
-    @test !PaperData.study_holds(PaperData.switched(:none))
-    @test all(==("\\stale{model_parts}{}") ∘ last, PaperData.side_force_numbers())
-    @test length(PaperData.side_force_numbers()) == 2length(PaperData.side_force_rigs)
-    @eval PaperData study_file(study, name) = joinpath($run, "missing", name)
-    @test_throws ErrorException PaperData.study_holds(PaperData.switched(:side_force))
 end
 
 @testset "the pattern data has rows only where the kite flies or holds still" begin

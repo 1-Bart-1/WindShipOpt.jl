@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as THREE from "three";
-import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -11,7 +10,8 @@ import { feature, mesh } from "topojson-client";
 import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree, pageOrbitControls } from "./scene";
+import { figureColours } from "../paper";
+import { disposeTree, OrbitScene } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
 export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector3 {
@@ -53,12 +53,19 @@ function coastlines(colour: string): THREE.LineSegments {
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
+/** A white disc on a clear square, the shape of a corridor's nodes. */
+function discTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  context.arc(16, 16, 15, 0, 2 * Math.PI);
+  context.fill();
+  return new THREE.CanvasTexture(canvas);
+}
+
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
-export class GlobeScene {
-  private scene = new THREE.Scene();
-  private camera: THREE.PerspectiveCamera;
-  private renderer: THREE.WebGLRenderer;
-  private controls: OrbitControls;
+export class GlobeScene extends OrbitScene {
   private track?: Line2;
   private reference?: Line2;
   private events: THREE.Object3D[] = [];
@@ -68,16 +75,16 @@ export class GlobeScene {
   private material: LineMaterial;
   private referenceMaterial: LineMaterial;
   private dummy = new THREE.Object3D();
+  /** Where the camera stands before the viewer turns the globe. */
+  private home = new THREE.Vector3(0, 0, 4.2);
+  private corridor?: THREE.Points;
+  private window: Line2;
+  private windowMaterial: LineMaterial;
 
-  constructor(private host: HTMLElement) {
+  constructor(host: HTMLElement) {
+    super(host, 30, 0.1, 20);
     const { clientWidth, clientHeight } = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(clientWidth, clientHeight);
-    host.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(30, clientWidth / clientHeight, 0.1, 20);
-    this.camera.position.set(0, 0, 4.2);
-    this.controls = pageOrbitControls(this.camera, this.renderer.domElement);
+    this.camera.position.copy(this.home);
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
@@ -86,20 +93,48 @@ export class GlobeScene {
     this.scene.add(sphere, coastlines(brandColour("ink")));
     this.material = new LineMaterial({ color: new THREE.Color(brandColour("orange")), linewidth: 4, resolution: new THREE.Vector2(clientWidth, clientHeight) });
     this.referenceMaterial = new LineMaterial({ color: new THREE.Color(brandColour("ink")), linewidth: 1.5, opacity: 0.5, transparent: true, dashed: true, dashSize: 0.02, gapSize: 0.015, resolution: new THREE.Vector2(clientWidth, clientHeight) });
-    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("rust") }));
+    this.windowMaterial = new LineMaterial({ color: new THREE.Color(figureColours.accent), linewidth: 2, resolution: new THREE.Vector2(clientWidth, clientHeight) });
+    this.window = new Line2(new LineGeometry(), this.windowMaterial);
+    this.window.visible = false;
+    this.scene.add(this.window);
+    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
     hull.rotation.x = Math.PI / 2;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: brandColour("rust") }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: brandColour("ink") }));
     this.ship.add(hull, ring);
     this.scene.add(this.ship);
   }
 
-  resize() {
+  override resize() {
+    super.resize();
     const { clientWidth, clientHeight } = this.host;
-    this.camera.aspect = clientWidth / clientHeight;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(clientWidth, clientHeight);
     this.material.resolution.set(clientWidth, clientHeight);
     this.referenceMaterial.resolution.set(clientWidth, clientHeight);
+    this.windowMaterial.resolution.set(clientWidth, clientHeight);
+  }
+
+  /** Draw the nodes of a corridor at `points`, each `size` across on the unit sphere, in their colours; none where undefined. */
+  showCorridor(points: { lat: number; lon: number; colour: string }[] | undefined, size: number) {
+    if (this.corridor) {
+      this.scene.remove(this.corridor);
+      disposeTree(this.corridor);
+    }
+    this.corridor = undefined;
+    if (!points) return;
+    const geometry = new THREE.BufferGeometry().setFromPoints(points.map(({ lat, lon }) => surfacePoint(lat, lon, 1.001)));
+    const colour = new THREE.Color();
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(points.flatMap((point) => colour.set(point.colour).toArray()), 3));
+    this.corridor = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, map: discTexture(), alphaTest: 0.5 }));
+    this.scene.add(this.corridor);
+  }
+
+  /** Draw the frame of the router's window through `outline`, longitude and latitude [deg]; none where undefined. */
+  showWindow(outline: [number, number][] | undefined) {
+    this.window.visible = Boolean(outline);
+    if (!outline) return;
+    this.window.geometry.dispose();
+    const geometry = new LineGeometry();
+    geometry.setPositions(outline.flatMap(([lon, lat]) => surfacePoint(lat, lon, 1.003).toArray()));
+    this.window.geometry = geometry;
   }
 
   private polyline(leg: Leg, material: LineMaterial): Line2 {
@@ -139,8 +174,13 @@ export class GlobeScene {
       return marker;
     });
     const middle = Math.floor(leg.columns.lat.length / 2);
-    const target = surfacePoint(leg.columns.lat[middle] / 100, leg.columns.lon[middle] / 100, this.camera.position.length());
-    this.camera.position.copy(target);
+    this.home = surfacePoint(leg.columns.lat[middle] / 100, leg.columns.lon[middle] / 100, this.home.length());
+    this.resetView();
+  }
+
+  /** Turn the globe back to the view over the middle of the passage shown. */
+  resetView() {
+    this.camera.position.copy(this.home);
     this.controls.update();
   }
 
@@ -194,17 +234,5 @@ export class GlobeScene {
       }
     }
     this.arrows!.instanceMatrix.needsUpdate = true;
-  }
-
-  render() {
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  dispose() {
-    disposeTree(this.scene);
-    this.controls.dispose();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
   }
 }

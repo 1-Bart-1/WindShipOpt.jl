@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { paperInputs } from "./paper";
 import { evaluate, type RecordedNode } from "./recording";
 
 /**
@@ -9,10 +10,10 @@ import { evaluate, type RecordedNode } from "./recording";
  */
 export type Input = { value: number; low: number; high: number; unit: string; today: number; source?: string; estimate?: boolean };
 
-/** What `input` is, for a reader: its source without the citation key, or that it is an estimate. */
+/** What `input` is, for a reader: its source without its citation keys, or that it is an estimate. */
 export function inputOrigin(input: Input): string | undefined {
   if (input.estimate) return "estimate";
-  return input.source?.replace(/^@[\w-]+(?: \[[^\]]*\])?:\s*/, "") || undefined;
+  return input.source?.replace(/@[\w-]+(?: \[[^\]]*\])?:?\s*/g, "").trim() || undefined;
 }
 
 export type Design = {
@@ -28,7 +29,7 @@ export type Design = {
    * recorded nodes of the cost per tonne-km [USD] and the savings [%]; null where the ship
    * without a rig to save against cannot sail the route
    */
-  nodes: { cost: number; saving: number | null; ammonia_saving: number | null; vlsfo_saving: number | null };
+  nodes: { cost: number; ammonia_saving: number | null; vlsfo_saving: number | null };
 };
 
 /** The explorer data the Julia model exports: explorer.json. */
@@ -48,12 +49,29 @@ export type ExplorerData = {
   check: { changes: Record<string, number>; costs: number[] };
 };
 
+/**
+ * `data` with each input's value known today, source and estimate mark taken from the paper's
+ * inputs where its run did not export them; an input with no value known today has its own.
+ */
+export function completed(data: ExplorerData): ExplorerData {
+  const inputs = Object.fromEntries(Object.entries(data.inputs).map(([name, input]) => {
+    const paper = paperInputs[name] ?? {};
+    return [name, { ...input, today: input.today ?? paper.today ?? input.value, source: input.source ?? paper.source, estimate: input.estimate ?? paper.estimate }];
+  }));
+  return { ...data, inputs };
+}
+
 export const rigs = ["wings", "rotors", "suction", "kite", "lei", "vtol"] as const;
 
 /** The rigs of `rigs` that `data` holds a design of: those the paper compares. */
 export const shownRigs = (data: ExplorerData) =>
   rigs.filter((rig) => data.designs.some((design) => design.rig === rig));
 export const drives = ["vlsfo", "ammonia"] as const;
+export type Drive = (typeof drives)[number];
+
+/** The drives of `drives` that `data` prices a design on; a run older than the paper's fuels lacks some. */
+export const pricedDrives = (data: ExplorerData) =>
+  drives.filter((drive) => data.designs.some((design) => design.drive === drive));
 
 /** What each drive of `drives` burns, in words. */
 export const driveLabels: Record<string, string> = {
@@ -71,26 +89,6 @@ export const deckGroups = (data: ExplorerData) => {
   ];
 };
 
-/** Name of the recorded input of the cargo value of class `name`. */
-export const cargoInput = (name: string) => `cargo_value:${name}`;
-
-/**
- * Values by input name: `changes`, with each class's cargo value at `cargoFactor` times its
- * base.
- */
-export function inputValues(
-  data: ExplorerData,
-  changes: Record<string, number>,
-  cargoFactor: number,
-): Record<string, number> {
-  const values = { ...changes };
-  for (const { name } of data.classes) {
-    const cargo = data.inputs[cargoInput(name)];
-    if (cargo) values[cargoInput(name)] = cargoFactor * cargo.value;
-  }
-  return values;
-}
-
 /** A design with its cost and savings at the reader's inputs. */
 export type Outcome = {
   design: Design;
@@ -103,15 +101,14 @@ export type Outcome = {
 /** Value of `node` in the evaluated recording `values`, NaN for no node. */
 const valueAt = (values: Float64Array, node: number | null) => (node === null ? NaN : values[node]);
 
-/** Every design's outcome at the evaluated recording `values`. */
+/** Every design's outcome at the evaluated recording `values`, its saving on the fuel it burns. */
 export const outcomes = (data: ExplorerData, values: Float64Array): Outcome[] =>
-  data.designs.map((design) => ({
-    design,
-    cost: values[design.nodes.cost],
-    saving: valueAt(values, design.nodes.saving),
-    ammoniaSaving: valueAt(values, design.nodes.ammonia_saving),
-    vlsfoSaving: valueAt(values, design.nodes.vlsfo_saving),
-  }));
+  data.designs.map((design) => {
+    const ammoniaSaving = valueAt(values, design.nodes.ammonia_saving);
+    const vlsfoSaving = valueAt(values, design.nodes.vlsfo_saving);
+    const saving = design.drive === "vlsfo" ? vlsfoSaving : ammoniaSaving;
+    return { design, cost: values[design.nodes.cost], saving, ammoniaSaving, vlsfoSaving };
+  });
 
 /** Evaluated recording of `data` at the input `values`. */
 export const evaluated = (data: ExplorerData, values: Record<string, number>) =>

@@ -722,38 +722,19 @@ function optimal_pattern(problem::PatternProblem, starts,
     return best_search(problem, candidates[best])
 end
 
-"most Nelder-Mead runs of 200 iterations one pattern search makes from a start"
-const SEARCH_RUNS = ScopedValue(1)
-
-"""
-    restarted_search(problem, start)
-
-Minimum and minimiser of Nelder-Mead runs of 200 iterations from `start`, each run after
-the first started afresh at the last one's minimum, until a run finds nothing lower or
-after [`SEARCH_RUNS`](@ref) runs.
-"""
-function restarted_search(problem::PatternProblem, start)
-    value, parameters = Inf, start
-    for _ in 1:SEARCH_RUNS[]
-        result = Optim.optimize(problem, parameters, Optim.NelderMead(),
-            Optim.Options(iterations=200))
-        Optim.minimum(result) < value || break
-        value, parameters = Optim.minimum(result), Optim.minimizer(result)
-    end
-    return value, parameters
-end
-
 """
     best_search(problem, starts)
 
-[`PatternForce`](@ref) and parameters of the best [`restarted_search`](@ref) from
+[`PatternForce`](@ref) and parameters of the best Nelder-Mead run of 200 iterations from
 `starts`, with `NO_PATTERN` and the first start where none flies.
 """
 function best_search(problem::PatternProblem, starts)
     (; model) = problem
     best_force, best_value, best_parameters = NO_PATTERN, Inf, first(starts)
     for start in search_starts(problem, starts)
-        found, parameters = restarted_search(problem, start)
+        result = Optim.optimize(problem, start, Optim.NelderMead(),
+            Optim.Options(iterations=200))
+        found, parameters = Optim.minimum(result), Optim.minimizer(result)
         found < min(best_value, UNFLYABLE) || continue
         force = PatternForce(model, flight_pattern(model, parameters), problem.wind_speed,
             problem.max_tension)
@@ -840,16 +821,15 @@ end
 Best pattern force for each apparent wind speed, course and side weight, warm-starting
 each speed from the next stronger one. A kite seen before reuses its table: from this
 session, or from the disk cache in output/pattern_tables/, keyed by every field of the
-kite model, the [`SEARCH_RUNS`](@ref) and the source of this file, so that a change to any
-of them computes the tables afresh. Threads and processes asking for the same table
-together wait for one computation of it.
+kite model and the source of this file, so that a change to either computes the tables
+afresh. Threads and processes asking for the same table together wait for one computation
+of it.
 """
 function pattern_table(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
     key = ((getfield(model, name) for name in fieldnames(KiteModel) if name != :polar)...,
         model.polar.angle_of_attack, model.polar.lift, model.polar.drag, max_force,
-        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights,
-        SEARCH_RUNS[])
+        assumptions[:kite_min_elevation], wind_speeds, courses, side_weights)
     table = lock(PATTERN_LOCK) do
         get!(() -> Threads.@spawn(load_pattern_table(model, max_force, assumptions,
                 wind_speeds, courses, side_weights, pattern_table_path(key))),
@@ -893,7 +873,7 @@ const PATTERN_LOCK_AGE = 60.0
 
 The [`PatternForce`](@ref) and the pattern or still kite of the [`kite_state`](@ref) at
 each wind speed, course and side weight, threaded over the courses and side weights
-([`solved_column`](@ref)).
+([`solved_column`](@ref)), each then taking the [`best_found`](@ref) at its wind speed.
 """
 function solved_patterns(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
         courses, side_weights)
@@ -905,7 +885,9 @@ function solved_patterns(model::KiteModel, max_force, assumptions::Assumptions, 
         forces[:, j, k], states[:, j, k] = solved_column(model, max_force, assumptions,
             wind_speeds, courses[j], side_weights[k], flyable)
     end
-    return forces, states
+    found = best_found(model, max_force, assumptions, wind_speeds, courses, side_weights,
+        forces)
+    return forces[found], states[found]
 end
 
 """
@@ -914,7 +896,8 @@ end
 
 The [`PatternForce`](@ref) table of [`pattern_table`](@ref), threaded over its courses and
 side weights: each column of wind speeds read from the directory `columns` where it is
-stored, else solved ([`solved_column`](@ref)) and stored there.
+stored, else solved ([`solved_column`](@ref)) and stored there, each entry then taking
+the [`best_found`](@ref) at its wind speed.
 """
 function compute_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights, columns)
@@ -927,7 +910,35 @@ function compute_pattern_table(model::KiteModel, max_force, assumptions::Assumpt
             assumptions, wind_speeds, courses[j], side_weights[k], flyable)))
         forces[:, j, k] = read_pattern_table(path, (length(wind_speeds),))
     end
-    return forces
+    return forces[best_found(model, max_force, assumptions, wind_speeds, courses,
+        side_weights, forces)]
+end
+
+"""
+    best_found(model, max_force, assumptions, wind_speeds, courses, side_weights, forces)
+
+Index into `forces`, a table over `wind_speeds`, `courses` and `side_weights` as
+[`solved_column`](@ref) fills it, of the pattern each entry takes: of all the patterns the
+table holds at its wind speed, the one that best meets its own objective and pulls forward
+on its course, or its own where none beats it.
+"""
+function best_found(model::KiteModel, max_force, assumptions::Assumptions, wind_speeds,
+        courses, side_weights, forces)
+    min_elevation = deg2rad(assumptions[:kite_min_elevation])
+    found = collect(CartesianIndices(forces))
+    for index in eachindex(found)
+        i, j, k = Tuple(found[index])
+        problem = PatternProblem(model, max_force, min_elevation, wind_speeds[i],
+            courses[j], side_weights[k])
+        best = objective(problem, forces[index])
+        for candidate in CartesianIndices((i:i, axes(forces, 2), axes(forces, 3)))
+            value = objective(problem, forces[candidate])
+            value < best && first(course_force(problem, forces[candidate])) > 0 ||
+                continue
+            found[index], best = candidate, value
+        end
+    end
+    return found
 end
 
 "each pair of a course index and a side-weight index of a pattern table"

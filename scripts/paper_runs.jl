@@ -158,12 +158,13 @@ Settings of [`fidelities`](@ref) at the fidelity of the run in use.
 run_settings() = fidelities[paper_run.fidelity]
 
 """
-    sampled_departures()
+    sampled_departures(fidelity=paper_run.fidelity)
 
 The departures the studies average over: every `departure_step`-th one of
-`paper_departures` at the run's fidelity.
+`paper_departures` at `fidelity`, by default the run's.
 """
-sampled_departures() = paper_departures[1:run_settings().departure_step:end]
+sampled_departures(fidelity=paper_run.fidelity) =
+    paper_departures[1:fidelities[fidelity].departure_step:end]
 
 """
     sensitivity_departures()
@@ -283,6 +284,9 @@ paper/study_runs.toml.
 """
 study_file(study, name) =
     joinpath(runs_directory, TOML.parsefile(study_runs_path)[string(study)]["run"], name)
+
+"whether the run recorded for method study `study` in paper/study_runs.toml is not final"
+study_draft(study) = TOML.parsefile(study_runs_path)[string(study)]["fidelity"] != "final"
 
 """
     record_study(study)
@@ -465,14 +469,17 @@ function check_final_commit()
 end
 
 """
-    run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
+    run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing,
+              assumptions_of=nothing)
 
 Run `steps` at `fidelity` in a new or resumed run as [`paper`](@ref) does, or without a run,
-reading `source` first, when all of them are among the figure and table steps `outputs`. A
-step of `outputs` that fails leaves the steps after it to run; return the name of each such
-step with its error.
+reading `source` first, when all of them are among the figure and table steps `outputs`;
+each on the assumptions `assumptions_of(name)` gives where that is a function. A step of
+`outputs` that fails leaves the steps after it to run; return the name of each such step
+with its error.
 """
-function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing)
+function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothing,
+                   assumptions_of=nothing)
     haskey(fidelities, fidelity) || throw(ArgumentError("no fidelity $fidelity"))
     outputs_only = all(in(outputs), first.(steps))
     outputs_only || isnothing(source) ||
@@ -481,6 +488,7 @@ function run_steps(steps, outputs; fidelity, resume, only=nothing, source=nothin
                        open_run(fidelity, first.(steps), resume; only)
     failed = Pair{Symbol, String}[]
     for (name, step) in steps
+        isnothing(assumptions_of) || (global assumptions = assumptions_of(name))
         if step_done(paper_run, name)
             println("step ", name, " already done")
         elseif name in outputs
@@ -718,8 +726,9 @@ Directory in the case store of the round trips of `case` over `departures`, name
 of the inputs of the trip other than its assumptions and the code.
 """
 case_directory(case, departures) = joinpath(cases_directory,
+    # :none stood for the whole model, and keeps the names of the stored cases
     content_hash((case.design, case.route, case.scale, case.course, case.forecast,
-        case.held_knots, case.part, departures, weather_name)))
+        case.held_knots, :none, departures, weather_name)))
 
 """
     departure_directory(directory, departure)

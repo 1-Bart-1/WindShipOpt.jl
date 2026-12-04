@@ -15,14 +15,15 @@ struct Canopy{C <: Real}
 end
 
 """
-    force_rating(assumptions, force_per_area=assumptions[:kite_max_force_per_area])
+    load_path_mass(assumptions, area, aspect_ratio, force_per_area)
 
-Force limit `force_per_area` [kN/m^2] over the `canopy_cloth_reference_force` that the
-canopy's mass overhead is stated at [-].
+Mass [kg/m^2] per projected m^2 of what carries the load from the cloth of a soft kite of
+projected `area` [m^2] and projected `aspect_ratio` to its tether at the force limit
+`force_per_area` [kN/m^2]: bridle lines, line attachments, load tapes and reinforcements,
+`canopy_load_path_mass` per kN/m^2 and per m of projected span.
 """
-force_rating(assumptions::Assumptions,
-    force_per_area=assumptions[:kite_max_force_per_area]) =
-    force_per_area / assumptions[:canopy_cloth_reference_force]
+load_path_mass(assumptions::Assumptions, area, aspect_ratio, force_per_area) =
+    assumptions[:canopy_load_path_mass] * force_per_area * sqrt(area * aspect_ratio)
 
 """
     cloth_area_ratio(assumptions)
@@ -35,15 +36,14 @@ cloth_area_ratio(assumptions::Assumptions) = assumptions[:canopy_flat_area_ratio
      assumptions[:canopy_rib_cloth_ratio] * assumptions[:canopy_chord_cells])
 
 """
-    skin_tension(assumptions, cell_width, force_per_area)
+    skin_tension(assumptions, cell_width)
 
 Peak tension [N/m] of the top skin near the leading edge of cells `cell_width` [m] wide at
-the force limit `force_per_area` [kN/m^2], by default `kite_max_force_per_area`: that
-pressure times the radius it bulges to.
+the force limit `kite_max_force_per_area`: that pressure times the radius it bulges to.
 """
-skin_tension(assumptions::Assumptions, cell_width,
-    force_per_area=assumptions[:kite_max_force_per_area]) =
-    1e3force_per_area * assumptions[:canopy_leading_edge_pressure_ratio] *
+skin_tension(assumptions::Assumptions, cell_width) =
+    1e3assumptions[:kite_max_force_per_area] *
+    assumptions[:canopy_leading_edge_pressure_ratio] *
     assumptions[:canopy_skin_radius_ratio] * cell_width
 
 """
@@ -106,18 +106,19 @@ function sewing_cost(assumptions::Assumptions)
 end
 
 """
-    Canopy(assumptions, area, aspect_ratio)
+    Canopy(assumptions, area, aspect_ratio, frame=nothing)
 
-[`Canopy`](@ref) of a kite of projected `area` [m^2] and projected `aspect_ratio`: its
-[`cloth_area_ratio`](@ref) of its [`cloth_weight`](@ref) at its mean chord plus the mass
-overhead of seams, tapes and reinforcements in proportion to the force limit, at its
+[`Canopy`](@ref) of a ram-air kite, with no `frame`, of projected `area` [m^2] and
+projected `aspect_ratio`: its [`cloth_area_ratio`](@ref) of its [`cloth_weight`](@ref) at
+its mean chord plus its [`load_path_mass`](@ref) at `kite_max_force_per_area`, at its
 [`canopy_cost`](@ref).
 """
-function Canopy(assumptions::Assumptions, area, aspect_ratio)
+function Canopy(assumptions::Assumptions, area, aspect_ratio, ::Nothing=nothing)
     chord = sqrt(area / aspect_ratio)
     weight = cloth_weight(assumptions, chord)
-    return Canopy(1e-3cloth_area_ratio(assumptions) * weight +
-                  assumptions[:canopy_mass_overhead] * force_rating(assumptions),
+    load_path = load_path_mass(assumptions, area, aspect_ratio,
+        assumptions[:kite_max_force_per_area])
+    return Canopy(1e-3cloth_area_ratio(assumptions) * weight + load_path,
         canopy_cost(assumptions, chord))
 end
 
@@ -142,18 +143,19 @@ tube_mass(assumptions::Assumptions, area) = assumptions[:lei_tube_mass] *
     assumptions[:lei_max_force_per_area] / assumptions[:lei_reference_force_per_area]
 
 """
-    Canopy(assumptions, area, ::TubeFrame)
+    Canopy(assumptions, area, aspect_ratio, ::TubeFrame)
 
-[`Canopy`](@ref) of a leading-edge inflatable kite of projected `area` [m^2]: one skin of
-`canopy_cloth_weight` with the mass overhead of a ram-air canopy for its force limit, and
-its [`tube_mass`](@ref) spread over `lei_tube_surface`, at the [`sewing_cost`](@ref) of a
-soft kite and the [`cloth_price`](@ref) of each.
+[`Canopy`](@ref) of a leading-edge inflatable kite of projected `area` [m^2] and
+`aspect_ratio`: one skin of `canopy_cloth_weight` with its [`load_path_mass`](@ref) at
+`lei_max_force_per_area`, and its [`tube_mass`](@ref) spread over `lei_tube_surface`, at
+the [`sewing_cost`](@ref) of a soft kite and the [`cloth_price`](@ref) of each.
 """
-function Canopy(assumptions::Assumptions, area, ::TubeFrame)
-    rating = force_rating(assumptions, assumptions[:lei_max_force_per_area])
+function Canopy(assumptions::Assumptions, area, aspect_ratio, ::TubeFrame)
+    load_path = load_path_mass(assumptions, area, aspect_ratio,
+        assumptions[:lei_max_force_per_area])
     skin, skin_weight = assumptions[:lei_flat_area_ratio], assumptions[:canopy_cloth_weight]
     tubes, surface = tube_mass(assumptions, area), assumptions[:lei_tube_surface]
-    mass = 1e-3skin * skin_weight + assumptions[:canopy_mass_overhead] * rating + tubes
+    mass = 1e-3skin * skin_weight + load_path + tubes
     return Canopy(mass,
         sewing_cost(assumptions) + skin * cloth_price(assumptions, skin_weight) +
         surface * cloth_price(assumptions, 1e3tubes / surface))
@@ -168,16 +170,17 @@ shape by the air and by more bridle lines than a ram-air kite needs.
 struct SingleSkin end
 
 """
-    Canopy(assumptions, area, ::SingleSkin)
+    Canopy(assumptions, area, aspect_ratio, ::SingleSkin)
 
-[`Canopy`](@ref) of a single-skin kite: one skin of `canopy_cloth_weight` on each flat m^2,
-the mass overhead of a ram-air canopy grown with its `single_skin_line_ratio` of bridle line,
-at the [`sewing_cost`](@ref) of a soft kite and the skin's [`cloth_price`](@ref).
+[`Canopy`](@ref) of a single-skin kite of projected `area` [m^2] and `aspect_ratio`: one
+skin of `canopy_cloth_weight` on each flat m^2 and the [`load_path_mass`](@ref) of a
+ram-air canopy grown with its `single_skin_line_ratio` of bridle line, at the
+[`sewing_cost`](@ref) of a soft kite and the skin's [`cloth_price`](@ref).
 """
-function Canopy(assumptions::Assumptions, area, ::SingleSkin)
+function Canopy(assumptions::Assumptions, area, aspect_ratio, ::SingleSkin)
     skin, weight = assumptions[:canopy_flat_area_ratio], assumptions[:canopy_cloth_weight]
-    overhead = assumptions[:single_skin_line_ratio] * assumptions[:canopy_mass_overhead] *
-               force_rating(assumptions)
-    return Canopy(1e-3skin * weight + overhead,
+    load_path = assumptions[:single_skin_line_ratio] * load_path_mass(assumptions, area,
+        aspect_ratio, assumptions[:kite_max_force_per_area])
+    return Canopy(1e-3skin * weight + load_path,
         sewing_cost(assumptions) + skin * cloth_price(assumptions, weight))
 end

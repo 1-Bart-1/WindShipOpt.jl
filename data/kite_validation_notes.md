@@ -331,3 +331,16 @@ At projected 2 the polar method on this shape gives drag below zero up to 2° an
 | Force per area | 160 kN on 225 m² flat, about 0.7 (Paulig p. 557): 0.9 on projected | 0.9, the design load (0.5–1.3) |
 
 **Canopy mass.** Paulig gives 0.5–0.6 kg/m² for kites of 160–320 m² and 120 kg with lines for the 225 m² kite on cloth slightly above 100 g/m², which is 0.68 kg/m² projected.
+
+**Load path.** The canopy's mass besides its cloth is what carries the load from the cloth to the tether: bridle lines, attachments, load tapes and reinforcements. A tension member weighs its load times its length over its specific strength; the bridle is about a span long and the reinforcement of a fixed count of attachments as long as their spacing, so per projected m² both grow with force per area times projected span. `canopy_load_path_mass` = 0.011 kg per kN/m² and m is fitted on paragliders alone: 0.05 kg/m² at 0.5 kN/m² over about 9 m of projected span (8.7–9.8 m on the 21–27 m² Niviuk Ikuma P). The checks are not fitted:
+
+| Kite | Built, with lines, without pod | Model at aspect ratio 3 | At its own aspect ratio, 1.86 | Flat overhead it replaces |
+| ---- | ------------------------------ | ----------------------- | ----------------------------- | ------------------------- |
+| SkySails 160 kN, 176 m² projected | 120 kg (Paulig p. 561) | 116 kg (−3 %) | 107 kg (−11 %) | 92 kg (−24 %) |
+| SkySails 320 kN, 312.5 m² projected | 250 kg (Paulig p. 554) | 242 kg (−3 %) | 219 kg (−12 %) | 166 kg (−34 %) |
+| Step from 160 to 320 kN | 2.08 | 2.09 | 2.04 | 1.81 |
+
+- Lines alone are about a third of the load path. The SkySails Power wing of 125 m² projected has four lines of 2.5 mm on each of its 39 ribs (Folkersma et al. 2020, Sect. 2.2); 2.5 mm Dyneema weighs 3.7 g/m for 5.6 kN (Marlow D12 78 datasheet), and at 0.55 flat spans, the middle of parachutes' A-line length of 0.5–0.6 spans (Dunker 2013, p. 528), 156 lines weigh about 6 kg, 0.05 kg/m², against the law's 0.15 kg/m². The Ikuma P's own line tables give 164–186 g of line, under 5 % of the glider.
+- MegaFly (Dunker & Berland 2007, p. 2): 435 kg of nylon fabric, Spectra lines, slider and hardware on 836 m², nylon "the largest contributor". Its load path is then below 218 kg, which the law gives at the model's proportions (715 m² projected, aspect ratio 3) for 0.6 kN/m², 3.2 times the weight of its 30,000 lb design payload. Its design load is not published, so it does not test the law.
+- Dunker (2013, p. 530): builders of large wings keep the area per line and add lines, which would keep the attachment spacing and its reinforcement per m² at every size, leaving only the lines' share to grow with span. The SkySails step rose 2.08 times, as the law's 2.09 and above the 1.81 of a load path that stays per m², so the law follows it; two points of one maker cannot rule out the slower growth, and the law may overstate the largest kites.
+- Geiger & Wailes (1990, Sect. 4.3): two wind-tunnel parafoils of identical construction and the same 960 lines of 300 lbf Kevlar, 111.5 and 27.9 m², weigh 39.0 and 16.8 kg. Their lines are not sized to a load, so they say nothing about the force term.
