@@ -7,6 +7,7 @@ import { Panels } from "./Panels";
 import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
 import type { OrbitScene } from "./scene";
 import {
+  areaText,
   findLeg,
   readPassages,
   RIG_LABELS,
@@ -120,7 +121,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
               ))}
             </div>
             {rig !== "none" && (
-              <Stepper label={`${RIG_LABELS[rig]} area`} value={design ? `${design.area.toLocaleString("en")} m²` : "–"}
+              <Stepper label={`${RIG_LABELS[rig]} area`} value={design ? areaText(design) : "–"}
                 index={Math.min(size, sizes.length - 1)} last={sizes.length - 1} onChange={setSize} />
             )}
             <Stepper label="Departure" value={index.departures[departure].label}
