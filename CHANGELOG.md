@@ -4,6 +4,7 @@
 
 ### Added
 
+- The companion site's kite view shows the wind the kite flies in: streaks drift past the kite with its own apparent wind, the wind the ship feels less the kite's own velocity, so the kite is seen to face into them as it flies its pattern. Both 3D views draw their streaks the same way, now thicker and in a mid tone that reads on the sky and the sea.
 - The paper maps what each part of the model rests on, rig by rig: full-scale data, a towing tank or wind tunnel, CFD or first principles alone, with goals and estimates marked, the sizes each check measured beside the sizes the results use, and how far each part's inputs move the saving. `data/checks.csv` holds every check with its level and the sizes it covers, and both the evidence figure and the validation table are written from it, which now gives each check's sizes and level and lists the parts with no check.
 - The companion site's passage page saves the passage it shows as a video for sharing: a 1920 by 1080 MP4 at 30 frames per second from departure to arrival, at the reader's rig, route, departure, direction and 3D views, with its title, caption, legends and the fuel energy the rig saves, drawn one frame at a time in the browser. The passage files record each leg's fuel energy and the ship's fuel.
 - `WindShipOpt.cycle_wear_cost(rig, assumptions)`: what one kite launch and landing wears out of the kite, the part of `cycle_cost` beyond crew and turn.
@@ -11,6 +12,7 @@
 
 ### Changed
 
+- BREAKING: each paper run chooses the ram-air kite's force limit per area instead of taking SkySails' 0.9 kN/m^2. Its first data step, `force_limit`, searches the kite's area again at four limits over `kite_max_force_per_area`'s range, now 0.45 to 1.0 kN/m^2 (was 0.5 to 1.3), on the three ships of the development study over a draft run's departures at every fidelity, and every later step runs on the limit with the highest mean saving; its table goes to the paper's appendix. The limit leaves the development study. Kite results change.
 - BREAKING: each entry of a kite's pattern table takes the best pattern any of the table's searches found at its wind speed, for any course and side weight; on the 800 m^2 kite 673 of 1456 entries improve. The side-force weights become 0, 0.05, 0.1, 0.2, 0.5 and 3, where the trim chooses, and the kite's trim scans each of them. Kite results change.
 
 - BREAKING: a soft kite's canopy weighs, besides its cloth, the load path that carries its force to the tether, `canopy_load_path_mass` (0.011 kg per kN/m^2 of force limit and per m of projected span) times force per area times span, replacing the flat `canopy_mass_overhead` and `canopy_cloth_reference_force`; the 3,200 m^2 kite's canopy rises from 0.52 to 1.40 kg/m^2, and the two SkySails kites come out 3 % lighter than built. `Canopy(assumptions, area, aspect_ratio, frame)` takes the aspect ratio for LEI and single-skin canopies too, and `WindShipOpt.force_rating` is gone.

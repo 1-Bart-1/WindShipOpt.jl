@@ -46,7 +46,7 @@ include("run_releases.jl")
 include("github_releases.jl")
 
 "data steps of the results in the order they run, each writing one or two data files"
-data_steps = [:patterns => patterns_data, :designs => designs_data,
+data_steps = [:force_limit => force_limit_data, :patterns => patterns_data, :designs => designs_data,
     :routes => routes_data, :classes => classes_data, :today => today_data,
     :forecast => forecast_data,
     :forecast_result => forecast_result_data, :sensitivity => sensitivity_data,
@@ -119,6 +119,8 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     :rig_margin_table => rig_margin_table,
     :abatement => abatement_figure,
     :flight_table => flight_table, :flight_numbers => flight_numbers_file,
+    :force_limit_table => force_limit_table,
+    :force_limit_numbers => force_limit_numbers_file,
     :speed_choice_figure => speed_choice_figure,
     :min_wind => min_wind_figure,
     :force_balance => force_balance_figure, :ship_classes => ship_classes_figure,
@@ -145,7 +147,8 @@ then every site step when no name is given, at `fidelity` (:draft, :final, or :s
 whose steps are [`smoke_steps`](@ref)); `:data`,
 `:figures` and `:site` run all steps of that kind. Any step but figures and tables alone
 runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
-this git branch, false none, and nothing asks on stdin.
+this git branch, false none, and nothing asks on stdin. Every step but the force limit step
+runs on the kite force limit that step chose ([`step_assumptions`](@ref)).
 Steps that run has done are skipped, and it counts as finished once every data and site
 step asked of it is done. A figure or table step that fails leaves the others to run, and
 the call ends with an error naming each that failed and why. Round trips the case store
@@ -160,8 +163,13 @@ function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=
     steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
                              [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
-    failed = run_steps(steps, first.([output_steps; study_table_steps()]); fidelity,
-        resume, only, source)
+    base = assumptions
+    failed = try
+        run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
+            only, source, assumptions_of=step_assumptions)
+    finally
+        global assumptions = base
+    end
     mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps),
         first.(output_steps))
     any(step -> endswith(string(first(step)), "_record"), steps) &&
@@ -217,7 +225,7 @@ date where [`step_reasons`](@ref) gives a reason or it reads a data file of a st
 At `:final`, also print whether all of them come from one clean commit.
 """
 function paper_status(; fidelity)
-    previous = paper_run
+    previous, previous_assumptions = paper_run, assumptions
     global paper_run = PaperRun(fidelity)
     try
         definitions = script_definitions(script_files())
@@ -226,7 +234,8 @@ function paper_status(; fidelity)
         found = Dict(name => step_location(name) for (name, _) in steps)
         reasons = Dict(name => isnothing(found[name]) ?
                                ["never ran at $fidelity fidelity"] :
-                               step_reasons(last(found[name]), step_code(definitions, step))
+                               step_status_reasons(name, last(found[name]),
+                                   step_code(definitions, step))
                        for (name, step) in steps)
         makers = Dict(file => name for (name, location) in found if !isnothing(location)
                       for file in last(location)["files"])
@@ -238,6 +247,17 @@ function paper_status(; fidelity)
             print_commits(part_commits(filter(!isnothing, collect(values(found)))))
         return [name for (name, _) in steps if !isempty(reasons[name])]
     finally
-        global paper_run = previous
+        global paper_run, assumptions = previous, previous_assumptions
     end
+end
+
+"""
+    step_status_reasons(name, entry, code)
+
+[`step_reasons`](@ref) of step `name` from its run-record `entry` and its `code`, judged
+against the assumptions the step runs on ([`step_assumptions`](@ref)).
+"""
+function step_status_reasons(name, entry, code)
+    global assumptions = step_assumptions(name)
+    return step_reasons(entry, code)
 end
