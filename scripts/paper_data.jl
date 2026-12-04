@@ -636,9 +636,8 @@ direction and true-wind-angle band, the rig cost per hour at sea [USD/h], and by
 number its legs with their [`LegTrace`](@ref)s, `nothing` where a leg fails.
 """
 function angle_sums(name, rig, area, departures)
-    ship = Ship(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...), assumptions;
-        route=name)
-    bare = Ship(ShipDesign(:ammonia, 140.0), assumptions; route=name)
+    ship = Ship(passage_ship_design(rig, area), assumptions; route=name)
+    bare = Ship(passage_ship_design("none", 0.0), assumptions; route=name)
     tables = leg_tables(ship)
     out_hourly, back_hourly = WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions),
         assumptions)
@@ -689,15 +688,14 @@ end
 """
     wind_angle_data()
 
-The 140 m e-ammonia ship without a rig and with the reference size of each rig, routed
-out and home on every route: hours at sea, thrust-hours [kN h] and rig work [GJ] per
+The 140 m e-ammonia ship of each of the [`passage_rigs`](@ref), routed out and home on
+every route: hours at sea, thrust-hours [kN h] and rig work [GJ] per
 true-wind-angle band summed over the sampled departures, and the rig cost per hour at
 sea [USD/h]: wind_angle.csv; and the site's passages of these round trips
 ([`write_passages`](@ref)).
 """
 function wind_angle_data()
-    cases = vec([(name, rig, area) for name in route_names,
-                 (rig, area) in reference_rigs_and_none])
+    cases = vec([(name, rig, area) for name in route_names, (rig, area) in passage_rigs()])
     results = stored_results(angle_sums,
         [(case..., sampled_departures()) for case in cases], (; assumptions))
     open(run_file("wind_angle.csv"), "w") do io
@@ -781,13 +779,13 @@ end
 """
     passage_data()
 
-The passage ship with each of the [`reference_rigs_and_none`](@ref) routed out to
+The passage ship of each of the [`passage_rigs`](@ref) routed out to
 Guadeloupe from the first departure: latitude and longitude [°] of each stage of its track,
 passage_tracks.csv, and time [h], speed [kn], rig thrust [kN] and fuel power [MW] at each
 sample of its [`LegTrace`](@ref), passage_traces.csv. Errors where a passage fails.
 """
 function passage_data()
-    rigs = reference_rigs_and_none
+    rigs = passage_rigs()
     legs = stored_results(guadeloupe_passage,
         [(rig, area, departures[1]) for (rig, area) in rigs], (; assumptions))
     for (rig, passage) in zip(rigs, legs)
@@ -2685,13 +2683,27 @@ goal_sizes.csv.
 function goal_limit_ships()
     table = read_table(data_file("goal_sizes.csv"))
     return [(ship, bare, route,
-                NamedTuple(Symbol(rig) => rig_size(rig, table["area"][cheapest_size(table,
-                    ship, rig)]) for rig in rig_names))
+                NamedTuple(Symbol(rig) => rig_size(rig, cheapest_area(table, ship, rig))
+                           for rig in rig_names))
             for (ship, bare, route) in study_ships()]
+end
+
+"""
+    passage_rigs()
+
+The 140 m ship without a rig, then each rig at its cheapest size on that ship to
+Guadeloupe in goal_sizes.csv, as (rig, area [m^2]): the rigs the passages sail.
+"""
+function passage_rigs()
+    table = read_table(data_file("goal_sizes.csv"))
+    return [("none", 0.0); [(rig, cheapest_area(table, "140 m", rig)) for rig in rig_names]]
 end
 
 "row of the cheapest size of `rig` on `ship` in the goal_sizes.csv `table`"
 cheapest_size(table, ship, rig) = cheapest_row(table, "ship" => ship, "rig" => rig)
+
+"area [m^2] of the cheapest size of `rig` on `ship` in the goal_sizes.csv `table`"
+cheapest_area(table, ship, rig) = table["area"][cheapest_size(table, ship, rig)]
 
 "canopy lives [flight hours] the kite is routed at for the missed-goal table"
 canopy_lives = (500.0, 750.0, 1000.0, 1500.0, 2000.0, 3000.0, 4000.0, 6000.0, 8000.0,

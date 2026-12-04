@@ -17,7 +17,7 @@ import { WINDOW_HOURS, windowExtent } from "../passages/routerView";
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="passage" grows step="One passage" title="The router steers for the wind"
-      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of nodes along the route and keeps the cheapest of all the passages through it. The map follows the ship over the next day, each node coloured by how much more the router estimated the best passage through it to cost than the one it found. Pause and click a node to see every passage the router allowed through it.">
+      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of nodes along the route and keeps the cheapest of all the passages through it. The map follows the ship over the next day, each node coloured by how much more the router estimated the best passage through it to cost than the one it found. Pause and click a node to see every passage the router allowed through it. Each rig sails at the size cheapest for this ship in the paper's size sweep, the same on every route.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
   );
