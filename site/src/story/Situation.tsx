@@ -22,7 +22,7 @@ export function Situation() {
         the price of fuel oil for the same energy. Wind can pay part of that bill.</>}>
       <div className="grid min-h-0 flex-1 content-center gap-6 md:grid-cols-[3fr_2fr] md:gap-12">
         <figure className="flex min-h-0 flex-col gap-3">
-          <ShipDrawing rig="none" className="mx-auto max-h-[22svh] w-full max-w-xl md:max-h-[34svh]" />
+          <ShipDrawing rig="none" className="mx-auto mb-2 max-h-[22svh] w-full max-w-xl md:mb-4 md:max-h-[34svh]" />
           <figcaption className="label">What its fuel costs, per gigajoule of energy</figcaption>
           <FuelBars prices={prices} />
         </figure>

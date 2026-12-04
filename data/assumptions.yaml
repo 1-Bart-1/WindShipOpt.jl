@@ -1232,11 +1232,11 @@ kite_max_wind:
   reason: "Authors' estimate; SkySails ship kites were designed for winds up to Beaufort 8 [@noaa2009]."
 kite_max_force_per_area:
   value: 0.9
-  low: 0.5
-  high: 1.3
+  low: 0.45
+  high: 1.0
   unit: kN/m^2
-  source: "@paulig2013 [p. 561]: SkySails' design load per projected area"
-  reason: "Maximum tether force per projected m^2, what SkySails flew: its ship kite's design load of 160 kN on a flat area of 225 m^2 [@paulig2013, p. 561], 176 m^2 projected at the 1.28 flat over projected of a SkySails kite [@folkersma2020, Table 1]. Its 320 kN kite, 400 m^2 flat [@paulig2013, p. 554; @skysails2018], carries 1.0. The high bound reads SkySails' wing loads of up to 1 kN/m^2 [@skypower100_tib, sec. I.4] on the flat area; the low bound lies between the pumping kites designed for 0.45 [@faggiani2018, Table 16.1] and 0.55 kN/m^2 projected [@kitepower2024]. Seams, reinforcements, bridle, tether and winch follow the limit, so the bounds carry their mass and price; the cloth stays canopy_cloth_weight."
+  source: "@paulig2013 [p. 561]; range: @faggiani2018 [Table 16.1] to @skysails2018"
+  reason: "Maximum tether force per projected m^2, the load the canopy, tether, winch, tow point and control unit are built for. Each paper run chooses it within the range, the force limit with the highest saving when the kite's area is searched again at each of four limits over it; the value is what a kite takes where no run has chosen, what SkySails flew: its ship kite's design load of 160 kN on a flat area of 225 m^2 [@paulig2013, p. 561], 176 m^2 projected at the 1.28 flat over projected of a SkySails kite [@folkersma2020, Table 1]. The range spans the loads kites were built for: from the pumping kites designed for 0.45 kN/m^2 projected [@faggiani2018, Table 16.1] to SkySails' 320 kN kite of 400 m^2 flat [@paulig2013, p. 554; @skysails2018], which carries 1.0. It stops there because how a canopy holds its shape at loads never flown is not modelled. Seams, reinforcements, bridle, tether and winch follow the limit, so the range carries their mass and price; the cloth stays canopy_cloth_weight."
 kite_attach_height:
   value: 10.0
   unit: m

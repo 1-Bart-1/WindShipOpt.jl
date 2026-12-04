@@ -645,7 +645,8 @@ function angle_sums(name, rig, area)
     route_tables = RouteTable.(tables)
     sums, legs = Dict{Tuple{String, String}, NTuple{3, Float64}}(), []
     traced = map(sampled_departures()) do departure
-        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly))
+        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly);
+            searched=rig in site_rigs)
         isnothing(trip) && return nothing
         out_trace = LegTrace(first(tables), trip.out, weather, departure)
         back_trace = LegTrace(last(tables), trip.back, weather, trip.back_departure)
@@ -658,23 +659,31 @@ function angle_sums(name, rig, area)
 end
 
 """
-    out_and_back(route_tables, name, departure, hourly)
+    out_and_back(route_tables, name, departure, hourly; searched=false)
 
 The legs `out` and `back` routed on the outbound and return `route_tables` on the true
 weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at time
 costs `hourly` [USD/h] out and back, and the time `back_departure` [h] the return leaves;
+where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back_search`.
 `nothing` if either leg fails.
 """
-function out_and_back(route_tables, name, departure, hourly)
+function out_and_back(route_tables, name, departure, hourly; searched=false)
     out_corridor, back_corridor = corridors(name)
+    out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
+                              (nothing, nothing)
     out = route(out_corridor, first(route_tables), weather, departure;
-        time_cost=first(hourly))
+        time_cost=first(hourly), record=out_record)
     isnothing(out) && return nothing
     back_departure = departure + turnaround(first(route_tables), out_corridor)
     back = route(back_corridor, last(route_tables), weather, back_departure;
-        time_cost=last(hourly))
+        time_cost=last(hourly), record=back_record)
     isnothing(back) && return nothing
-    return (; out, back, back_departure)
+    searched || return (; out, back, back_departure)
+    return (; out, back, back_departure,
+        out_search=leg_search(out_record, out_corridor, out, weather, departure,
+            out_corridor),
+        back_search=leg_search(back_record, back_corridor, back, weather, back_departure,
+            out_corridor))
 end
 
 """
@@ -1032,6 +1041,9 @@ function largest_area(rig, hull; forward_reserve=0.0)
     return low
 end
 
+"smallest and largest area [m^2] of kite a size search tries"
+kite_size_bounds = (500.0, 64000.0)
+
 "smallest area [m^2] of wings, suction sails or rotors a size search tries"
 smallest_deck_rig_area = 50.0
 
@@ -1049,7 +1061,7 @@ function size_bounds(class)
     smallest = Dict("vtol" => 20.0, "lei" => 20.0,
         (rig => smallest_deck_rig_area for rig in deck_rig_names)...)
     bounds = (rig => (area, largest_rig_area(rig, hull)) for (rig, area) in smallest)
-    return Dict("kite" => (500.0, largest_rig_area("kite", hull)),
+    return Dict("kite" => kite_size_bounds,
         (rig => (lower, upper) for (rig, (lower, upper)) in bounds if lower <= upper)...)
 end
 
@@ -1094,7 +1106,7 @@ Largest area [m^2] of `rig` on `hull`: what fits on deck, for a kite the search 
 a leading-edge inflatable kite the largest that can be launched.
 """
 function largest_rig_area(rig, hull)
-    rig == "kite" && return 64000.0
+    rig == "kite" && return last(kite_size_bounds)
     rig == "vtol" && return WindShipOpt.largest_rigid_kite_area(hull, assumptions)
     rig == "lei" && return WindShipOpt.largest_lei_kite_area(assumptions)
     return largest_area(rig, hull)
@@ -2012,9 +2024,6 @@ function jackknife_error(statistic, n)
     return sqrt((n - 1) / n * sum(abs2, leave_out .- mean(leave_out)))
 end
 
-"hours a ship spends per port call [h]"
-port_hours() = 24assumptions[:port_time_per_call]
-
 """
     leg_tables(ship, inputs=assumptions)
 
@@ -2224,6 +2233,143 @@ function study_areas(table, class, route, drive)
 end
 
 """
+    force_limit_case(bare, limit, area; labels...)
+
+Trip case of the ship `bare` with a ram-air kite of `area` [m^2] built for the force limit
+`limit` [kN/m^2] per projected area, tagged with `labels`.
+"""
+function force_limit_case(bare, limit, area; labels...)
+    design = ShipDesign(; bare.drive, bare.length, bare.class, kite_area=area)
+    return trip_case(design; labels...,
+        assumptions=with_value(assumptions, :kite_max_force_per_area, limit))
+end
+
+"""
+    force_limits()
+
+The force limits per projected area [kN/m^2] the force limit step compares: four evenly
+spaced over the range of `kite_max_force_per_area`.
+"""
+function force_limits()
+    entry = assumptions.entries[:kite_max_force_per_area]
+    return round.(range(entry.low, entry.high; length=4); digits=2)
+end
+
+"""
+    force_limit_data()
+
+Each of [`study_ships`](@ref) without a rig, and with the cheapest kite the size search
+([`search_sizes!`](@ref)) finds at each of [`force_limits`](@ref), from the reference kite
+on the 140 m ship and the class study's guess on a class: force_limit.csv, and each
+departure of them: force_limit_departures.csv, over a draft run's departures at any
+fidelity.
+"""
+function force_limit_data()
+    ships, departures = study_ships(), sampled_departures(:draft)
+    cases = Any[trip_case(bare; route, ship, limit=0.0, area=0.0, round=0)
+                for (ship, bare, route) in ships]
+    trips = round_trips(cases, departures)
+    known, classes = size_guesses(), ship_classes()
+    guesses = Dict(ship => ship == "140 m" ? Dict(reference_rigs)["kite"] :
+                           guessed_size(known, classes[ship], bare.drive, "kite", route)
+                   for (ship, bare, route) in ships)
+    searches = Dict((ship, limit) => (; grid=size_grid(kite_size_bounds...),
+                        guess=guesses[ship],
+                        sized=(area, round) -> force_limit_case(bare, limit, area; route,
+                            ship, limit, area, round))
+                    for (ship, bare, route) in ships for limit in force_limits())
+    search_sizes!(cases, trips, searches; routed=batch -> round_trips(batch, departures))
+    write_trips("force_limit.csv", cases, trips, :ship, :limit, :area)
+    write_departures("force_limit_departures.csv", cases, trips, :ship, :limit, :area)
+end
+
+"""
+    force_limit_savings(table, departures)
+
+Saving [%] of the cheapest kite at each force limit of force_limit.csv `table`, by ship and
+as the mean over the ships, and the mean over the ships per departure date of
+force_limit_departures.csv `departures`, as (limit, areas, savings, saving, by_date) in
+order of limit, with `areas` [m^2] and `savings` [%] by ship.
+"""
+function force_limit_savings(table, departures)
+    ships = unique(table["ship"])
+    bare = Dict(ship => only(rows(table, "ship" => ship, "limit" => 0.0)) for ship in ships)
+    bare_days = Dict(ship => by_date(departures, "ship" => ship, "limit" => 0.0)
+                     for ship in ships)
+    return map(sort(unique(filter(>(0), table["limit"])))) do limit
+        cheapest = Dict(ship => argmin(row -> table["cost"][row],
+                            rows(table, "ship" => ship, "limit" => limit))
+                        for ship in ships)
+        savings = Dict(ship => percent_saving(table["cost"][cheapest[ship]],
+                           table["cost"][bare[ship]]) for ship in ships)
+        days = Dict(ship => by_date(departures, "ship" => ship, "limit" => limit,
+                        "area" => table["area"][cheapest[ship]]) for ship in ships)
+        dates = sort(collect(keys(bare_days[first(ships)])))
+        mean_by_date = Dict(date => mean(percent_saving(days[ship][date],
+                                bare_days[ship][date]) for ship in ships)
+                            for date in dates)
+        return (; limit, areas=Dict(ship => table["area"][row] for (ship, row) in cheapest),
+            savings, saving=mean(values(savings)), by_date=mean_by_date)
+    end
+end
+
+"[`force_limit_savings`](@ref) of the force limit step's files, found at `path(name)`"
+force_limit_savings(path) = force_limit_savings(read_table(path("force_limit.csv")),
+    read_table(path("force_limit_departures.csv")))
+
+"""
+    by_date(departures, conditions...)
+
+Cost [USD/tkm] by departure date of the rows of a departures table that meet `conditions`.
+"""
+by_date(departures, conditions...) = Dict(departures["date"][row] => departures["cost"][row]
+                                          for row in rows(departures, conditions...))
+
+"""
+    chosen_force_limit(savings)
+
+The force limit [kN/m^2] of [`force_limit_savings`](@ref) `savings` with the highest mean
+saving, and below and above it the nearest limits where the saving falls by more than its
+standard error over the departures, or the ends of the limits compared where it does not,
+as (value, low, high, errors), `errors` [points] that of each limit's fall.
+"""
+function chosen_force_limit(savings)
+    best = argmax(k -> savings[k].saving, eachindex(savings))
+    errors = map(savings) do entry
+        falls = [savings[best].by_date[date] - entry.by_date[date]
+                 for date in keys(entry.by_date)]
+        return length(falls) > 1 ? std(falls) / sqrt(length(falls)) : 0.0
+    end
+    clear(k) = savings[best].saving - savings[k].saving > errors[k]
+    above = findfirst(clear, (best + 1):length(savings))
+    low = something(findlast(clear, 1:(best - 1)), 1)
+    high = isnothing(above) ? length(savings) : best + above
+    return (; value=savings[best].limit, low=savings[low].limit, high=savings[high].limit,
+        errors)
+end
+
+"""
+    step_assumptions(name)
+
+The assumptions step `name` of the run in use runs on: for any step but the force limit
+step, those of `data/assumptions.yaml` with the kite's force limit per area the latest force
+limit step ([`latest_step`](@ref)) chose ([`chosen_force_limit`](@ref)), else as the file
+gives them.
+"""
+function step_assumptions(name)
+    base = Assumptions()
+    name == :force_limit && return base
+    found = latest_step(:force_limit)
+    if isnothing(found)
+        isnothing(paper_run.directory) ||
+            println("  no run has chosen the kite's force limit; ", name, " takes its base")
+        return base
+    end
+    savings = force_limit_savings(file -> joinpath(first(found), file))
+    return with_value(base, :kite_max_force_per_area, chosen_force_limit(savings).value)
+end
+
+"""
     development_inputs
 
 The inputs of the development study as (input, label, rig, lever, reason): the input,
@@ -2246,10 +2392,6 @@ development_inputs = [
         lever="availability",
         reason="What its launch and landing system's reliability is worth: from today's " *
                "record to the goal."),
-    (input=:kite_max_force_per_area, label="kite force limit per area", rig="kite",
-        lever="force",
-        reason=string("Its structure decides the force each m\\textsuperscript{2} may ",
-            "carry; cloth, seams, tether and winch grow with it.")),
     (input=:lei_max_force_per_area, label="LEI kite force limit per area", rig="lei",
         lever="force",
         reason=string("Its structure decides the force each m\\textsuperscript{2} may ",

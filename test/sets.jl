@@ -733,8 +733,10 @@ end
     WindShipOpt.write_pattern_table(joinpath(mkpath(columns), "1-1.bin"), kept)
     forces = WindShipOpt.compute_pattern_table(model, max_force, assumptions, [7.3],
         deg2rad.([60.0, 90.0]), [0.0], columns)
-    @test forces[:, 1, 1] == kept
-    @test isfinite(forces[1, 2, 1].peak_tension)
+    stored(name) = only(WindShipOpt.read_pattern_table(joinpath(columns, name), (1,)))
+    @test stored("1-1.bin") == only(kept)
+    @test isfinite(stored("2-1.bin").peak_tension)
+    @test all(in((stored("1-1.bin"), stored("2-1.bin"))), forces)
     @test sort(readdir(columns)) == ["1-1.bin", "2-1.bin"]
 end
 
@@ -1095,12 +1097,12 @@ end
     @test force(5.8751, 26.6411).side ≈ 63259 rtol = 1e-3
     @test force(6.6205, 50.2378).thrust ≈ 19476 rtol = 1e-3
     @test force(6.6205, 50.2378).side ≈ 76607 rtol = 1e-3
-    @test force(8.82947, 86.695695).thrust ≈ 102455 rtol = 1e-3
-    @test force(8.82947, 86.695695).side ≈ 238754 rtol = 1e-3
-    @test force(11.161535, 114.227745).thrust ≈ 269501 rtol = 1e-3
-    @test force(11.161535, 114.227745).side ≈ 410535 rtol = 1e-3
-    @test force(13.802571, 148.57094).thrust ≈ 544677 rtol = 1e-3
-    @test force(13.802571, 148.57094).side ≈ 265908 rtol = 1e-3
+    @test force(8.82947, 86.695695).thrust ≈ 105507 rtol = 1e-3
+    @test force(8.82947, 86.695695).side ≈ 251753 rtol = 1e-3
+    @test force(11.161535, 114.227745).thrust ≈ 272080 rtol = 1e-3
+    @test force(11.161535, 114.227745).side ≈ 432965 rtol = 1e-3
+    @test force(13.802571, 148.57094).thrust ≈ 547194 rtol = 1e-3
+    @test force(13.802571, 148.57094).side ≈ 263530 rtol = 1e-3
 end
 
 # On the window edge tan(angle off downwind) = G and T = q A sqrt(CL^2 + CD^2).
@@ -1141,6 +1143,15 @@ kite_rigs_by_area() =
         flown = filter(force -> isfinite(force.peak_tension), rig.forces)
         @test maximum(atand(hypot(force.force[2], force.force[3]), force.force[1])
                       for force in flown) <= edge
+    end
+end
+
+@testset "each pattern of a kite's table is the best its searches found at that wind" begin
+    for (area, rig) in kite_rigs_by_area()
+        model, max_force, _ = WindShipOpt.kite_model(area, rig.aspect_ratio, assumptions)
+        found = WindShipOpt.best_found(model, max_force, assumptions, rig.wind_speeds,
+            rig.courses, rig.side_weights, rig.forces)
+        @test found == collect(CartesianIndices(rig.forces))
     end
 end
 
@@ -1263,12 +1274,14 @@ function engine_output(ship, speed, (thrust, force))
            ship.powertrain.transmission_efficiency + force.power
 end
 
-@testset "wings and rotors trim to the least engine output of a fine scan" begin
+@testset "wings, rotors and kites trim to the least engine output of a fine scan" begin
     speed = 10.5KNOT
     rotors = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
     wings = Ship(ShipDesign(:methanol, 140.0; wing_area=1500.0), assumptions)
-    for ship in (rotors, wings), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
+    kite = Ship(ShipDesign(:methanol, 140.0; kite_area=800.0), assumptions)
+    for ship in (rotors, wings, kite), wind in (8.0, 14.0), angle in deg2rad.(30:10:170)
         settings = ship === wings ? wing_settings(ship.rig, 4001) :
+                   ship === kite ? range(0.0, last(ship.rig.side_weights); length=4001) :
                    reachable_spins(ship.rig, ship.env, speed, wind, angle, 4001)
         bare = engine_output(ship, speed,
             WindShipOpt.best_trim(ship, nothing, speed, wind, angle))
@@ -5278,6 +5291,40 @@ end
     @test isnothing(PaperData.next_size([(grid[7], Inf), (grid[8], Inf)], grid))
 end
 
+@testset "the kite's force limit is the one saving most, its range where the saving clearly falls" begin
+    falls = Dict(0.45 => (3.9, 4.1), 0.63 => (-2.0, 4.0), 0.82 => (0.0, 0.0),
+        1.0 => (2.9, 3.1))
+    dates = ("2017-01-15", "2017-07-15")
+    cost(saving) = 10.0 * (1 - saving / 100)
+    table = Dict{String, Vector}("ship" => String[], "limit" => Float64[],
+        "area" => Float64[], "cost" => Float64[])
+    departures = Dict{String, Vector}("ship" => String[], "limit" => Float64[],
+        "area" => Float64[], "date" => String[], "cost" => Float64[])
+    function add!(ship, limit, area, day_savings)
+        push!.((table["ship"], table["limit"], table["area"], table["cost"]),
+            (ship, limit, area, cost(sum(day_savings) / 2)))
+        for (date, saving) in zip(dates, day_savings)
+            push!.((departures["ship"], departures["limit"], departures["area"],
+                    departures["date"], departures["cost"]),
+                (ship, limit, area, date, cost(saving)))
+        end
+    end
+    for ship in ("140 m", "Kamsarmax bulk carrier")
+        add!(ship, 0.0, 0.0, (0.0, 0.0))
+        for (limit, (first_fall, second_fall)) in falls
+            add!(ship, limit, 3200.0, (9.0 - first_fall, 9.0 - second_fall))
+            add!(ship, limit, 1600.0, (1.0, 1.0))
+        end
+    end
+    savings = PaperData.force_limit_savings(table, departures)
+    @test [entry.limit for entry in savings] == [0.45, 0.63, 0.82, 1.0]
+    @test all(entry -> all(==(3200.0), values(entry.areas)), savings)
+    @test [entry.saving for entry in savings] ≈ [5.0, 8.0, 9.0, 6.0]
+    choice = PaperData.chosen_force_limit(savings)
+    @test (choice.value, choice.low, choice.high) == (0.82, 0.45, 1.0)
+    @test choice.errors ≈ [0.1, 3.0, 0.0, 0.1]
+end
+
 @testset "a size search from a guess far off still finds the cheapest size" begin
     grid = PaperData.size_grid(500.0, 64000.0)
     for best in (500.0, 3000.0, 20000.0, 64000.0), guess in (500.0, 4000.0, 64000.0)
@@ -6279,6 +6326,17 @@ function recorded_names(recording, node)
     return union((recorded_names(recording, operand) for operand in operands)...)
 end
 
+@testset "an exported search lists water nodes stage by stage in codes the site reads" begin
+    water = BitMatrix([1 0 1; 1 1 0])
+    @test PaperData.water_nodes(water) == CartesianIndex.([(1, 1), (1, 3), (2, 1), (2, 2)])
+    @test PaperData.search_code(0, NaN) == "AA"
+    @test PaperData.search_code(1, NaN) == "AB"
+    @test PaperData.search_code(2, NaN) == "AC"
+    @test PaperData.search_code(2, 0.0) == "DL"
+    @test PaperData.search_code(2, 2.5) == "Dk"
+    @test PaperData.search_code(2, 1e6) == "__"
+end
+
 @testset "an exported passage keeps the routed track and the rig's frame" begin
     @test PaperData.wind_side(-10.0, 0.0, 0.0) == 1
     @test PaperData.wind_side(10.0, 0.0, 0.0) == -1
@@ -6312,7 +6370,7 @@ end
     leg = route(outbound, routing, weather, 24.0 * 31; time_cost=300.0)
     trace = LegTrace(table, leg, weather, 24.0 * 31)
     case = (; index=0, ship, patterns=nothing)
-    exported = PaperData.recorded_leg(case, leg, trace, "out", 0, 24.0 * 31)
+    exported = PaperData.recorded_leg(case, leg, trace, (;), "out", 0, 24.0 * 31)
     @test exported.columns.lat == round.(Int, trace.lat .* 100)
     @test exported.columns.lon == round.(Int, trace.lon .* 100)
     port_of_north = PaperData.wind_side.(trace.wind_east, trace.wind_north, trace.course)
@@ -6329,7 +6387,7 @@ end
     bare_leg = route(outbound, bare_routing, weather, 24.0 * 31; time_cost=300.0)
     bare_trace = LegTrace(bare_routing.table, bare_leg, weather, 24.0 * 31)
     on_deck = PaperData.recorded_leg((; index=0, ship=Ship(bare, assumptions),
-            patterns=nothing), bare_leg, bare_trace, "out", 0, 24.0 * 31).columns
+            patterns=nothing), bare_leg, bare_trace, (;), "out", 0, 24.0 * 31).columns
     @test on_deck.deck_wind == on_deck.apparent_wind &&
           on_deck.deck_angle == on_deck.apparent_angle
     @test all(abs(spin) <= 400 for spin in exported.columns.trim.spin)
@@ -6341,19 +6399,27 @@ end
     outbound, inbound = corridors
     weather = SyntheticWeather()
     departure = 24.0 * 31
-    out = route(outbound, routing, weather, departure; time_cost=300.0)
+    out_record, back_record = SearchRecord(), SearchRecord()
+    out = route(outbound, routing, weather, departure; time_cost=300.0, record=out_record)
     back_departure = departure +
                      WindShipOpt.turnaround_hours(routing.table.ship, outbound, assumptions)
-    back = route(inbound, routing, weather, back_departure; time_cost=300.0)
+    back = route(inbound, routing, weather, back_departure; time_cost=300.0,
+        record=back_record)
     trip = (; out, back, departure, back_departure,
         out_trace=LegTrace(routing.table, out, weather, departure),
-        back_trace=LegTrace(routing.table, back, weather, back_departure))
+        back_trace=LegTrace(routing.table, back, weather, back_departure),
+        out_search=PaperData.leg_search(out_record, outbound, out, weather, departure,
+            outbound),
+        back_search=PaperData.leg_search(back_record, inbound, back, weather,
+            back_departure, outbound))
     case = (; index=2, ship=Ship(design, assumptions), patterns=nothing)
     recorded = PaperData.recorded_round_trip(case, trip, 3)
     @test [leg.direction for leg in recorded.legs] == ["out", "back"]
     @test all(leg.design == 2 && leg.departure == 2 for leg in recorded.legs)
     @test [leg.start for leg in recorded.legs] == [departure, back_departure]
     @test recorded.span == (departure, back_departure + back.duration)
+    nodes = length(PaperData.water_nodes(outbound.water))
+    @test all(length(leg.search) == 2 * nodes for leg in recorded.legs)
 end
 
 @testset "a kite's recorded pattern flies on the lee side in the ship's frame" begin

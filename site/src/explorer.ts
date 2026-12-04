@@ -29,7 +29,7 @@ export type Design = {
    * recorded nodes of the cost per tonne-km [USD] and the savings [%]; null where the ship
    * without a rig to save against cannot sail the route
    */
-  nodes: { cost: number; saving: number | null; ammonia_saving: number | null; vlsfo_saving: number | null };
+  nodes: { cost: number; ammonia_saving: number | null; vlsfo_saving: number | null };
 };
 
 /** The explorer data the Julia model exports: explorer.json. */
@@ -101,15 +101,14 @@ export type Outcome = {
 /** Value of `node` in the evaluated recording `values`, NaN for no node. */
 const valueAt = (values: Float64Array, node: number | null) => (node === null ? NaN : values[node]);
 
-/** Every design's outcome at the evaluated recording `values`. */
+/** Every design's outcome at the evaluated recording `values`, its saving on the fuel it burns. */
 export const outcomes = (data: ExplorerData, values: Float64Array): Outcome[] =>
-  data.designs.map((design) => ({
-    design,
-    cost: values[design.nodes.cost],
-    saving: valueAt(values, design.nodes.saving),
-    ammoniaSaving: valueAt(values, design.nodes.ammonia_saving),
-    vlsfoSaving: valueAt(values, design.nodes.vlsfo_saving),
-  }));
+  data.designs.map((design) => {
+    const ammoniaSaving = valueAt(values, design.nodes.ammonia_saving);
+    const vlsfoSaving = valueAt(values, design.nodes.vlsfo_saving);
+    const saving = design.drive === "vlsfo" ? vlsfoSaving : ammoniaSaving;
+    return { design, cost: values[design.nodes.cost], saving, ammoniaSaving, vlsfoSaving };
+  });
 
 /** Evaluated recording of `data` at the input `values`. */
 export const evaluated = (data: ExplorerData, values: Record<string, number>) =>
