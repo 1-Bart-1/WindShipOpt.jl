@@ -261,3 +261,26 @@ Checked 2026-11-06, each against its source read in full. The common stage is th
 | Launch costs (crew, course)                                  | Wages, hire and fuel, not manufactured                                                                                                                                                                                                    | no                                         | Operating costs, no stage.                                                                                                                                                                       |
 
 Measured effect of the changes (140 m e-methanol ship, base inputs, computed from the model): maintenance a year falls for 400 m² of rotors 74.7k → 49.8k USD, 800 m² of wings 51.4k → 34.2k, a 3,200 m² kite 27.8k → 18.5k; the 1,600 m² kite's wear per flight hour rises 69.1 → 70.6 USD/h with the tether, of which the tether is 10.7 USD/h; the 54 m² rigid kite's price falls 2.375 → 2.341 MUSD and its cost over a year of 3,000 flight hours and 150 launches 499k → 432k USD, the after value including the longer tether life of the creep estimate.
+
+## December 2026: series costs and one check per price (issue #744)
+
+The rows above for `rigid_cost_per_mass`, `rigid_avionics_cost`, `control_unit_cost_per_mass`, `suction_fan_cost_per_power` and `rigid_ship_power_cost` record what the model used before; each was a price paid or quoted per kg, per m² or per unit and is gone from `data/assumptions.yaml`. Each price is now priced as a maker in series production would make it, from few parts, each from the strongest source at the level it gives; where the IEA Wind Task 48 survey (Joshi et al. 2024, series of 50 or more, no overhead or margin) gives a part's cost, the price starts there, at 1.16 USD/EUR.
+
+| Input | Value | Source |
+|---|---|---|
+| `welded_steel_cost_per_mass` | 1.93 USD/kg (1.46–2.75) | plate 0.75 × 1.21 for offcuts, paint 60 USD/m² on 12.7 m²/t, 10 h/t at 26 USD/h (Farkas–Jarmai hours of WISDEM's tower model doubled for flanges and internals) |
+| `winch_cost_per_mass` | 8.1 USD/kg | survey, steel winch EUR 7/kg (p. 14, Table 6) |
+| `wing_cost_per_mass` | 3.46 USD/kg | 935 USD on 270 kg/m² with the steel at 1.93 |
+| `motor_cost_per_power` | 139 USD/kW | survey, generator EUR 120/kW (pp. 8, 15) |
+| `converter_cost_per_power` | 116 USD/kW | survey, power converter EUR 100/kW (p. 18) |
+| `rigid_structure_cost` | 290 USD/kg | survey, rigid kite structure EUR 250/kg (p. 6, Table 3); its EUR 200/m² of wetted surface is under 3 % at every size and left out |
+| `rigid_bought_mass_fraction` | 0.2 | MX2's motors, controllers and avionics (Echeverri et al. 2020 Part II) |
+| `kite_avionics_cost` | USD 34,800 (17,400–174,000) | survey, soft kite early series EUR 30,000; prototype EUR 15,000 and fixed wing EUR 150,000 the bounds (p. 9) |
+| `control_unit_power_per_force` | 6.25 W/kN | 1 kW for SkySails' 160 kN pod (Paulig et al. 2013, p. 554) |
+| `rigid_tether_price` | 233 USD/kg | rope price × 2.5 for a conductor tether (Joshi et al. 2024, pp. 10–11) |
+| `canopy_fabric_cost` | EUR 45 per flat m² | survey fabric (p. 7); its sewing part (what the cloth at series prices leaves) falls as one over the span above the survey's 200 m² kite |
+| `canopy_line_share`, `webbing_price` | 0.32; 8.2 USD/kg | load path mass split into Dyneema lines at the rope price and polyester tapes at the trade unit value of narrow woven fabric (UN Comtrade 2024, HS 580632) |
+
+The VTOL kite's price is three terms: structure per kg, motors with converters per kW of hover power, and avionics. `labour_rate`, `composite_material_cost`, `rigid_structure_labour`, `rigid_drive_power_per_mass` and `canopy_sewing_time` are gone.
+
+Each price input has one check against a figure that does not enter it (paper, `tab:price_checks`): a distributor's list price less the 31 % gross margin of US distributors (Damodaran 2026), or a maker's price at the market factor. Our value over the reference: welded steel 1.33 (WISDEM tower), winch 1.24 (Pullmaster M50), motor 1.16 (Marathon 75 kW), converter 1.80 (AutomationDirect GS4 open-frame drive, a land drive without braking), wing sail 0.68–0.73 and suction sail 0.44–0.89 at EMSA's masses (EMSA 2023 Tables 4, 7), rotors 0.80–0.97 (prices paid), canopy with control unit 1.17–1.43 (JPADS 10K bought 2012–15), 21 m² canopy 2.27 (Flysurfer Soul retail less specialty retail margin), avionics 1.20 (Veronte 4x list), VTOL structure 0.70 (JS3 RES sailplane new), ship-side controls 0.83 (Fingersh 2006 controls), market factor 1.11 (US machinery cost of goods sold). Installation, the electrified tether and cameras have no second figure.
