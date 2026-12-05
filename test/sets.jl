@@ -5309,6 +5309,16 @@ include(joinpath(pkgdir(WindShipOpt), "scripts", "passages_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "explorer_data.jl"))
 end
 
+@testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
+    archive = small_archive(joinpath(mktempdir(), "forecast"), era5, year -> 0.0)
+    leads = 6.0:6.0:24.0
+    _, counts = PaperData.issue_forecast_errors(era5, archive, 2, [(40.5, -30.5)], leads)
+    wave_columns = collect(startswith.(PaperData.forecast_error_columns, "height"))
+    @test all(counts[:, .!wave_columns] .== 1)
+    @test counts[:, wave_columns] == [zeros(Int, 1, 4); ones(Int, 1, 4);
+                                      zeros(Int, 1, 4); ones(Int, 1, 4)]
+end
+
 @testset "the size grid holds both bounds and no step within half a step of them" begin
     grid = PaperData.size_grid(500.0, 2441.4)
     @test first(grid) == 500.0 && last(grid) == 2441.4

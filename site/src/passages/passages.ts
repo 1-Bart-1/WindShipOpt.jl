@@ -26,6 +26,11 @@ export interface PassageDesign {
   attach_position?: number;
 }
 
+/** The area of `design`'s rig in m², rounded to the square metre. */
+export function areaText(design: PassageDesign): string {
+  return `${Math.round(design.area).toLocaleString("en")} m²`;
+}
+
 export interface PassageIndex {
   fidelity: string;
   git_commit: string;
@@ -174,7 +179,21 @@ export interface PassageState {
  */
 export function readPattern(row: number[], samples: number): KitePattern {
   const block = (k: number) => row.slice(k * samples, (k + 1) * samples).map((tenths) => tenths / 10);
-  return { azimuth: block(0), elevation: block(1), nose: block(2), pitch: block(3), period: row[4 * samples] / 10 };
+  const [azimuth, elevation] = [block(0), block(1)];
+  const period = row[row.length - 1] / 10;
+  if (row.length > 2 * samples + 1) return { azimuth, elevation, nose: block(2), pitch: block(3), period };
+  return { azimuth, elevation, nose: pathNoses(azimuth, elevation), pitch: Array<number>(samples).fill(0), period };
+}
+
+/** Nose angles [deg] along a closed path of `azimuth` and `elevation` [deg], for runs that recorded no nose. */
+function pathNoses(azimuth: number[], elevation: number[]): number[] {
+  const count = azimuth.length;
+  return azimuth.map((_, i) => {
+    const [before, after] = [(i + count - 1) % count, (i + 1) % count];
+    const across = interpolateAngle(azimuth[before], azimuth[after], 1) - azimuth[before];
+    const rise = elevation[after] - elevation[before];
+    return (Math.atan2(across * Math.cos((elevation[i] * Math.PI) / 180), rise) * 180) / Math.PI;
+  });
 }
 
 /**
@@ -231,8 +250,6 @@ export function readPassages(passages: RoutePassages, samples: number): RoutePas
 export const firstPattern = (leg: Leg) =>
   leg.columns.trim.pattern?.find((pattern, i) => pattern && pattern.period > 0 && leg.columns.flying[i] > 0) ?? undefined;
 
-/** Hours [h] after leaving at which the kite is first launched on `leg`, or undefined where it never is. */
-export const firstLaunch = (leg: Leg) => legEvents(leg).find((event) => event.kind === 1)?.hours;
 
 function blendAngles(from: number[], to: number[], share: number) {
   return from.map((angle, i) => interpolateAngle(angle, to[i], share));

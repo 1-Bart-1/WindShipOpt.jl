@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { fitAbove, hullGeometries, kiteAttitude, kiteVelocity, spherePosition } from "./ShipScene";
+import { framePoints, hullGeometries, kiteAttitude, kiteVelocity, spherePosition } from "./ShipScene";
 import type { KitePattern, PassageDesign } from "./passages";
 
 const axis = (x: number, y: number, z: number, attitude: THREE.Quaternion) => new THREE.Vector3(x, y, z).applyQuaternion(attitude);
@@ -47,19 +47,28 @@ describe("the kite's own motion, which its apparent wind is less", () => {
 });
 
 describe("the view of the kite's pattern", () => {
-  const onScreen = (angle: number, { half, pitch }: { half: number; pitch: number }) => Math.tan(angle - pitch) / Math.tan(half);
+  const onScreen = (point: THREE.Vector3, { look, half }: { look: THREE.Vector3; half: number }, aspect: number) => {
+    const right = look.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
+    const up = right.clone().cross(look);
+    const depth = point.dot(look) * Math.tan(half);
+    return [point.dot(right) / depth / aspect, point.dot(up) / depth];
+  };
+  const loop = Array.from({ length: 16 }, (_, k) => spherePosition(30 * Math.sin((2 * Math.PI * k) / 16), 30 + 12 * Math.sin((4 * Math.PI * k) / 16)).multiplyScalar(1000));
 
-  it("puts the horizon near the foot of the frame and the top of the pattern near its head", () => {
-    const framing = fitAbove(0.6, 0.1);
-    expect(onScreen(0, framing)).toBeCloseTo(-0.75, 9);
-    expect(onScreen(0.6, framing)).toBeCloseTo(0.9, 6);
-  });
+  for (const aspect of [0.6, 1.8]) {
+    it(`fills a frame ${aspect} wide over high with the cycle, centred, whatever its height above the sea`, () => {
+      const framing = framePoints(loop, aspect, 0.05);
+      const reach = loop.map((point) => onScreen(point, framing, aspect)).flat().map(Math.abs);
+      expect(Math.max(...reach)).toBeLessThan(0.85);
+      expect(Math.max(...reach)).toBeGreaterThan(0.6);
+    });
+  }
 
-  it("widens to hold a low pattern's breadth, the horizon kept where it was", () => {
-    const framing = fitAbove(0.2, 0.5);
-    expect(framing.half).toBe(0.5);
-    expect(onScreen(0, framing)).toBeCloseTo(-0.75, 9);
-    expect(onScreen(0.2, framing)).toBeLessThan(0.9);
+  it("draws a kite held still large, its room round it filling the frame", () => {
+    const still = [spherePosition(10, 50).multiplyScalar(1000)];
+    const framing = framePoints(still, 1.8, 0.1);
+    expect(onScreen(still[0], framing, 1.8).map(Math.abs)).toEqual([expect.closeTo(0, 9), expect.closeTo(0, 9)]);
+    expect(Math.tan(framing.half)).toBeCloseTo(Math.tan(0.1) / 0.85, 9);
   });
 });
 

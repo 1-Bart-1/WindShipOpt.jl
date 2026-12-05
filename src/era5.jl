@@ -127,6 +127,16 @@ function time_cell(fields::GriddedFields, time)
     return k, position - k
 end
 
+"position of `time` [h] on the time axis of `fields`, in steps from 1 at its first"
+time_position(fields::GriddedFields, time) =
+    (time - fields.time_offset) / fields.step_hours + 1
+
+"step of `fields` stored at exactly `time` [h], or nothing where none is"
+function stored_step(fields::GriddedFields, time)
+    step = time_position(fields, time)
+    return isinteger(step) && 1 <= step <= fields.steps ? Int(step) : nothing
+end
+
 """
     sample(fields, arrays, lat, lon, time)
 
