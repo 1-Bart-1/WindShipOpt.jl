@@ -29,6 +29,7 @@ import { excessColour, type NodeSearch } from "../grid/search";
 import { figureColours } from "../paper";
 import { NMI_PER_RADIAN, windowOutline, type WindowExtent } from "./routerView";
 import { Select } from "../Select";
+import type { Cameras } from "./scene";
 
 const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
 
@@ -213,17 +214,26 @@ function corridorPoints({ grid, search }: GlobeRouter) {
   });
 }
 
+/** How a 3D view of the page is drawn: for a video while `recording`, starting from the view `cameras` keep, which it keeps current otherwise. */
+interface SceneRecording {
+  recording?: boolean;
+  cameras?: Cameras;
+}
+
 /**
  * The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`, and where given the
  * corridor the `router` searched and its window.
  */
-export function GlobeCanvas({ leg, baseline, rig, field, timeline, router }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter }) {
-  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host), "right-3 top-10");
+export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recording = false, cameras }: SceneRecording & {
+  leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter;
+}) {
+  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host, recording), "right-3 top-10");
   const routerNow = useRef(router);
   routerNow.current = router;
   useEffect(() => {
     if (!leg) return;
     scene.current?.showLeg(leg, baseline, rigColour(rig));
+    if (recording && cameras?.globe && scene.current) scene.current.cameraView = cameras.globe;
     settle();
     update();
   }, [leg, baseline, rig]);
@@ -234,7 +244,11 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline, router }: { l
   useEffect(update, [router?.extent]);
   useEffect(() => {
     let frame = 0;
-    const loop = () => { scene.current?.render(); frame = requestAnimationFrame(loop); };
+    const loop = () => {
+      scene.current?.render();
+      if (cameras && !recording) cameras.globe = scene.current?.cameraView;
+      frame = requestAnimationFrame(loop);
+    };
     loop();
     const stop = timeline.subscribe(update);
     return () => { cancelAnimationFrame(frame); stop(); };
@@ -294,7 +308,7 @@ export function useClock(timeline: Timeline, running = true) {
   }, [timeline, running]);
 }
 
-interface ShipViewsProps {
+interface ShipViewsProps extends SceneRecording {
   design: PassageDesign;
   /** the rig's state at a time [h] since leaving, undefined where there is none */
   stateOf: (hours: number) => PassageState | undefined;
@@ -327,11 +341,15 @@ export function ShipViews(props: ShipViewsProps) {
 }
 
 /** The ship and rig of `design` framed as `view` asks, at the cursor of `timeline`. */
-function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViewsProps & { view: ShipView }) {
-  const { scene, canvas, settle } = useScene((host) => new ShipScene(host));
+function ShipCanvas({ design, view, stateOf, firstPattern, timeline, recording = false, cameras }: ShipViewsProps & { view: ShipView }) {
+  const { scene, canvas, settle } = useScene((host) => new ShipScene(host, recording));
   const state = useRef(stateOf);
   state.current = stateOf;
-  useEffect(() => { scene.current?.showDesign(design, view); settle(); }, [design, view]);
+  useEffect(() => {
+    scene.current?.showDesign(design, view);
+    if (recording && cameras?.[view] && scene.current) scene.current.cameraView = cameras[view];
+    settle();
+  }, [design, view]);
   useEffect(() => { scene.current?.expectPattern(firstPattern); }, [design, view, firstPattern]);
   const stowed = useRef<HTMLParagraphElement>(null);
   const stowedWind = useRef<HTMLSpanElement>(null);
@@ -341,6 +359,7 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
       const shown = state.current(timeline.hours);
       if (shown) scene.current?.update(shown, timeline.seconds);
       scene.current?.render();
+      if (cameras && !recording) cameras[view] = scene.current?.cameraView;
       if (stowed.current && scene.current) {
         stowed.current.hidden = !scene.current.kiteStowed;
         if (shown) stowedWind.current!.textContent = `apparent wind ${shown.apparentWind.toFixed(0)} m/s`;

@@ -71,11 +71,6 @@ export default defineConfig({
     __FIGURE_STYLE__: JSON.stringify(figureStyle()),
     __PAPER_INPUTS__: JSON.stringify(paperInputs()),
   },
-  build: {
-    rollupOptions: {
-      input: { index: join(import.meta.dirname, "index.html"), replay: join(import.meta.dirname, "replay.html") },
-    },
-  },
   plugins: [
     react(),
     tailwindcss(),

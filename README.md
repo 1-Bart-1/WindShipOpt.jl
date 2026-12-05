@@ -51,9 +51,9 @@ npm --prefix site run build # static site in site/dist
 
 The passages are the round trips the wind angle step routes: the passage figure's ship without a rig and with the reference size of the kite, the wing sails and the rotors on every route and every sampled departure, with the state of the ship and rig at each point the router sailed. A build without such a run leaves them out.
 
-`replay.html` shows one of those passages alone, full screen in a frame for a video, landscape 16:9 or square 1:1: the ship on the globe in the moving wind field beside the same ship without a rig, the ship and its rig, and the speed, thrust and fuel power along the way, under a title and a caption naming the route, the ship, its fuel and the fuel energy the rig saves on that passage, and the run, its fidelity and commit at its foot. Its controls pick the rig, route, departure, direction, playback speed and frame, and hide while it plays; its address keeps them, so a link opens the same replay, and `autoplay=1` plays it on opening. `npm --prefix site run record -- '<that address query>' [<file.mp4>]` records it frame by frame in headless Chrome or Chromium (`CHROME=<path>` picks one) and encodes it with ffmpeg, 1080 pixels high.
+The passage page's "Save video" button records the passage it shows, at the rig, route, departure, direction and 3D views the reader left it in, from departure to arrival as an MP4 for sharing: 1920 by 1080 pixels at 30 frames per second, one frame at a time in the browser, under a title and caption naming the route, the ship, its fuel and the fuel energy the rig saves, with the run and its commit at its foot.
 
-Either page shows what its run's data holds: a part the data lacks or cannot draw, as in a run older than the site, is left out or replaced by a note, and the explorer names the commit the site is built at where it is not the run's.
+The site shows what its run's data holds: a part the data lacks or cannot draw, as in a run older than the site, is left out or replaced by a note, and the explorer names the commit the site is built at where it is not the run's.
 
 ## Status
 

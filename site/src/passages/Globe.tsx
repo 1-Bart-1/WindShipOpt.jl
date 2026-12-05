@@ -11,7 +11,7 @@ import land from "world-atlas/land-110m.json";
 import { legEvents, windAt, type Leg, type PassageState, type WindField } from "./passages";
 import { brandColour } from "../brand";
 import { figureColours } from "../paper";
-import { disposeTree, OrbitScene } from "./scene";
+import { disposeTree, OrbitScene, type CameraView } from "./scene";
 
 /** Unit vector of a latitude and longitude in degrees, on the sphere of the land texture. */
 export function surfacePoint(lat: number, lon: number, radius = 1): THREE.Vector3 {
@@ -81,10 +81,15 @@ export class GlobeScene extends OrbitScene {
   private window: Line2;
   private windowMaterial: LineMaterial;
 
-  constructor(host: HTMLElement) {
-    super(host, 30, 0.1, 20);
+  /** Whether the viewer has turned the globe since it was last put back. */
+  private moved = false;
+
+  /** A globe drawn in `host`, at a video's pixels while `recording`. */
+  constructor(host: HTMLElement, recording = false) {
+    super(host, 30, 0.1, 20, recording);
     const { clientWidth, clientHeight } = host;
     this.camera.position.copy(this.home);
+    this.controls.addEventListener("start", () => { this.moved = true; });
     this.controls.dampingFactor = 0.08;
     this.scene.background = new THREE.Color(brandColour("paper"));
     const texture = landTexture(brandColour("sky"), brandColour("paper-deep"));
@@ -182,6 +187,17 @@ export class GlobeScene extends OrbitScene {
   resetView() {
     this.camera.position.copy(this.home);
     this.controls.update();
+    this.moved = false;
+  }
+
+  /** The view as the viewer turned it, undefined where they have not. */
+  get cameraView(): CameraView | undefined {
+    return this.moved ? this.currentView() : undefined;
+  }
+
+  set cameraView(view: CameraView) {
+    this.showView(view);
+    this.moved = true;
   }
 
   showWinds(field: WindField | undefined) {
