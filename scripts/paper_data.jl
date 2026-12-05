@@ -2443,6 +2443,7 @@ inputs that change only what a route costs, not what the ship or rig can do: a c
 only these is recosted on the routes of its design at the base inputs
 """
 cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+    :canopy_survey_area; :canopy_line_share;
     :canopy_life; :tether_price; :tether_lifetime; :kite_cycle_crew_cost;
     :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
     :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;

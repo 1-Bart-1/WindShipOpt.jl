@@ -428,10 +428,11 @@ end
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
     base_canopy, strong_canopy = WindShipOpt.Canopy.((assumptions, stronger), 800.0, 3.0)
-    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area +
-                                        WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
-              assumptions[:kite_max_force_per_area])
-    @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area
+    reinforcement = WindShipOpt.load_path_mass(assumptions, 800.0, 3.0,
+        assumptions[:kite_max_force_per_area])
+    @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area + reinforcement
+    @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area +
+                                        WindShipOpt.load_path_cost(assumptions, reinforcement)
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
     @test strong_model.mass > base_model.mass
@@ -944,19 +945,27 @@ end
     @test mass(rotors) ≈ 496 rtol = 0.005
 end
 
-@testset "a canopy costs the surveyed one until its cloth grows heavier" begin
-    surveyed = 1.16 * 25 / 18 * 53
-    @test WindShipOpt.canopy_cost(assumptions, 8.2) ≈ surveyed
-    @test WindShipOpt.canopy_cost(assumptions, 32.0) ≈ surveyed
+@testset "a canopy costs the surveyed fabric, sewn less per m^2 as it grows, and its load \
+          path by material" begin
+    cloth = 1.17 * (2.05 + 0.101 * 16)
+    sewing = 1.16 * 25 / 18 * 45 - cloth * (0.6 * 11 + 0.013 * 100)
+    load_path(area) = WindShipOpt.load_path_mass(assumptions, area, 3.0, 0.9)
+    lines_and_tape(mass) = mass * (0.32 * 93 + 0.68 * 8.2)
+    cost(area) = WindShipOpt.Canopy(assumptions, area, 3.0).cost_per_area
+    @test cost(200.0) ≈ cloth * (0.6 * 11 + 0.013 * 100) + sewing +
+                        lines_and_tape(load_path(200.0))
+    @test cost(3200.0) ≈ cloth * (0.6 * 11 + 0.013 * 100) + sewing / 4 +
+                         lines_and_tape(load_path(3200.0))
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
-    heavier = WindShipOpt.cloth_weight(stronger, 32.0) - 100
+    chord = sqrt(16000.0 / 3.0)
+    heavier = WindShipOpt.cloth_weight(stronger, chord) - 100
     @test heavier > 0
-    @test WindShipOpt.canopy_cost(stronger, 32.0) ≈
-          surveyed + 0.013heavier * 1.17 * (2.05 + 0.101 * 16)
+    @test WindShipOpt.Canopy(stronger, 16000.0, 3.0).cost_per_area ≈
+          cloth * (0.6 * 11 + 0.013 * (100 + heavier)) + sewing * sqrt(200 / 16000) +
+          lines_and_tape(2load_path(16000.0))
     @test WindShipOpt.canopy_price(assumptions, 800.0, 3.0) ≈
-          assumptions[:market_price_factor] *
-          WindShipOpt.canopy_cost(assumptions, sqrt(800.0 / 3.0))
+          assumptions[:market_price_factor] * cost(800.0)
     rig = uniform_kite(Hull(140.0, assumptions), assumptions)
     @test first(WindShipOpt.consumable_costs(rig, assumptions)) ≈
           WindShipOpt.canopy_price(assumptions, rig.area, rig.aspect_ratio) * rig.area
@@ -1898,7 +1907,7 @@ end
     base = uniform_kite(Hull(140.0, assumptions), assumptions)
     ratio = 8 / assumptions[:kite_aspect_ratio]
     slender = KiteRig(; (name => getfield(base, name) for name in fieldnames(KiteRig))...,
-        tether_length=base.tether_length * sqrt(ratio))
+        aspect_ratio=8.0, tether_length=base.tether_length * sqrt(ratio))
     prices = WindShipOpt.with_kite_aspect_ratio(assumptions, 8.0)
     @test prices[:kite_aspect_ratio] == 8.0
     @test WindShipOpt.rig_price_parts(slender, prices) ==
@@ -3952,7 +3961,7 @@ store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns) =
     dearer(name) = (; assumptions=with_value(assumptions, name, 1.5assumptions[name]))
     directory = mktempdir()
     PaperRuns.stored_trip(() -> routed(assumptions), directory, (; assumptions))
-    dearer_canopy = dearer(:canopy_structure_cost)
+    dearer_canopy = dearer(:canopy_fabric_cost)
     reused = PaperRuns.stored_entry(directory, dearer_canopy).trip
     rerouted = routed(dearer_canopy.assumptions)
     @test reused.cost_per_tonne_km == rerouted.cost_per_tonne_km
@@ -5737,10 +5746,11 @@ end
     @test canopy.mass_per_area ≈ 1e-3assumptions[:lei_flat_area_ratio] * weight +
                                  load_path + tubes
     price(weight) = WindShipOpt.cloth_price(assumptions, weight)
-    @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
-                                 assumptions[:lei_flat_area_ratio] * price(weight) +
-                                 surface * price(1e3tubes / surface)
-    @test WindShipOpt.canopy_price(assumptions, area, 3.0, frame) ≈
+    @test canopy.cost_per_area ≈ assumptions[:lei_flat_area_ratio] * price(weight) +
+                                 surface * price(1e3tubes / surface) +
+                                 WindShipOpt.sewing_cost(assumptions, area) +
+                                 WindShipOpt.load_path_cost(assumptions, load_path)
+    @test WindShipOpt.canopy_price(assumptions, area, aspect_ratio, frame) ≈
           assumptions[:market_price_factor] * canopy.cost_per_area
 end
 
@@ -5794,8 +5804,10 @@ end
     weight = assumptions[:canopy_cloth_weight]
     @test canopy.mass_per_area ≈ 1e-3skin * weight +
                                  assumptions[:single_skin_line_ratio] * load_path
-    @test canopy.cost_per_area ≈ WindShipOpt.sewing_cost(assumptions) +
-                                 skin * WindShipOpt.cloth_price(assumptions, weight)
+    @test canopy.cost_per_area ≈ skin * WindShipOpt.cloth_price(assumptions, weight) +
+                                 WindShipOpt.sewing_cost(assumptions, 500.0) +
+                                 WindShipOpt.load_path_cost(assumptions,
+                                     assumptions[:single_skin_line_ratio] * load_path)
     @test canopy.mass_per_area <
           WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio).mass_per_area
 end

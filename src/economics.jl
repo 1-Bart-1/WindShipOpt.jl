@@ -714,7 +714,7 @@ canopy_price(assumptions, area, aspect_ratio, frame=nothing) =
     Canopy(assumptions, area, aspect_ratio, frame).cost_per_area
 
 "inputs that together make the canopy's cost"
-canopy_price_inputs = (:canopy_structure_cost, :canopy_cloth_base_price,
+canopy_price_inputs = (:canopy_fabric_cost, :webbing_price, :canopy_cloth_base_price,
     :canopy_cloth_price_per_weight)
 
 """
@@ -778,14 +778,15 @@ end
 """
     with_kite_aspect_ratio(assumptions, aspect_ratio)
 
-`assumptions` with the kite at projected `aspect_ratio` and the tether, the priced part
-that follows span, cheaper per kg so that it pays what a kite of the aspect ratio of
-`assumptions` pays.
+`assumptions` with the kite at projected `aspect_ratio` and the tether and the canopy's
+load path, the priced parts that follow span, cheaper per kg so that they pay what a kite
+of the aspect ratio of `assumptions` pays.
 """
 function with_kite_aspect_ratio(assumptions::Assumptions, aspect_ratio)
-    factor = aspect_ratio / assumptions[:kite_aspect_ratio]
+    factor = sqrt(aspect_ratio / assumptions[:kite_aspect_ratio])
     slender = with_value(assumptions, :kite_aspect_ratio, aspect_ratio)
-    return with_value(slender, :tether_price, assumptions[:tether_price] / sqrt(factor))
+    rope = with_value(slender, :tether_price, assumptions[:tether_price] / factor)
+    return with_value(rope, :webbing_price, assumptions[:webbing_price] / factor)
 end
 
 """

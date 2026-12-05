@@ -1116,11 +1116,32 @@ canopy_load_path_mass:
   unit: kg/(kN m)
   source: "Authors' fit to paragliders [@ozone_ultralite3; @nova_mentor6; @niviuk_ikumap]"
   reason: "Canopy mass per projected m^2 besides its cloth, per kN/m^2 of force limit and per m of projected span: what carries the load from the cloth to the tether, the bridle lines, line attachments, load tapes and reinforcements, each a tension member whose mass is its load times its length over its specific strength, the bridle as long as the span and the reinforcement as long as the spacing of the attachments, which grows with the span at one count of lines. Paragliders of 0.12-0.24 kg/m^2 projected [@ozone_ultralite3; @ozone_ultralite4; @nova_mentor6] carry 0-20 g/m^2 per flat m^2 besides their cloth, the authors' fit of 0.05 kg/m^2 at 0.5 kN/m^2 taking their stated weights to include lines and risers, on a projected span of about 9 m, 8.7-9.8 m on the 21-27 m^2 Ikuma P [@niviuk_ikumap, p. 2]."
-canopy_structure_cost:
-  value: 53.0
+canopy_fabric_cost:
+  value: 45.0
   unit: EUR/m^2
   source: "@joshi2024refeconomic [pp. 2 and 7]: survey of makers and suppliers"
-  reason: "Cost of a soft kite's fabric with its reinforcements, 45, and its bridle lines, 8, per m^2 of flat area, for systems of 100 kW-2 MW in a series of 50 or more, without overhead or margin, from a survey of ten makers, suppliers and universities in 2023 [@joshi2024refeconomic, pp.2 and 7]; 25/18 flat m^2 per projected m^2 as there. The survey gives no spread, no money year, no cloth weight and no cell layout, and does not say whether sewing is in the fabric's 45."
+  reason: "Cost of a soft kite's fabric with its reinforcements per m^2 of flat area, for systems of 100 kW-2 MW in a series of 50 or more, without overhead or margin, from a survey of ten makers, suppliers and universities in 2023 [@joshi2024refeconomic, pp.2 and 7]; 25/18 flat m^2 per projected m^2 as there. Its bridle lines, 8 more, are priced by their mass in canopy_load_path_mass instead. The survey gives no spread, no money year, no cloth weight and no cell layout."
+canopy_survey_area:
+  value: 200.0
+  unit: m^2
+  estimate: true
+  source: "Authors' estimate: a kite of the survey's 100 kW-2 MW systems [@faggiani2018]"
+  reason: "Projected area of the kite whose fabric canopy_fabric_cost gives: the survey covers systems of 100 kW-2 MW [@joshi2024refeconomic, p. 2], the smallest flying a kite of 100 m^2 [@faggiani2018, Table 16.1]; the authors' estimate. A canopy of one count of cells has seam in proportion to its span, so its sewing per m^2 falls as the square root of this area over its own."
+canopy_line_share:
+  value: 0.32
+  low: 0.17
+  high: 0.32
+  unit: "-"
+  estimate: true
+  source: "Authors' estimate from the SkySails kite's lines [@folkersma2020; @marlow_d12_78]"
+  reason: "Share of a canopy's load path, canopy_load_path_mass, that is Dyneema bridle line rather than polyester tape and reinforcement: the SkySails kite of 125 m^2 projected hangs from 156 lines of 2.5 mm [@folkersma2020, sec. 2.2], 3.7 g/m in Dyneema [@marlow_d12_78], about 6 kg at 0.55 flat spans long, against the 19 kg of load path the model gives it, 0.32, the value. Low: the 0.16-0.19 kg of lines of the Niviuk Ikuma P, 220-247 m [@niviuk_ikumap, p. 2], against its 1 kg of load path, 0.17."
+webbing_price:
+  value: 8.2
+  low: 5.9
+  high: 14.3
+  unit: USD/kg
+  source: "@uncomtrade2024: value over mass of narrow woven man-made fabrics traded"
+  reason: "Price a series maker pays for polyester tape and webbing: the 8.18 USD/kg at which the USA imported 31,918 t of narrow woven fabrics of man-made fibres in 2024 (HS 580632) [@uncomtrade2024]. Low: China's exports, 5.93 USD/kg; high: Germany's exports, 14.27 USD/kg."
 canopy_cloth_base_price:
   value: 11.0
   low: 5.2
