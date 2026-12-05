@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { explorerPath } from "../data";
-import { evaluated, type ExplorerData } from "./explorer";
+import { evaluated, fuelBills, fuelPrice, pricedDrives, type ExplorerData } from "./explorer";
 import { changedInputs, inputGroups, resetInputs } from "./inputs";
 import { evaluate, type RecordedNode } from "./recording";
 
@@ -34,6 +34,15 @@ test("the site gives the model's cost of every design at changed inputs on the p
   const values = evaluated(data, data.check.changes);
   const worst = Math.max(...data.designs.map((design, k) => gap(values[design.nodes.cost], data.check.costs[k])));
   expect(worst).toBeLessThan(1e-12);
+});
+
+test("a ship without a rig pays its fuel bill again for each time its fuel price is added", () => {
+  for (const drive of pricedDrives(data)) {
+    const price = data.inputs[fuelPrice[drive]].value;
+    const doubled = evaluated(data, { [fuelPrice[drive]]: 2 * price });
+    const worst = Math.max(...fuelBills(data, drive).map(({ design, cost, fuel }) => gap(doubled[design.nodes.cost], cost + fuel)));
+    expect(worst).toBeLessThan(1e-12);
+  }
 });
 
 test("resetting each input, or all at once, gives back exactly the paper's inputs", () => {
