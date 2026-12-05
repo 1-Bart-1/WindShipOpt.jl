@@ -2046,7 +2046,8 @@ Write `name` to the directory of the run in use: per lead day, the root mean squ
 against ERA5 of the vector wind [m/s] and the wave height [m] of the archived forecasts
 less their bias, of their blend with the climatology that the router plans on and of that
 climatology alone, and the mean weight of the forecast in the blend, over the nodes of
-`corridors` and every forecast in the archive.
+`corridors` and every forecast in the archive; the wave height's NaN at a lead where
+[`waves_stored`](@ref) is false.
 """
 function write_forecast_error(name, corridors...)
     points = unique(vcat([vec(collect(zip(corridor.lat, corridor.lon)))
@@ -2072,8 +2073,8 @@ end
 
 Totals and counts per lead of `leads` [h] and column of [`forecast_error_columns`](@ref),
 as [`add_forecast_errors!`](@ref) adds them over `points`, of forecast `issue` of `archive`
-against `weather`; none where that issue is not the one known as it reaches the ship, or
-for a lead past the end of `weather`.
+against `weather`; none where that issue is not the one known as it reaches the ship, for a
+lead past the end of `weather`, or of the wave height where [`waves_stored`](@ref) is false.
 """
 function issue_forecast_errors(weather, archive, issue, points, leads)
     shape = (length(leads), length(forecast_error_columns))
@@ -2084,20 +2085,30 @@ function issue_forecast_errors(weather, archive, issue, points, leads)
     for (row, lead) in enumerate(leads)
         issued + lead <= WindShipOpt.duration(weather) || continue
         add_forecast_errors!(view(totals, row, :), view(counts, row, :), weather, known,
-            points, issued + lead)
+            points, issued + lead; score_waves=waves_stored(archive, weather, issued, lead))
     end
     return totals, counts
 end
 
 """
-    add_forecast_errors!(totals, counts, weather, known, points, time)
+    waves_stored(archive, weather, issued, lead)
+
+Whether a forecast of `archive` issued at `issued` [h] stores a wave field at `lead` [h],
+at a time of day `weather` stores waves, so that neither is interpolated in time.
+"""
+waves_stored(archive, weather, issued, lead) =
+    !isnothing(WindShipOpt.stored_step(archive.waves.grid, lead)) &&
+    isinteger(WindShipOpt.time_position(weather.waves, issued + lead))
+
+"""
+    add_forecast_errors!(totals, counts, weather, known, points, time; score_waves)
 
 Add to `totals` over `points`, and count in `counts`, the squared error against `weather`
 at `time` of the vector wind of the forecast `known` less its bias, of its blend and of the
-climatology, then the forecast's weight, and the same four for the wave height, leaving
-out a value the forecast does not hold.
+climatology, then the forecast's weight, and the same four for the wave height where
+`score_waves`, leaving out a value the forecast does not hold.
 """
-function add_forecast_errors!(totals, counts, weather, known, points, time)
+function add_forecast_errors!(totals, counts, weather, known, points, time; score_waves)
     climate = known.archive.climate
     for (lat, lon) in points
         truth_wind, truth_height = wind(weather, lat, lon, time),
@@ -2113,7 +2124,8 @@ function add_forecast_errors!(totals, counts, weather, known, points, time)
             (first(waves(known, lat, lon, time)) - truth_height)^2,
             (climatology_height - truth_height)^2, height_weight)
         for (column, value) in enumerate(errors)
-            isnan(value) && continue
+            unscored = !score_waves && startswith(forecast_error_columns[column], "height")
+            (isnan(value) || unscored) && continue
             totals[column] += value
             counts[column] += 1
         end

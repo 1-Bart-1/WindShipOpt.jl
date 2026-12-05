@@ -388,19 +388,74 @@ function icon_pics(io)
     end
 end
 
-"the paper's soft kite seen from ahead, 100 across with y down and the foot of its control
-unit at the origin"
-kite_svg = read(joinpath(root, "paper", "drawings", "kite.svg"), String)
+"thickness over chord of the wing sail and kite sections the drawings show"
+drawn_section_thickness = 0.15
+
+"""
+    arc_half_angle(flat_ratio)
+
+Half the angle [rad] a canopy of even chord spans seen from ahead when it is arched in a
+circle whose arc is `flat_ratio` times the span between its tips: the root of angle /
+sin(angle).
+"""
+function arc_half_angle(flat_ratio)
+    angle = 1.0
+    for _ in 1:30
+        angle -= (angle - flat_ratio * sin(angle)) / (1 - flat_ratio * cos(angle))
+    end
+    return angle
+end
+
+"""
+    kite_drawing()
+
+The paper's soft kite seen from ahead, 100 across with y down and the foot of its control
+unit at the origin, as SVG path data: its `backdrop`, white behind the bridle, and its
+`parts` in the order drawn, each its class and path. The canopy is arched in a circle to
+the flat over projected area of `canopy_flat_area_ratio`, as deep as its section of
+[`drawn_section_thickness`](@ref) at the chord of `kite_aspect_ratio`, the lighter cell
+intakes along its leading edge and seven panels of cells; twelve bridle lines spread
+evenly along the span join in threes and run on to the control unit.
+"""
+function kite_drawing()
+    half = arc_half_angle(assumptions[:canopy_flat_area_ratio])
+    depth = drawn_section_thickness * 100 / assumptions[:kite_aspect_ratio]
+    inner, outer = 50 / sin(half) - depth / 2, 50 / sin(half) + depth / 2
+    intake = inner + 0.4depth
+    unit_top, bridle_length = -6.0, 70.0
+    centre = unit_top - bridle_length + inner
+    point(radius, angle) = @sprintf("%.2f %.2f", radius * sin(angle),
+        centre - radius * cos(angle))
+    band(low, high) = string("M ", point(high, -half), " A $high $high 0 0 1 ",
+        point(high, half), " L ", point(low, half), " A $low $low 0 0 0 ",
+        point(low, -half), " Z")
+    cells = join(("M $(point(intake, angle)) L $(point(outer, angle))"
+                  for angle in range(-half, half; length=8)[2:end-1]), " ")
+    attachments = half .* ((1:12) .- 6.5) ./ 6
+    bridle = String[]
+    for group in Iterators.partition(attachments, 3)
+        foot = (1.5sign(sum(group)), unit_top)
+        mean = (sum(inner * sin.(group)), sum(centre .- inner * cos.(group))) ./ 3
+        junction = mean .+ 0.15 .* (foot .- mean)
+        joint = @sprintf("%.2f %.2f", junction...)
+        append!(bridle, ["M $(point(inner, angle)) L $joint" for angle in group])
+        push!(bridle, @sprintf("M %s L %.2f %.2f", joint, foot...))
+    end
+    backdrop = string("M ", point(inner, -half), " A $inner $inner 0 0 1 ",
+        point(inner, half), " L 2.5 $unit_top L -2.5 $unit_top Z")
+    parts = ["bridle" => join(bridle, " "), "tether" => "M 0 0 L 0 8",
+        "canopy" => band(inner, outer), "intakes" => band(inner, intake),
+        "cells" => cells, "unit" => "M -2.5 $unit_top L 2.5 $unit_top L 2.5 0 L -2.5 0 Z"]
+    return (; backdrop, parts)
+end
 
 """
     kite_parts
 
-The parts of [`kite_svg`](@ref) but its backdrop, in the order drawn: the class of each
-and its [`svg_paths`](@ref).
+The parts of [`kite_drawing`](@ref) in the order drawn: the class of each and its
+[`svg_paths`](@ref).
 """
-kite_parts = [(found[1], svg_paths(found[2]))
-              for found in eachmatch(r"<path class=\"(\w+)\"[^>]* d=\"([^\"]+)\"", kite_svg)
-              if found[1] != "backdrop"]
+kite_parts = [(class, svg_paths(d)) for (class, d) in kite_drawing().parts]
 
 """
     kite_part_styles
@@ -438,9 +493,8 @@ function kite_pics(io)
     end
     println(io, "  \\end{scope}},")
     println(io, "  pics/kite/.default=kite,")
-    backdrop = match(r"class=\"backdrop\"[^>]* d=\"([^\"]+)\"", kite_svg)[1]
     println(io, "  kite backdrop/.pic={", scope, "\\fill[white]",
-        tikz_path(svg_paths(backdrop)), ";\\end{scope}},")
+        tikz_path(svg_paths(kite_drawing().backdrop)), ";\\end{scope}},")
     span = figure_style["sizes"]["icon_size"] * 20 / 24
     shift = -sum(kite_extent) / 2 * span
     size = @sprintf("%.3gpt", span)
@@ -3185,7 +3239,8 @@ rig_patch(k, n) = Point2f[((k - 1) / n, 0), (k / n, 0), (k / n, 1), ((k - 1) / n
 e-ammonia ship per plan of [`forecast_figure_plans`](@ref), a plan with no feasible round
 trip marked "none" in place of its bar; (b, c) root mean square error along the route
 against lead time of the archived forecasts' wind and wave height, of their blend with the
-climatology and of the climatology; (d) the forecast's mean weight in the blend.
+climatology and of the climatology; (d) the forecast's mean weight in the blend; the wave
+height at the leads where [`waves_stored`](@ref) holds.
 """
 function forecast_figure()
     table = read_table(data_file("forecast_result.csv"))
@@ -3219,23 +3274,30 @@ function forecast_figure()
         collect(last.(forecast_figure_plans)); position=:lt)
     errors = read_table(data_file("forecast_error.csv"))
     days = errors["lead_days"]
+    issued = WindShipOpt.issue_time(forecast_archive, 1)
+    rows = Dict("wind" => eachindex(days),
+        "height" => findall(day -> waves_stored(forecast_archive, weather, issued, 24day),
+            days))
     for (column, (quantity, unit, place)) in enumerate((("wind", "m/s", (1, 2)),
         ("height", "m", (2, 1))))
         panel = Axis(figure[place...]; xlabel="lead time [days]",
-            ylabel="rms error [$unit]",
+            ylabel="rms error [$unit]", limits=((0, last(days)), nothing),
             title=column == 1 ? "(b) wind at 10 m" : "(c) wave height")
-        drawn = [lines!(panel, days, errors["$(quantity)_$name"]; style...)
+        shown = rows[quantity]
+        drawn = [lines!(panel, days[shown], errors["$(quantity)_$name"][shown]; style...)
                  for (name, style) in forecast_error_lines]
-        ylims!(panel, 0, 1.25 * maximum(maximum(errors["$(quantity)_$name"])
+        ylims!(panel, 0, 1.25 * maximum(maximum(errors["$(quantity)_$name"][shown])
                                         for (name, _) in forecast_error_lines))
         column == 1 && axislegend(panel, drawn,
             ["archived forecast", "blend planned on", "climatology"]; position=:rb)
     end
     weights = Axis(figure[2, 2]; xlabel="lead time [days]", ylabel=L"weight $a(L)$",
-        title="(d) weight of the forecast in the blend")
+        limits=((0, last(days)), nothing), title="(d) weight of the forecast in the blend")
     for (quantity, label, linestyle) in (("wind", "wind", :solid),
         ("height", "wave height", :dash))
-        lines!(weights, days, errors["$(quantity)_weight"]; color=:black, linestyle, label)
+        shown = rows[quantity]
+        lines!(weights, days[shown], errors["$(quantity)_weight"][shown]; color=:black,
+            linestyle, label)
     end
     ylims!(weights, 0, 1)
     axislegend(weights; position=:rt)
