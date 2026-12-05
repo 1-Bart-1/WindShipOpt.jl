@@ -827,8 +827,8 @@ end
 
 Write the companion site's drawings of the 140 m passage ship to site/src/ship/, drawn as
 [`ship_classes_figure`](@ref) draws ships, as images of [`site_pixels`](@ref) to the metre:
-side-<rig>.png afloat at its draft, bare and with each rig of [`site_rigs`](@ref) at its reference size,
-those with a rig in one frame, above.png seen from above with the bow up, and hull.json,
+side-<rig>.png afloat at its draft, bare and with each rig of [`site_rigs`](@ref) at its
+reference size, those with a rig in one frame, above.png seen from above with the bow up, and hull.json,
 the colour names of its faces above the waterline and their corners [m], forward, to port
 and up.
 """
@@ -845,14 +845,14 @@ function site_ship_files()
         side = projected([faces; rig_faces(deck_rig, form, hull)], :side)
         site_drawing() do axis
             draw_ship!(axis, side, (0.0, 0.0))
-            draw_sea!(axis, hull)
             rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
         end
     end
     rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]
     for ((rig, _), (figure, frame)) in zip(rigs, drawings)
-        save_site_drawing(joinpath(folder, "side-$rig.png"), figure,
-            rig == "none" ? frame : reduce(union, rigged))
+        drawn = rig == "none" ? frame : reduce(union, rigged)
+        sea = draw_sea!(content(figure[1, 1]), hull, drawn)
+        save_site_drawing(joinpath(folder, "side-$rig.png"), figure, union(drawn, sea))
     end
     above = [([(-y, x) for (x, y) in corners], colour, brightness)
              for (corners, colour, brightness) in projected(faces, :above)]
@@ -863,9 +863,21 @@ function site_ship_files()
     end
 end
 
-"the sea seen from the side over the hull below the waterline of `hull`, midship at the origin"
-draw_sea!(axis, hull) = poly!(axis, Rect2f(-0.55hull.length, -1.25hull.draft,
-        1.1hull.length, 1.25hull.draft); color=(style_colour("sea"), 0.85), strokewidth=0)
+"""
+    draw_sea!(axis, hull, frame)
+
+Draw the sea seen from the side, behind what is drawn and over the part below the
+waterline of `hull`, midship at the origin, across `frame` [m] and at least a twentieth of
+the hull's length beyond its ends; return the rectangle it fills.
+"""
+function draw_sea!(axis, hull, frame)
+    left = min(minimum(frame)[1], -0.55hull.length)
+    right = max(maximum(frame)[1], 0.55hull.length)
+    sea = Rect2f(left, -1.25hull.draft, right - left, 1.25hull.draft)
+    translate!(poly!(axis, sea; color=style_colour("sea"), strokewidth=0), 0, 0, -1)
+    poly!(axis, sea; color=(style_colour("sea"), 0.85), strokewidth=0)
+    return sea
+end
 
 """
     site_drawing(draw!)

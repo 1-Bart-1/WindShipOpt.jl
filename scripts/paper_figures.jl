@@ -395,7 +395,8 @@ drawn_section_thickness = 0.15
     arc_half_angle(flat_ratio)
 
 Half the angle [rad] a canopy of even chord spans seen from ahead when it is arched in a
-circle whose arc is `flat_ratio` times its chord: the root of angle / sin(angle).
+circle whose arc is `flat_ratio` times the span between its tips: the root of angle /
+sin(angle).
 """
 function arc_half_angle(flat_ratio)
     angle = 1.0
@@ -430,7 +431,7 @@ function kite_drawing()
         point(low, -half), " Z")
     cells = join(("M $(point(intake, angle)) L $(point(outer, angle))"
                   for angle in range(-half, half; length=8)[2:end-1]), " ")
-    attachments = range(-half, half; length=12)
+    attachments = half .* ((1:12) .- 6.5) ./ 6
     bridle = String[]
     for group in Iterators.partition(attachments, 3)
         foot = (1.5sign(sum(group)), unit_top)
