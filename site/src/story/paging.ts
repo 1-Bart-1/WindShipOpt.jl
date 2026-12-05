@@ -20,6 +20,17 @@ export function scrollsInside(target: Element | null, down: boolean): boolean {
   return false;
 }
 
+/** Whether the page under the top of the window is taller than the window and has further to go `down` or up before its edge. */
+export function scrollsPage(pages: HTMLElement[], down: boolean): boolean {
+  const page = pages.find((each) => {
+    const { top, bottom } = each.getBoundingClientRect();
+    return top <= 1 && bottom > 1;
+  });
+  if (!page) return false;
+  const { top, bottom } = page.getBoundingClientRect();
+  return down ? bottom - window.innerHeight > 1 : top < -1;
+}
+
 /** The pages of the story, top to bottom. */
 export const storyPages = () => [...document.querySelectorAll<HTMLElement>(".story-section")];
 
@@ -46,7 +57,7 @@ export function startsGesture(trace: WheelTrace, now: number): boolean {
   return start;
 }
 
-/** Turn the story one page per wheel gesture, however hard the flick, leaving boxes that scroll inside a page to scroll; a gesture made while a page still slides turns on from the page it slides to. */
+/** Turn the story one page per wheel gesture, however hard the flick, leaving boxes inside a page and pages taller than the window to scroll; a gesture made while a page still slides turns on from the page it slides to. */
 export function useOnePagePerGesture() {
   useEffect(() => {
     const trace = newTrace();
@@ -54,10 +65,10 @@ export function useOnePagePerGesture() {
     const wheel = (event: WheelEvent) => {
       if (event.defaultPrevented || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const down = event.deltaY > 0;
-      if (scrollsInside(event.target as Element, down)) return;
+      const pages = storyPages();
+      if (scrollsInside(event.target as Element, down) || scrollsPage(pages, down)) return;
       event.preventDefault();
       if (!startsGesture(trace, event.timeStamp)) return;
-      const pages = storyPages();
       const sliding = target && Math.abs(target.getBoundingClientRect().top) > 2 ? pages.indexOf(target) : -1;
       target = pages[(sliding >= 0 ? sliding : nearest(pages)) + (down ? 1 : -1)] ?? target;
       target?.scrollIntoView({ behavior: "smooth" });

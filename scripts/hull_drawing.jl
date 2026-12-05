@@ -526,6 +526,67 @@ end
 ship_faces(form, hull, type) = vcat(hull_faces(form), deck_faces(form, hull, type))
 
 """
+    rig_faces(rig, form, hull)
+
+Faces of each unit of the wing or rotor `rig` on the ship of `form` and `hull` where the
+model places it, in the rig's colour, standing at its foot height on a support of its width
+from the deck; none for `nothing`.
+"""
+function rig_faces(rig, form, hull)
+    faces = Face[]
+    width = WindShipOpt.unit_width(rig)
+    for (along, across) in WindShipOpt.unit_positions(rig, hull, assumptions)
+        deck = deck_height(form, along)
+        rig.foot_height > deck && append!(faces,
+            box_faces((along - width / 2, across - width / 2, deck),
+                (along + width / 2, across + width / 2, rig.foot_height), "ship"))
+        append!(faces, unit_faces(rig, (along, across)))
+    end
+    return faces
+end
+rig_faces(::Nothing, form, hull) = Face[]
+
+"""
+    unit_faces(rig, centre)
+
+Faces of one unit of `rig` at `centre` along and across [m]: a wing as an extruded
+symmetric section of [`drawn_section_thickness`](@ref), leading edge forward; a rotor as a
+cylinder under its end disc of twice its diameter, a tenth of the diameter thick.
+"""
+function unit_faces(rig::WingRig, (along, across))
+    chord = WindShipOpt.unit_width(rig)
+    stations = (1 .- cos.(range(0, π; length=17))) ./ 2
+    half_thickness(x) = 5drawn_section_thickness * chord *
+                        (0.2969sqrt(x) - 0.126x - 0.3516x^2 + 0.2843x^3 - 0.1036x^4)
+    position(x, side) = (along + chord / 2 - x * chord, across + side * half_thickness(x))
+    outline = [[position(x, -1) for x in reverse(stations)];
+        [position(x, 1) for x in stations[2:end-1]]]
+    return prism_faces(outline, rig.foot_height, rig.foot_height + rig.height,
+        deck_rig_name(rig))
+end
+function unit_faces(rig::WindShipOpt.RotorRig, (along, across))
+    colour, top = deck_rig_name(rig), rig.foot_height + rig.height
+    disc = 0.1rig.diameter
+    circle(radius) = [(along + radius * cos(angle), across + radius * sin(angle))
+                      for angle in range(0, 2π; length=49)[1:end-1]]
+    return [prism_faces(circle(rig.diameter / 2), rig.foot_height, top - disc, colour);
+        prism_faces(circle(rig.diameter), top - disc, top, colour)]
+end
+
+"""
+    prism_faces(outline, low, high, colour)
+
+The faces of the upright prism of `outline`, its corners along and across [m]
+counterclockwise seen from above, from height `low` to `high` [m], its bottom left out.
+"""
+function prism_faces(outline, low, high, colour)
+    sides = [Face([(outline[i]..., low), (outline[mod1(i + 1, end)]..., low),
+            (outline[mod1(i + 1, end)]..., high), (outline[i]..., high)], colour)
+             for i in eachindex(outline)]
+    return push!(sides, Face([(corner..., high) for corner in outline], colour))
+end
+
+"""
     section_outline(form)
 
 Points `(y, z)` [m] of the hull of `form` seen from ahead, its widest breadth at each

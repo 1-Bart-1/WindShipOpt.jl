@@ -13,6 +13,7 @@
 ### Changed
 
 - The companion site's situation page gives the fuel bill of a ship without a rig on e-ammonia as a multiple of its bill on fuel oil, from the run it shows, where it said several times larger; on e-ammonia the ship sails slower and buys less fuel energy per tonne-km, which the paper now says where it introduces the fuels. The page grows to hold its text on a phone.
+- The paper's ship drawings and the companion site's side views draw wing sails and Flettner rotors lit and shaded like the hull, from the rig geometry the model builds: rotors as cylinders under end discs of twice their diameter, wing sails as symmetric sections, both standing on their supports behind what is nearer the viewer. The soft kite's canopy is arched to the model's flat over projected area (`canopy_flat_area_ratio`), its tips turned 55 degrees from the top where they were folded past the vertical, and the site's ships float at their draft. The ship classes figure draws in 25 s where it took over half an hour.
 - BREAKING: each paper run chooses the ram-air kite's force limit per area instead of taking SkySails' 0.9 kN/m^2. Its first data step, `force_limit`, searches the kite's area again at four limits over `kite_max_force_per_area`'s range, now 0.45 to 1.0 kN/m^2 (was 0.5 to 1.3), on the three ships of the development study over a draft run's departures at every fidelity, and every later step runs on the limit with the highest mean saving; its table goes to the paper's appendix. The limit leaves the development study. Kite results change.
 - BREAKING: each entry of a kite's pattern table takes the best pattern any of the table's searches found at its wind speed, for any course and side weight; on the 800 m^2 kite 673 of 1456 entries improve. The side-force weights become 0, 0.05, 0.1, 0.2, 0.5 and 3, where the trim chooses, and the kite's trim scans each of them. Kite results change.
 
@@ -36,6 +37,7 @@
 
 ### Fixed
 
+- The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.
 - `WindShipOpt.csv_fields` keeps an empty last field of a CSV line instead of dropping it.
 - A paper run on a cluster no longer stops while its run job makes progress: every stored departure, round trip and kite flight pattern counts, the computing jobs combine each case's round trip, the run job has a wall time of its own (`run_wall_time`), a kite's pattern table is kept column by column while it is computed, the class study's size search leaves each kite's pattern table to the computing jobs, and the run job hands every departure to them, however few, routing none itself. Jobs print timestamped, flushed progress to their logs. `bin/cluster submit smoke` and `bin/smoke` try the cluster's path with minute-long wall times before a final run.
