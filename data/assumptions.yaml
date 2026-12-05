@@ -542,7 +542,7 @@ wing_cost_per_mass:
   unit: USD/kg
   estimate: true
   source: "Authors' build-up: blade materials [@bortolotti2019blade], welded steel"
-  reason: "Manufacturing cost per kg of a wing sail with its foundation on deck: a hard sail of 0.13 t/m^2 with its foundation [@emsa2023, Table 4], near the 45 t for 363 m^2 of the OceanWings OW RE [@oceanwings2026web], costs 665 USD/m^2 (tube and stiffened steel at the authors' 1.93 and 2.97 USD/kg of welded_steel_cost_per_mass and winch_cost_per_mass, composite at the material prices of the NREL blade cost model [@bortolotti2019blade, Tables 1-2] and 150 h/t at labour_rate, slewing parts at the yaw-system cost of @wisdem_csm), and the 0.14 t/m^2 of steel by which the 40 m wings' masts and foundations are heavier at welded_steel_cost_per_mass: 935 USD on 270 kg."
+  reason: "Manufacturing cost per kg of a wing sail with its foundation on deck: a hard sail of 0.13 t/m^2 with its foundation [@emsa2023, Table 4], near the 45 t for 363 m^2 of the OceanWings OW RE [@oceanwings2026web], costs 665 USD/m^2 (tube steel at welded_steel_cost_per_mass and stiffened steel at 2.97 USD/kg, the same plate and paint on 17 m^2/t with 40 h/t of fitting and welding, composite at the material prices of the NREL blade cost model [@bortolotti2019blade, Tables 1-2] and 150 h/t at 26 USD/h, slewing parts at the yaw-system cost of @wisdem_csm), and the 0.14 t/m^2 of steel by which the 40 m wings' masts and foundations are heavier at welded_steel_cost_per_mass: 935 USD on 270 kg."
 installation_fraction:
   value: 0.15
   unit: "-"
@@ -848,47 +848,38 @@ rigid_hover_max_wave_height:
   estimate: true
   source: "Authors' estimate; one offshore hover lost the kite [@echeverri2020part1]"
   reason: "Authors' estimate of the highest significant wave height for a hover launch and landing on a moving deck, above which a landing is forced. The one offshore flight, from a moored buoy in 1 m waves, lost the kite in final hover with buoy motion a named cause [@echeverri2020part1, Part I, pp.392, 412]."
-composite_material_cost:
-  value: 19.5
+rigid_structure_cost:
+  value: 290.0
   unit: USD/kg
-  source: "@bortolotti2019blade [Tables 1-2]: carbon fibre and resin of the NREL blade"
-  reason: "Material of a kg of carbon-fibre laminate: unidirectional carbon at 30 USD/kg and resin with hardener at 3.63 USD/kg [@bortolotti2019blade, Tables 1-2] at a fibre mass fraction of 0.60 [@doe24006storage, Table 3]."
-rigid_structure_labour:
-  value: 1.2
-  low: 0.34
-  high: 4.2
-  unit: h/kg
-  source: "Wind blade [@bortolotti2019blade] to sailplane [@weglide2026schempphirth]"
-  reason: "Labour to lay up, cure, bond and finish a kg of a VTOL kite's carbon structure in series, between two built products: the low bound, 0.34 h/kg, the NREL blade cost model's rates per m^2 of infused sandwich, trimming and assembly [@bortolotti2019blade, Table 22] on a skin of MX2's 3.4 kg/m^2 [@echeverri2020part2, p. 287]; the high bound, 4.2 h/kg, a sailplane built 50 a year, about 1,250 h on its components, wing, fuselage, assembly and paint [@weglide2026schempphirth] for an empty mass of 300 kg [@schempphirth2026ventus]. The base is their geometric mean, as a kite's parts are larger than a glider's and carry no cockpit."
+  source: "@joshi2024refeconomic [p. 6, Table 3]: survey, fixed-wing kite structure"
+  reason: "Cost per kg of a VTOL kite's composite structure with its propellers, its material, adhesive and production, in a series of 50 or more, without overhead or margin: EUR 250/kg [@joshi2024refeconomic, pp. 2 and 6, Table 3], at usd_per_eur."
+rigid_surface_cost:
+  value: 232.0
+  unit: USD/m^2
+  source: "@joshi2024refeconomic [p. 6, Table 3]: survey, surface treatment per wetted m^2"
+  reason: "Cost of the surface treatment and coating of a VTOL kite per m^2 of its wetted area, taken as both faces of its wing, in a series of 50 or more, without overhead or margin: EUR 200/m^2 [@joshi2024refeconomic, pp. 2 and 6, Table 3], at usd_per_eur."
 rigid_bought_mass_fraction:
   value: 0.2
   unit: "-"
   source: "@echeverri2020part2 [pp. 46-47, 287]: motors, controllers and avionics of MX2"
   reason: "Share of the VTOL kite's mass that is bought in and priced on its own, the rest being composite structure and propellers: MX2's eight 36 kg motors and 7 kg motor controllers [@echeverri2020part2, pp. 46-47] and 26 kg of avionics [@echeverri2020part2, p. 287], 370 kg of 1854."
-rigid_drive_power_per_mass:
-  value: 647.0
-  unit: W/kg
-  source: "@echeverri2020part2 [p. 46]: MX2's eight 150 kW motors on 1854 kg"
-  reason: "Rated power of a VTOL kite's motors per kg of kite: MX2 flies the M600's eight motors of 150 kW [@echeverri2020part1, Part I, p. 36; @echeverri2020part2, p. 46], 1.2 MW on 1854 kg."
 motor_cost_per_power:
-  value: 117.0
-  low: 103.0
-  high: 139.0
+  value: 139.0
   unit: USD/kW
-  source: "@fingersh2006 [p. 15]: generator by type; @bls2026ppimotors: to 2025"
-  reason: "Purchase price of an electric machine per kW of its rating: the permanent-magnet generator of the NREL wind turbine cost model, 54.73 USD/kW in 2002 [@fingersh2006, p. 15], brought to 2025 by the US producer price index of motor and generator manufacturing, 2.146 [@bls2026ppimotors]; the bounds are the same model's multi-path permanent-magnet and high-speed wound generators, 48.03 and 65 USD/kW."
+  source: "@joshi2024refeconomic [pp. 8 and 15]: survey, machines in series of 50+"
+  reason: "Purchase price of an electric machine per kW of its rating, in a series of 50 or more, without overhead or margin: EUR 120/kW for a kite's onboard generators and the ground station's machine [@joshi2024refeconomic, pp. 2, 8 and 15], at usd_per_eur."
 converter_cost_per_power:
-  value: 164.0
+  value: 116.0
   unit: USD/kW
-  source: "@fingersh2006 [p. 16]: full-power converter; @bls2026ppicontrols: to 2025"
-  reason: "Purchase price of a power converter per kW of its rating: the full-power converter of the NREL wind turbine cost model, 79 USD/kW in 2002 [@fingersh2006, p. 16], brought to 2025 by the US producer price index of relay and industrial control manufacturing, 2.077 [@bls2026ppicontrols]."
+  source: "@joshi2024refeconomic [p. 18]: survey, power converters in series of 50+"
+  reason: "Purchase price of a power converter per kW of its rating, in a series of 50 or more, without overhead or margin: EUR 100/kW [@joshi2024refeconomic, pp. 2 and 18], at usd_per_eur."
 kite_avionics_cost:
-  value: 52200.0
+  value: 34800.0
   low: 17400.0
   high: 174000.0
   unit: USD
-  source: "@joshi2025 [p. 702]: a prototype's avionics, tripled as Makani's were"
-  reason: "Flight computers, inertial, satellite and air-data sensors, radio link and harness of a kite: the EUR 15,000 avionics of a prototype [@joshi2025, p. 702] three times over, for the triple-redundant flight computers and sensors of Makani's kites [@echeverri2020part2, pp. 50-53]. The bounds are that prototype's avionics and the EUR 150,000 expected of a kite certified to aviation rules [@joshi2025, p. 702]."
+  source: "@joshi2024refeconomic [p. 9]: survey, a soft kite's avionics in early series"
+  reason: "Flight computers, sensors, radio link and harness of a kite in early series production, with the redundancy series production needs: EUR 30,000 for a soft kite [@joshi2024refeconomic, p. 9], at usd_per_eur. The bounds are the EUR 15,000 of a prototype and the EUR 150,000 the survey expects of a fixed-wing kite certified to aviation rules [@joshi2024refeconomic, p. 9]."
 winch_mass_per_force:
   value: 15.0
   low: 13.0
@@ -897,12 +888,10 @@ winch_mass_per_force:
   source: "@broehl2018offshore: offshore mooring winches per kN of brake load"
   reason: "Mass of a ship kite's winch with its drum, brake and drive, and its tow point, per kN of tether force limit, which the brake and tow point hold at standstill: offshore mooring winches of 600 to 2,050 kN brake holding load and 700 to 1,050 m of rope weigh 13.3 to 16.7 kg/kN [@broehl2018offshore], hydraulic mooring winches of 80 to 1,500 kN 15 to 26 kg/kN and an electric one of 1,500 kN 28 kg/kN [@mordec_deck]; a towing bracket of 4,000 kN weighs 0.4 kg/kN [@boomarine_smit]."
 winch_cost_per_mass:
-  value: 2.97
-  low: 1.93
-  high: 8.3
+  value: 8.1
   unit: USD/kg
-  source: "Authors' build-up: stiffened welded steel"
-  reason: "Manufacturing cost per kg of the kite's winch and tow point, which hold the tether on their brake in flight and reel slowly only at launch and landing: welded stiffened steel, a drum, frame and brake: plate and paint as in welded_steel_cost_per_mass on 17 m^2/t and 40 h/t of fitting and welding at labour_rate (the authors' estimate). Low bound: welded tube; high bound: a wind turbine's geared yaw system, bearing and drives bought in [@wisdem_csm]."
+  source: "@joshi2024refeconomic [p. 14, Table 6]: survey, a steel winch per kg"
+  reason: "Cost per kg of the kite's winch and tow point with their drum, frame, brake and drive, in a series of 50 or more, without overhead or margin: EUR 7/kg for a steel winch [@joshi2024refeconomic, pp. 2 and 14, Table 6], at usd_per_eur."
 launch_mast_mass_per_size:
   value: 0.86
   low: 0.54
@@ -916,7 +905,7 @@ welded_steel_cost_per_mass:
   high: 2.75
   unit: USD/kg
   source: "Authors' build-up: plate, offcuts, paint and welding labour"
-  reason: "Manufacturing cost per kg of welded tubular steel on deck, a kite's launch mast and docking head and a raised unit's pedestal and foundation, as a rotor's tower is priced: plate at 0.75 USD/kg with 21 % offcuts, 60 USD/m^2 of paint on 12.7 m^2/t and 10 h/t of cutting, rolling and welding at labour_rate, 26 USD/h, twice what the Farkas and Jarmai cost model of the wind turbine design code WISDEM gives a plain tube, for flanges and internals (the authors' estimate). The bounds take the plate at 0.68 and 1.00 USD/kg, the paint at 40 and 80 USD/m^2 and the labour at 5 and 20 h/t."
+  reason: "Manufacturing cost per kg of welded tubular steel on deck, a kite's launch mast and docking head and a raised unit's pedestal and foundation, as a rotor's tower is priced: plate at 0.75 USD/kg with 21 % offcuts, 60 USD/m^2 of paint on 12.7 m^2/t and 10 h/t of cutting, rolling and welding at 26 USD/h, the wage with benefits of the NREL blade cost model [@bortolotti2019blade, sec. 4.1], twice what the Farkas and Jarmai cost model of the wind turbine design code WISDEM gives a plain tube, for flanges and internals (the authors' estimate). The bounds take the plate at 0.68 and 1.00 USD/kg, the paint at 40 and 80 USD/m^2 and the labour at 5 and 20 h/t."
 control_unit_power_per_force:
   value: 6.25
   unit: W/kN
@@ -1403,11 +1392,6 @@ port_service_cost:
   estimate: true
   source: "Authors' estimate: pilotage, towage, mooring and agency"
   reason: "Authors' estimate of pilotage, towage, mooring and agency per call."
-labour_rate:
-  value: 26.0
-  unit: USD/h
-  source: "@bortolotti2019blade [sec. 4.1]: wage with benefits of the NREL blade cost model"
-  reason: "Direct labour per hour worked in a rig maker's plant: the NREL blade cost model's default wage of 20 USD/h with its 30.4 % benefits [@bortolotti2019blade, sec. 4.1]; overhead labour is in market_price_factor."
 usd_per_eur:
   value: 1.16
   unit: USD/EUR
