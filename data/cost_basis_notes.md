@@ -264,7 +264,7 @@ Measured effect of the changes (140 m e-methanol ship, base inputs, computed fro
 
 ## December 2026: every price built up (issue #744)
 
-The rows above for `canopy_structure_cost`, `rigid_cost_per_mass`, `rigid_avionics_cost`, `control_unit_cost_per_mass`, `suction_fan_cost_per_power` and `rigid_ship_power_cost` record what the model used before; each was a price paid or quoted per kg, per m² or per unit and is gone from `data/assumptions.yaml`. What replaced them:
+The rows above for `rigid_cost_per_mass`, `rigid_avionics_cost`, `control_unit_cost_per_mass`, `suction_fan_cost_per_power` and `rigid_ship_power_cost` record what the model used before; each was a price paid or quoted per kg, per m² or per unit and is gone from `data/assumptions.yaml`. What replaced them:
 
 | Input | Value | Build-up and source |
 |---|---|---|
@@ -274,7 +274,6 @@ The rows above for `canopy_structure_cost`, `rigid_cost_per_mass`, `rigid_avioni
 | `wing_cost_per_mass` | 3.46 USD/kg | 935 USD on 270 kg/m² with the steel at 1.93 |
 | `motor_cost_per_power` | 117 USD/kW (103–139) | Fingersh et al. 2006 p. 15 permanent-magnet generator × BLS PPI motors and generators 2.146 |
 | `converter_cost_per_power` | 164 USD/kW | Fingersh et al. 2006 full-power converter 79 USD/kW × BLS PPI controls 2.077 |
-| `canopy_sewing_time` | 0.6 h/m² of cloth (0.34–0.68) | a paraglider's 50 h (SKY 2017) over 73–90 m² of cloth; G-12 contract value added (BIS 2004, Mills) |
 | `composite_material_cost` | 19.5 USD/kg | carbon fibre and resin, Bortolotti et al. 2019 Tables 1–2 |
 | `rigid_structure_labour` | 1.2 h/kg (0.34–4.2) | between a wind blade and a Schempp-Hirth sailplane |
 | `rigid_bought_mass_fraction` | 0.2 | MX2's motors, controllers and avionics (Echeverri et al. 2020 Part II) |

@@ -2379,10 +2379,6 @@ development_inputs = [
     (input=:canopy_life, label="canopy life", rig="soft kites", lever="life",
         reason="What a flight hour of the canopy costs; unmeasured, so what development " *
                "has to prove."),
-    (input=:canopy_sewing_time, label="canopy sewing time", rig="soft kites",
-        lever="price", reason="Cutting and sewing in series decide the labour in " *
-                              "each m\\textsuperscript{2} of cloth, a third of the " *
-                              "canopy's cost."),
     (input=:launch_mast_mass_per_size, label="kite launch mast mass", rig="soft kites",
         lever="price", reason="Its design sets the mass of the launch mast and docking " *
                               "head, the largest part of the kite's hardware price."),

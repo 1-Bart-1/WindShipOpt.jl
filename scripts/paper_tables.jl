@@ -259,7 +259,7 @@ input_derivations = Dict(
         :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
         :canopy_cloth_margin))...,
     :canopy_load_path_mass => "app:canopy_mass",
-    :canopy_sewing_time => "app:canopy_price",
+    :canopy_structure_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",
     :kite_launch_loss_probability => "app:launch_loss",
