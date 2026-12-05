@@ -3185,7 +3185,8 @@ rig_patch(k, n) = Point2f[((k - 1) / n, 0), (k / n, 0), (k / n, 1), ((k - 1) / n
 e-ammonia ship per plan of [`forecast_figure_plans`](@ref), a plan with no feasible round
 trip marked "none" in place of its bar; (b, c) root mean square error along the route
 against lead time of the archived forecasts' wind and wave height, of their blend with the
-climatology and of the climatology; (d) the forecast's mean weight in the blend.
+climatology and of the climatology; (d) the forecast's mean weight in the blend; the wave
+height at the leads where [`waves_stored`](@ref) holds.
 """
 function forecast_figure()
     table = read_table(data_file("forecast_result.csv"))
@@ -3219,23 +3220,30 @@ function forecast_figure()
         collect(last.(forecast_figure_plans)); position=:lt)
     errors = read_table(data_file("forecast_error.csv"))
     days = errors["lead_days"]
+    issued = WindShipOpt.issue_time(forecast_archive, 1)
+    rows = Dict("wind" => eachindex(days),
+        "height" => findall(day -> waves_stored(forecast_archive, weather, issued, 24day),
+            days))
     for (column, (quantity, unit, place)) in enumerate((("wind", "m/s", (1, 2)),
         ("height", "m", (2, 1))))
         panel = Axis(figure[place...]; xlabel="lead time [days]",
-            ylabel="rms error [$unit]",
+            ylabel="rms error [$unit]", limits=((0, last(days)), nothing),
             title=column == 1 ? "(b) wind at 10 m" : "(c) wave height")
-        drawn = [lines!(panel, days, errors["$(quantity)_$name"]; style...)
+        shown = rows[quantity]
+        drawn = [lines!(panel, days[shown], errors["$(quantity)_$name"][shown]; style...)
                  for (name, style) in forecast_error_lines]
-        ylims!(panel, 0, 1.25 * maximum(maximum(errors["$(quantity)_$name"])
+        ylims!(panel, 0, 1.25 * maximum(maximum(errors["$(quantity)_$name"][shown])
                                         for (name, _) in forecast_error_lines))
         column == 1 && axislegend(panel, drawn,
             ["archived forecast", "blend planned on", "climatology"]; position=:rb)
     end
     weights = Axis(figure[2, 2]; xlabel="lead time [days]", ylabel=L"weight $a(L)$",
-        title="(d) weight of the forecast in the blend")
+        limits=((0, last(days)), nothing), title="(d) weight of the forecast in the blend")
     for (quantity, label, linestyle) in (("wind", "wind", :solid),
         ("height", "wave height", :dash))
-        lines!(weights, days, errors["$(quantity)_weight"]; color=:black, linestyle, label)
+        shown = rows[quantity]
+        lines!(weights, days[shown], errors["$(quantity)_weight"][shown]; color=:black,
+            linestyle, label)
     end
     ylims!(weights, 0, 1)
     axislegend(weights; position=:rt)

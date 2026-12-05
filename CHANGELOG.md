@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.
 - `WindShipOpt.csv_fields` keeps an empty last field of a CSV line instead of dropping it.
 - A paper run on a cluster no longer stops while its run job makes progress: every stored departure, round trip and kite flight pattern counts, the computing jobs combine each case's round trip, the run job has a wall time of its own (`run_wall_time`), a kite's pattern table is kept column by column while it is computed, the class study's size search leaves each kite's pattern table to the computing jobs, and the run job hands every departure to them, however few, routing none itself. Jobs print timestamped, flushed progress to their logs. `bin/cluster submit smoke` and `bin/smoke` try the cluster's path with minute-long wall times before a final run.
