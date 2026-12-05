@@ -101,6 +101,14 @@ describe("a recorded kite cycle", () => {
     expect(readPattern([10, 20, 30, 40, 50, 60, 70, 80, 90], 2)).toEqual({ azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 });
   });
 
+  it("from a run that recorded no noses, points the nose along the path and keeps the period", () => {
+    const pattern = readPattern([0, 100, 0, -100, 0, 100, 0, -100, 90], 4);
+    expect(pattern.period).toBe(9);
+    expect(pattern.pitch).toEqual([0, 0, 0, 0]);
+    expect(pattern.nose[0]).toBeCloseTo(45);
+    expect(pattern.nose[2]).toBeCloseTo(-135);
+  });
+
   it("is read into every leg of a loaded route, its stowed samples left empty", () => {
     const loaded = { legs: [{ ...leg, columns: { ...leg.columns, trim: { pattern: [null, [10, 20, 30, 40, 50, 60, 70, 80, 90]] } } }] } as unknown as Parameters<typeof readPassages>[0];
     expect(readPassages(loaded, 2).legs[0].columns.trim.pattern).toEqual([null, { azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 }]);
