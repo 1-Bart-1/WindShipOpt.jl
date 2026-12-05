@@ -10,7 +10,7 @@ using Dates
 using Serialization
 using TOML
 using YAML
-using WindShipOpt: inputs_read
+using WindShipOpt: inputs_read, tables_used
 
 include("step_code.jl")
 include("case_jobs.jl")
@@ -648,16 +648,19 @@ the commit, the Julia version and the code it ran ([`step_code`](@ref)), the bas
 every input it read and the data files it read; and, where it computed round trips, their
 number, the feasible ones, the code of a round trip, the commits and processors that
 computed them, how many are kept from older code and the list of them
-([`write_cases`](@ref)). Raise an error where the run has an `only` that none of the step's
+([`write_cases`](@ref)); and add the pattern tables it used to the run's
+([`note_tables`](@ref)). Raise an error where the run has an `only` that none of the step's
 round trips carries.
 """
 function run_step!(run, name, step)
     progress("step ", name)
     run.tally = StepTally()
     started, before = floor(now(), Second), file_times(run)
-    seconds = round(@elapsed((_, names) = inputs_read(step)); digits=1)
+    elapsed = @elapsed ((_, names), tables) = tables_used(() -> inputs_read(step))
+    seconds = round(elapsed; digits=1)
     println("  ", seconds, " s")
     isnothing(run.directory) && return
+    note_tables(run, tables)
     tally = run.tally
     cases = length(tally.made)
     isnothing(run.only) || cases == 0 || tally.sliced > 0 ||
@@ -956,6 +959,31 @@ function note_stores(run, directories)
             println(io, csv_field(basename(directory)), ",", csv_field(run.trip_model))
         end
     end
+end
+
+"""
+    note_tables(run, paths)
+
+Add the pattern tables' files at `paths` to those listed in cases/pattern_tables.txt in
+the directory of `run` ([`run_tables`](@ref)).
+"""
+function note_tables(run, paths)
+    isempty(paths) && return
+    path = joinpath(mkpath(joinpath(run.directory, "cases")), "pattern_tables.txt")
+    names = sort(union(run_tables(run.directory), basename.(paths)))
+    write(path * ".tmp", join(names .* "\n"))
+    mv(path * ".tmp", path; force=true)
+end
+
+"""
+    run_tables(directory)
+
+File names in output/pattern_tables/ of the pattern tables the run in `directory` used
+([`note_tables`](@ref)).
+"""
+function run_tables(directory)
+    path = joinpath(directory, "cases", "pattern_tables.txt")
+    return isfile(path) ? readlines(path) : String[]
 end
 
 """

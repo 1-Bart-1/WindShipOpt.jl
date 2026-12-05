@@ -4,13 +4,19 @@
 # Keeps paper runs as assets of GitHub releases, so that no run lives only on the machine
 # that ran it. Each commit has one release, tagged run-<commit>, with at most one paper run
 # per fidelity and every method study's run beside them: an archive of the run's directory
-# and the round trips it uses, labelled with the run's name and steps done. A run is copied
-# with rsync from a checkout, here or on a cluster, and back. Included by runs.jl and
-# paper.jl after paper_runs.jl; github_releases.jl reaches GitHub, and test/sets.jl stands
-# in for it.
+# and the round trips and pattern tables it uses, labelled with the run's name and steps
+# done. A run is copied with rsync from a checkout, here or on a cluster, and back.
+# Included by runs.jl and paper.jl after paper_runs.jl; github_releases.jl reaches GitHub,
+# and test/sets.jl stands in for it.
 
 "largest archive a release takes [B]"
 ASSET_LIMIT = 2^31
+
+"fidelities whose runs are kept on GitHub"
+kept_fidelities = (:draft, :final)
+
+"lock held by each push of [`keep_run`](@ref), so that a run's pushes never overlap"
+push_lock = ReentrantLock()
 
 "tag of the release keeping the runs of `commit`"
 release_tag(commit) = "run-$commit"
@@ -38,18 +44,24 @@ Name of the asset holding run `name` of record `record`: its own for a method st
 asset_name(name, record, studies) =
     (study_run(name, record, studies) ? name : record["fidelity"]) * ".tar.gz"
 
-"label of the asset holding run `name` of record `record`: its name and steps done"
-run_label(name, record) = "run $name, $(length(record["steps"])) steps"
+"""
+label of the asset holding run `name` of record `record` with `entries` round trips,
+departures and pattern tables: its name, steps done and entries
+"""
+run_label(name, record, entries) =
+    "run $name, $(length(record["steps"])) steps, $entries entries"
 
 """
     labelled_run(label)
 
-Name and steps done of the run an asset labelled `label` ([`run_label`](@ref)) holds.
+Name, steps done and entries held, 0 where the label is older than its count, of the run
+an asset labelled `label` ([`run_label`](@ref)) holds.
 """
 function labelled_run(label)
-    found = match(r"^run (\S+), (\d+) steps$", label)
+    found = match(r"^run (\S+), (\d+) steps(?:, (\d+) entries)?$", label)
     isnothing(found) && error("no run in the asset label \"$label\"")
-    return found[1], parse(Int, found[2])
+    return (name=found[1], steps=parse(Int, found[2]),
+        entries=isnothing(found[3]) ? 0 : parse(Int, found[3]))
 end
 
 """
@@ -92,9 +104,10 @@ function download_asset end
 """
     push_run(releases, name, checkout=root)
 
-Copy run `name` and the round trips it uses from the repository `checkout`, a path here or
-`user@host:path`, and upload them as its asset ([`asset_name`](@ref)) in the release of its
-commit, unless that holds another run with at least as many steps done.
+Copy run `name` and the round trips and pattern tables it uses from the repository
+`checkout`, a path here or `user@host:path` ([`copy_run`](@ref)), and upload them as its
+asset ([`asset_name`](@ref)) in the release of its commit, unless that holds this run with
+as many steps and entries already, or another run with at least as many steps done.
 """
 function push_run(releases, name, checkout=root)
     mktempdir() do scratch
@@ -102,21 +115,77 @@ function push_run(releases, name, checkout=root)
         record = TOML.parsefile(joinpath(scratch, "runs", name, "run.toml"))
         tag = release_tag(record["git_commit"])
         asset = asset_name(name, record, TOML.parsefile(study_runs_path))
+        label = run_label(name, record, archived_entries(scratch))
         for kept in run_assets(releases)
             (kept.tag, kept.name) == (tag, asset) || continue
-            other, steps = labelled_run(kept.label)
-            other != name && steps >= length(record["steps"]) &&
-                error("release $tag keeps run $other with $steps steps at ",
+            if kept.label == label
+                return println("run ", name, " is on GitHub as it is")
+            end
+            other = labelled_run(kept.label)
+            other.name != name && other.steps >= length(record["steps"]) &&
+                error("release $tag keeps run $(other.name) with $(other.steps) steps at ",
                     record["fidelity"], " fidelity; run $name has no more")
         end
         archive = joinpath(scratch, asset)
-        run(`tar -czf $archive -C $scratch runs cases`)
+        run(`tar -czf $archive -C $scratch runs cases pattern_tables`)
         size = filesize(archive)
         size < ASSET_LIMIT || error("the archive of run $name, ",
             Base.format_bytes(size), ", is over GitHub's limit")
-        replace_asset(releases, tag, record["git_commit"], asset, run_label(name, record),
-            archive)
+        replace_asset(releases, tag, record["git_commit"], asset, label, archive)
         println("pushed run ", name, " (", Base.format_bytes(size), ") to release ", tag)
+    end
+end
+
+"""
+    archived_entries(scratch)
+
+Number of files in cases/ and pattern_tables/ of the directory `scratch`, as
+[`copy_run`](@ref) fills it: the run's round trips, departures and pattern tables.
+"""
+archived_entries(scratch) = sum(length(files) for folder in ("cases", "pattern_tables")
+                                for (_, _, files) in walkdir(joinpath(scratch, folder)))
+
+"""
+    keep_run(releases, name, checkout=root)
+
+Push run `name` of the repository `checkout` to `releases` ([`push_run`](@ref)), or print
+why it is not there yet and how to push it by hand.
+"""
+function keep_run(releases, name, checkout=root)
+    try
+        lock(() -> push_run(releases, name, checkout), push_lock)
+    catch exception
+        exception isa InterruptException && rethrow()
+        println("run ", name, " is not on GitHub yet; push it with `bin/runs push ", name,
+            "`: ", sprint(showerror, exception))
+    end
+end
+
+"""
+    keep_runs(releases, checkout=root; days=7)
+
+Push to `releases` each run of the repository `checkout`, a path here or `user@host:path`,
+that [`active_runs`](@ref) lists, as [`keep_run`](@ref) does.
+"""
+function keep_runs(releases, checkout=root; days=7)
+    mktempdir() do scratch
+        run(`rsync -az --include='*/' --include=run.toml --exclude='*'
+            $checkout/output/runs/ $scratch`)
+        foreach(name -> keep_run(releases, name, checkout), active_runs(scratch; days))
+    end
+end
+
+"""
+    active_runs(directory; days=7)
+
+Names of the runs in `directory` at a fidelity of [`kept_fidelities`](@ref) whose record
+changed within the last `days` days.
+"""
+function active_runs(directory; days=7)
+    return filter(readdir(directory)) do name
+        path = joinpath(directory, name, "run.toml")
+        isfile(path) && time() - mtime(path) < days * 86400 &&
+            Symbol(TOML.parsefile(path)["fidelity"]) in kept_fidelities
     end
 end
 
@@ -124,13 +193,19 @@ end
     copy_run(checkout, name, scratch)
 
 Copy with rsync run `name` of the repository `checkout` to runs/ in the directory
-`scratch`, and the case-store entries it uses ([`run_entries`](@ref)), round trips and their
-departures, to cases/.
+`scratch`, the pattern tables it used ([`run_tables`](@ref)) to pattern_tables/, and the
+case-store entries it uses ([`run_entries`](@ref)), round trips and their departures, to
+cases/.
 """
 function copy_run(checkout, name, scratch)
     occursin(r"^[\w.-]+$", name) || throw(ArgumentError("no run named $name"))
-    run(`rsync -a $checkout/output/runs/$name $(mkpath(joinpath(scratch, "runs")))`)
-    entries = run_entries(joinpath(scratch, "runs", name))
+    run(`rsync -az $checkout/output/runs/$name $(mkpath(joinpath(scratch, "runs")))`)
+    directory = joinpath(scratch, "runs", name)
+    tables = mkpath(joinpath(scratch, "pattern_tables"))
+    listed = joinpath(directory, "cases", "pattern_tables.txt")
+    isfile(listed) &&
+        run(`rsync -az --files-from=$listed $checkout/output/pattern_tables/ $tables`)
+    entries = run_entries(directory)
     cases = mkpath(joinpath(scratch, "cases"))
     isempty(entries) && return
     filters = joinpath(scratch, "entries.txt")
@@ -141,7 +216,7 @@ function copy_run(checkout, name, scratch)
         end
         println(io, "- *")
     end
-    run(`rsync -a --filter=". $filters" $checkout/output/cases/ $cases`)
+    run(`rsync -az --filter=". $filters" $checkout/output/cases/ $cases`)
 end
 
 """
@@ -154,7 +229,7 @@ it, into the repository `checkout`, a path here or `user@host:path` ([`place_run
 function pull_runs(releases, wanted, checkout=root)
     assets = filter(run_assets(releases)) do asset
         endswith(asset.name, ".tar.gz") &&
-            (first(labelled_run(asset.label)) == wanted ||
+            (labelled_run(asset.label).name == wanted ||
              startswith(asset.tag, release_tag(wanted)))
     end
     isempty(assets) && error("no release keeps a run named $wanted or of commit $wanted")
@@ -163,7 +238,8 @@ function pull_runs(releases, wanted, checkout=root)
             archive = joinpath(scratch, asset.name)
             download_asset(releases, asset.tag, asset.name, archive)
             run(`tar -xzf $archive -C $scratch`)
-            place_run(scratch, labelled_run(asset.label)..., checkout)
+            kept = labelled_run(asset.label)
+            place_run(scratch, kept.name, kept.steps, checkout)
         end
     end
 end
@@ -173,7 +249,7 @@ end
 
 Copy run `name`, with `steps` steps done, from runs/ in `scratch` into the repository
 `checkout` where it has no such run or one with fewer steps done, and add to its case store
-the entries in cases/ that it lacks.
+and its pattern tables the entries in cases/ and pattern_tables/ that it lacks.
 """
 function place_run(scratch, name, steps, checkout)
     there = mkpath(joinpath(scratch, "there"))
@@ -185,7 +261,8 @@ function place_run(scratch, name, steps, checkout)
         run(`rsync -a -R --delete $scratch/./runs/$name/ $checkout/output`)
         println("pulled run ", name, " into ", checkout)
     end
-    run(`rsync -a --ignore-existing $scratch/cases $checkout/output`)
+    tables = mkpath(joinpath(scratch, "pattern_tables"))
+    run(`rsync -a --ignore-existing $scratch/cases $tables $checkout/output`)
 end
 
 """
