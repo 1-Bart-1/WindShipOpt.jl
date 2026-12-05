@@ -75,11 +75,12 @@ const SURVEY_FLAT_AREA_RATIO = 25 / 18
     cloth_price(assumptions, weight)
 
 Price [USD] a series maker pays for a sewn m^2 of cloth of `weight` [g/m^2], offcuts
-included: the retail price over weight times `canopy_cloth_series_ratio`.
+included: the retail price of weightless cloth times `canopy_cloth_series_ratio`, plus
+`canopy_cloth_price_per_weight` per g/m^2.
 """
-cloth_price(assumptions::Assumptions, weight) = assumptions[:canopy_cloth_series_ratio] *
-    (assumptions[:canopy_cloth_base_price] +
-     assumptions[:canopy_cloth_price_per_weight] * weight)
+cloth_price(assumptions::Assumptions, weight) =
+    assumptions[:canopy_cloth_series_ratio] * assumptions[:canopy_cloth_base_price] +
+    assumptions[:canopy_cloth_price_per_weight] * weight
 
 """
     canopy_cost(assumptions, chord)

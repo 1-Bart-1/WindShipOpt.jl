@@ -1129,19 +1129,19 @@ canopy_cloth_base_price:
   source: "Fit to retail kite and sail cloth prices [@extremtextil_prices_2026]"
   reason: "Price of a sewn m^2 of cloth, with 15 % offcuts, at no cloth weight: least-squares line through the retail prices of polyester and nylon kite cloth and Dacron sailcloth of 29-385 g/m^2 ex VAT on 1 November 2026, with 2.9 USD/m^2 scatter [@extremtextil_prices_2026; @sailrite_dacron_prices_2026; @jonesairfoils_icarex], the bounds twice that scatter. A series maker pays canopy_cloth_series_ratio of it."
 canopy_cloth_price_per_weight:
-  value: 0.031
+  value: 0.013
   low: 0.006
-  high: 0.05
+  high: 0.023
   unit: USD/g
-  source: "Slope of a fit to retail cloth prices [@extremtextil_prices_2026]"
-  reason: "Rise of the price of a sewn m^2 of cloth per g/m^2 of cloth weight, with 15 % offcuts: slope of the least-squares line through the retail prices of polyester and nylon kite cloth and Dacron sailcloth of 29-385 g/m^2 ex VAT on 1 November 2026 [@extremtextil_prices_2026; @sailrite_dacron_prices_2026; @jonesairfoils_icarex]; within Dacron sailcloth the price grows with weight to the power 0.6-1.0."
+  source: "@uncomtrade2024: value over mass of woven polyester filament cloth traded"
+  reason: "Rise of the price a series maker pays for a sewn m^2 of cloth per g/m^2 of cloth weight, with 15 % offcuts: the 11.38 USD/kg at which the USA imported 5,139 t of woven non-textured polyester filament cloth in 2024 (HS 540761) [@uncomtrade2024]. Low: China's exports of the same cloth, 5.09 USD/kg; high: Germany's exports of polyurethane-coated technical cloth, 20.15 USD/kg (HS 590320)."
 canopy_cloth_series_ratio:
   value: 0.6
   low: 0.58
   high: 0.75
   unit: "-"
   source: "@ripstopbytheroll_prices_2026: one seller's full-roll over per-yard prices"
-  reason: "What a series canopy maker pays for cloth over the retail price of canopy_cloth_base_price and canopy_cloth_price_per_weight: no mill publishes a price, so the step is a seller's full roll of 100-150 yd over its price by the yard, 0.58 for PU-coated ripstop nylon of about 85 g/m^2 (USD 624 a roll against 10.75 a yard), 0.61 for uncoated ripstop nylon and 0.75 for calendered ripstop polyester, the seller giving 25-40 % off for whole rolls [@ripstopbytheroll_prices_2026]. A maker buying from the mill pays at most this."
+  reason: "What a series canopy maker pays for cloth over the retail price of canopy_cloth_base_price: no mill publishes a price, so the step is a seller's full roll of 100-150 yd over its price by the yard, 0.58 for PU-coated ripstop nylon of about 85 g/m^2 (USD 624 a roll against 10.75 a yard), 0.61 for uncoated ripstop nylon and 0.75 for calendered ripstop polyester, the seller giving 25-40 % off for whole rolls [@ripstopbytheroll_prices_2026]. A maker buying from the mill pays at most this."
 control_unit_mass_per_force:
   value: 0.22
   unit: kg/kN

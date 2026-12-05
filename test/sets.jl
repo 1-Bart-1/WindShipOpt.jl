@@ -953,7 +953,7 @@ end
     heavier = WindShipOpt.cloth_weight(stronger, 32.0) - 100
     @test heavier > 0
     @test WindShipOpt.canopy_cost(stronger, 32.0) ≈
-          surveyed + 0.6 * 0.031heavier * 1.17 * (2.05 + 0.101 * 16)
+          surveyed + 0.013heavier * 1.17 * (2.05 + 0.101 * 16)
     @test WindShipOpt.canopy_price(assumptions, 800.0, 3.0) ≈
           assumptions[:market_price_factor] *
           WindShipOpt.canopy_cost(assumptions, sqrt(800.0 / 3.0))
