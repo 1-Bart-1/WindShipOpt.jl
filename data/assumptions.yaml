@@ -1116,8 +1116,7 @@ canopy_line_share:
   low: 0.17
   high: 0.32
   unit: "-"
-  estimate: true
-  source: "Authors' estimate from the SkySails kite's lines [@folkersma2020; @marlow_d12_78]"
+  source: "@folkersma2020 [sec. 2.2]; @marlow_d12_78: the SkySails kite's lines"
   reason: "Share of a canopy's load path, canopy_load_path_mass, that is Dyneema bridle line rather than polyester tape and reinforcement: the SkySails kite of 125 m^2 projected hangs from 156 lines of 2.5 mm [@folkersma2020, sec. 2.2], 3.7 g/m in Dyneema [@marlow_d12_78], about 6 kg at 0.55 flat spans long, against the 19 kg of load path the model gives it, 0.32, the value. Low: the 0.16-0.19 kg of lines of the Niviuk Ikuma P, 220-247 m [@niviuk_ikumap, p. 2], against its 1 kg of load path, 0.17."
 webbing_price:
   value: 8.2
