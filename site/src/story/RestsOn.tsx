@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useState } from "react";
-import { bestDesigns, deckGroups, evaluated, inputOrigin, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
+import { bestDesigns, deckGroups, evaluated, fuelPrice, inputOrigin, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
 import { formatted } from "../format";
 import { differs, inputGroups, inputRange, todayInputs, type InputControl } from "../inputs";
 import { paperText } from "../paper";
@@ -12,7 +12,6 @@ import { FuelSwitch, Missing, Section, useDrive } from "./Section";
 
 /** The inputs the kite's place on container ships rests on most, as the paper names them, and each fuel's price. */
 const keyInputs = ["canopy_life", "kite_launch_loss_probability", "kite_out_of_service"];
-const fuelPrice: Record<string, string> = { vlsfo: "vlsfo_price", ammonia: "e_ammonia_price" };
 
 const controlOf = (name: string): InputControl | undefined =>
   inputGroups.flatMap((group) => group.controls).find((control) => control.name === name);
