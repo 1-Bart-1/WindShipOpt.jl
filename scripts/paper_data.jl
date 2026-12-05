@@ -2448,7 +2448,7 @@ cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series
     :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
     :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
     :converter_cost_per_power; :rotor_cost_per_area; :rigid_structure_cost;
-    :rigid_surface_cost; :kite_avionics_cost; :market_price_factor; :kite_lifetime;
+    :kite_avionics_cost; :market_price_factor; :kite_lifetime;
     :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"

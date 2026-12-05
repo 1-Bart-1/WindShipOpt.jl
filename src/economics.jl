@@ -830,14 +830,12 @@ tether_bending_cost(tether, assumptions) =
     rigid_airframe_price(rig, assumptions)
 
 Market price [USD] of the kite of `rig` alone: its structure, the airframe's mass less its
-`rigid_bought_mass_fraction` at `rigid_structure_cost`, with both faces of its wing at
-`rigid_surface_cost`; its motors with their converters, rated at its hover power; and its
-avionics.
+`rigid_bought_mass_fraction`, at `rigid_structure_cost`; its motors with their converters,
+rated at its hover power; and its avionics.
 """
 function rigid_airframe_price(rig::KiteRig{RigidAirframe}, assumptions)
     structure = (1 - assumptions[:rigid_bought_mass_fraction]) * rig.airframe.mass *
-                assumptions[:rigid_structure_cost] +
-                2rig.area * assumptions[:rigid_surface_cost]
+                assumptions[:rigid_structure_cost]
     drives = 1e-3rig.airframe.hover_power * drive_cost_per_power(assumptions)
     return assumptions[:market_price_factor] *
            (structure + drives + assumptions[:kite_avionics_cost])

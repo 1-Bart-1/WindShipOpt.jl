@@ -238,7 +238,7 @@ input_derivations = Dict(
     :rigid_drag => "sec:det_rigid", :rigid_min_turn_radius => "sec:det_rigid",
     :rigid_tether_length_ratio => "sec:det_rigid",
     :rigid_hover_max_wave_height => "sec:det_rigid",
-    :rigid_structure_cost => "sec:det_rigid", :rigid_surface_cost => "sec:det_rigid",
+    :rigid_structure_cost => "sec:det_rigid",
     :rigid_bought_mass_fraction => "sec:det_rigid",
     :rigid_tether_price => "sec:det_rigid",
     :rigid_tether_mass_per_force_length => "sec:det_rigid",

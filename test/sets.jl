@@ -941,7 +941,7 @@ end
     @test rotors.count == 4 && rotors.height == 30 && WindShipOpt.raised(rotors)
     @test WindShipOpt.pedestal_mass(rotors, assumptions) ≈ 48.0 rtol = 0.005
     @test rotors.camera_units == 0
-    @test price(rotors) ≈ 4.31e6 rtol = 0.005
+    @test price(rotors) ≈ 4.29e6 rtol = 0.005
     @test mass(rotors) ≈ 496 rtol = 0.005
 end
 
@@ -5025,8 +5025,8 @@ function rigid_test_kite(assumptions; area=54.0)
         attach_position=0.0, wind_speeds, courses, side_weights, forces, airframe)
 end
 
-@testset "a rigid kite is priced by its structure's mass and surface, its drives' hover \
-          power and its avionics" begin
+@testset "a rigid kite is priced by its structure's mass, its drives' hover power and its \
+          avionics" begin
     one = rigid_test_kite(assumptions)
     (; mass, hover_power) = one.airframe
     factor = assumptions[:market_price_factor]
@@ -5034,7 +5034,6 @@ end
     price(inputs) = first(WindShipOpt.rig_costs(one, inputs))
     @test price(raised(:rigid_structure_cost)) - price(assumptions) ≈
           factor * (1 - assumptions[:rigid_bought_mass_fraction]) * mass
-    @test price(raised(:rigid_surface_cost)) - price(assumptions) ≈ factor * 2one.area
     @test price(raised(:motor_cost_per_power)) - price(assumptions) ≈
           factor * 1e-3hover_power
     @test price(raised(:converter_cost_per_power)) - price(assumptions) ≈
@@ -5057,7 +5056,7 @@ end
     @test kite.tether_length ≈ 597.6 rtol = 0.001
     @test kite.airframe.mass ≈ 10.49e3 rtol = 0.005
     @test kite.airframe.hover_power ≈ 4.93e6 rtol = 0.005
-    @test WindShipOpt.rigid_airframe_price(kite, assumptions) ≈ 7.65e6 rtol = 0.005
+    @test WindShipOpt.rigid_airframe_price(kite, assumptions) ≈ 7.45e6 rtol = 0.005
     parts = WindShipOpt.rig_price_parts(kite, assumptions)
     @test assumptions[:market_price_factor] * sum(parts) ≈ 1.72e6 rtol = 0.005
     tether = WindShipOpt.tether_mass(kite, assumptions)
@@ -5068,7 +5067,7 @@ end
     deck = sum(WindShipOpt.kite_deck_masses(kite.area, kite.max_force, assumptions))
     @test deck ≈ 27.64e3 rtol = 0.005
     price, mass = WindShipOpt.rig_costs(kite, assumptions)
-    @test price ≈ 9.80e6 rtol = 0.005
+    @test price ≈ 9.60e6 rtol = 0.005
     @test 1e3mass ≈ deck + kite.airframe.mass + tether
 end
 

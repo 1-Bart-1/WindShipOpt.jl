@@ -706,7 +706,7 @@ rotor_unit_cost:
   source: "Authors' build-up of Norsepower rotors [@norsepower2025, p. 3]"
   reason: "Manufacturing cost of one rotor's fixed parts: least-squares line through the authors' bottom-up costs of the Norsepower rotor sizes and masses [@norsepower2025, p. 3], composite at the material prices of the NREL blade cost model [@bortolotti2019blade, Tables 1-2], steel at the authors' cost, the motor with its converter at motor_cost_per_power and converter_cost_per_power, and 30,000 USD of controls, the authors' estimate."
 rotor_cost_per_area:
-  value: 1930.0
+  value: 1910.0
   unit: USD/m^2
   estimate: true
   source: "Authors' build-up: slope of the line of rotor costs"
@@ -852,12 +852,7 @@ rigid_structure_cost:
   value: 290.0
   unit: USD/kg
   source: "@joshi2024refeconomic [p. 6, Table 3]: survey, fixed-wing kite structure"
-  reason: "Cost per kg of a VTOL kite's composite structure with its propellers, its material, adhesive and production, in a series of 50 or more, without overhead or margin: EUR 250/kg [@joshi2024refeconomic, pp. 2 and 6, Table 3], at usd_per_eur."
-rigid_surface_cost:
-  value: 232.0
-  unit: USD/m^2
-  source: "@joshi2024refeconomic [p. 6, Table 3]: survey, surface treatment per wetted m^2"
-  reason: "Cost of the surface treatment and coating of a VTOL kite per m^2 of its wetted area, taken as both faces of its wing, in a series of 50 or more, without overhead or margin: EUR 200/m^2 [@joshi2024refeconomic, pp. 2 and 6, Table 3], at usd_per_eur."
+  reason: "Cost per kg of a VTOL kite's composite structure with its propellers, its material, adhesive and production, in a series of 50 or more, without overhead or margin: EUR 250/kg [@joshi2024refeconomic, pp. 2 and 6, Table 3], at usd_per_eur. The survey's EUR 200 per m^2 of wetted area for surface treatment adds less than 3 % at every size the model flies and is left out."
 rigid_bought_mass_fraction:
   value: 0.2
   unit: "-"
