@@ -723,7 +723,7 @@ canopy_sewing_wage_ratio:
   low: 0.058
   high: 0.15
   unit: "-"
-  source: "@ilostat2026earnings: manufacturing earnings, China over Germany, 2022"
+  source: "@ilostat2026earnings: manufacturing earnings in 2022 in China over Germany"
   reason: "Wage of a low-cost sewing plant over that of the survey's European makers: average monthly earnings in manufacturing in 2022, USD 833 in China, where sport kites are sewn, over USD 5,545 in Germany, 0.15 [@ilostat2026earnings]. Low: Vietnam, where paragliders are sewn, USD 321, 0.058."
 hicp_today:
   value: 128.75

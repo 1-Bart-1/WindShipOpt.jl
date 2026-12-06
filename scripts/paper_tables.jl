@@ -579,10 +579,12 @@ end
     bottom_up_price(price, assumptions)
 
 Price [USD] the model gives the one rotor on deck that the [`rotor_prices`](@ref) row
-`price` is for: its `rig_price_parts` times the market price factor, without installation
-where `price` leaves it out and with the retractable rig premium where it folds or tilts.
+`price` is for, at the `rotor_built_units`-th unit its build-up gives: its
+`rig_price_parts` times the market price factor, without installation where `price` leaves
+it out and with the retractable rig premium where it folds or tilts.
 """
-function bottom_up_price(price, assumptions)
+function bottom_up_price(price, inputs)
+    assumptions = with_value(inputs, :production_unit, inputs[:rotor_built_units])
     # only its size and the loads its limits set enter its price, not where it stands
     rotor = WindShipOpt.RotorRig(; count=1, columns=1, price.height, price.diameter,
         foot_height=0.0, centre_position=0.0, column_offset=0.0,
