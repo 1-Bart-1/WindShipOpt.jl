@@ -4077,7 +4077,7 @@ handed_cases = [(; assumptions, label) for label in 1:10]
 
 "what the case store holds for the departure at 24 h of each case of `directories`"
 stored_departures(directories) =
-    [PaperRuns.departure_entry(PaperRuns.departure_directory(directory, 24.0), case).trip
+    [PaperRuns.own_entry(PaperRuns.departure_directory(directory, 24.0), case).trip
      for (case, directory) in zip(handed_cases, directories)]
 
 "a fresh case directory for each of `handed_cases`, with a draft run of code `code` in use"
@@ -4408,6 +4408,36 @@ end
     PaperRuns.paper_run = resumed
     @test PaperRuns.stored_entry(joinpath(PaperRuns.cases_directory, "store"),
         (; assumptions)).trip == 4.0
+end
+
+"calls of [`doubled`](@ref) so far"
+doubled_calls = Threads.Atomic{Int}(0)
+
+"twice `value`, counting the call in [`doubled_calls`](@ref)"
+doubled(value) = (Threads.atomic_add!(doubled_calls, 1); 2value)
+
+@testset "a step's own results are computed once and a pulled run reruns them stored" begin
+    @eval PaperRuns weather_name = "synthetic"
+    stored_doubles() = redirect_stdout(devnull) do
+        PaperRuns.stored_results(doubled, [(1,), (2,)], (; assumptions))
+    end
+    first_machine = in_checkout()
+    run = PaperRuns.open_run(:draft, [:designs], false)
+    PaperRuns.run_step!(run, :designs, () -> touch(joinpath(run.directory, "designs.csv")))
+    PaperRuns.paper_run = run
+    @test stored_doubles() == [2, 4]
+    @test stored_doubles() == [2, 4]
+    @test doubled_calls[] == 2
+    releases = StubReleases()
+    PaperRuns.push_run(releases, basename(run.directory), first_machine)
+    second_machine = in_checkout()
+    PaperRuns.pull_runs(releases, basename(run.directory), second_machine)
+    PaperRuns.paper_run = PaperRuns.open_run(:draft, [:designs], true)
+    @test stored_doubles() == [2, 4]
+    @test doubled_calls[] == 2
+    PaperRuns.paper_run.definitions[:doubled] = [:(doubled(value) = 2value)]
+    @test stored_doubles() == [2, 4]
+    @test doubled_calls[] == 4
 end
 
 @testset "a commit keeps its most complete run, and a pull never undoes steps" begin
