@@ -88,14 +88,18 @@ cloth_price(assumptions::Assumptions, weight) =
 Cost [USD/m^2] per projected m^2 of the sewing and reinforcements of a soft kite of
 projected `area` [m^2]: the surveyed `canopy_fabric_cost` less the cloth of a ram-air kite
 in `canopy_cloth_weight`, falling with the seam per m^2 as the square root of
-`canopy_survey_area` over `area` for kites larger than the surveyed one.
+`canopy_survey_area` over `area` for kites larger than the surveyed one, sewn at
+`canopy_sewing_wage_ratio` of the surveyed wage and brought to the `production_unit`-th
+unit by its [`production_factor`](@ref) from `survey_series_units`.
 """
 function sewing_cost(assumptions::Assumptions, area)
     surveyed = assumptions[:usd_per_eur] * SURVEY_FLAT_AREA_RATIO *
                assumptions[:canopy_fabric_cost]
     sewing = surveyed - cloth_area_ratio(assumptions) *
                         cloth_price(assumptions, assumptions[:canopy_cloth_weight])
-    return sewing * min(1, sqrt(assumptions[:canopy_survey_area] / area))
+    return sewing * min(1, sqrt(assumptions[:canopy_survey_area] / area)) *
+           assumptions[:canopy_sewing_wage_ratio] *
+           production_factor(assumptions, assumptions[:survey_series_units])
 end
 
 """

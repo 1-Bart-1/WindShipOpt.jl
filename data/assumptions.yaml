@@ -694,6 +694,37 @@ market_price_factor:
   estimate: true
   source: "Authors' estimate: blade overhead [@bortolotti2019blade] and 30 % margin"
   reason: "Price over manufacturing cost at which a maker covers its overhead and margin, for wings, rotors and kites alike: full production cost of 1.37 times materials and direct labour, our ratio for the two glass-fibre blades of the NREL blade cost model, 1.36 and 1.38 [@bortolotti2019blade, Tables 23 and 26], over one minus a gross margin of 30 %, the authors' estimate; European machinery makes 45 % [@damodaran2026margins]."
+production_unit:
+  value: 1000.0
+  low: 370.0
+  high: 5350.0
+  unit: "-"
+  source: "@cedelft2016 [pp. 11 and 56-59]: a tenth of the ships fitted by 2030"
+  reason: "The unit a maker builds in full production, at which every rig is priced: a maker with a tenth of the 3,700-10,700 bulk carriers and tankers a European Commission study found could carry wind propulsion by 2030, a theoretical maximum, with 2 to 5 rigs each [@cedelft2016, pp. 11 and 56-59]: 370 ships to 5,350 rigs, the range. The value is the 1,000th unit, low in that range as the study's figure is a maximum."
+learning_rate:
+  value: 0.12
+  low: 0.1
+  high: 0.15
+  unit: "-"
+  source: "@rubin2015 [Table 1]: onshore wind turbines, mean of one-factor studies"
+  reason: "Fall in the cost of a made part per doubling of the units its maker has built, Wright's law: the 12 % mean of the one-factor studies of onshore wind turbines, large machines of composite, steel and drives as the rigs are [@rubin2015, Table 1]. Low: the 10 % the European Commission's study of wind propulsion assumed, as its installations span many ship types and sizes [@cedelft2016, p. 55]; high: the 15 % of gas turbines [@rubin2015, Table 1]. Large units built in few numbers learn more slowly per doubling than small ones built in many [@wilson2020], so the faster median of manufacturing at large is not taken."
+survey_series_units:
+  value: 50.0
+  unit: "-"
+  source: "@joshi2024refeconomic [p. 2]: costs in a series of 50 or more"
+  reason: "Units built at which the survey of airborne wind energy makers gives its costs: a series of 50 or more [@joshi2024refeconomic, p. 2]."
+rotor_built_units:
+  value: 32.0
+  unit: "-"
+  source: "@norsepower2025 [p. 2]: rotors Norsepower had installed by March 2025"
+  reason: "Units built at which the rotor and wing sail build-ups give their costs: our costing of the rotors of Norsepower's 2025 brochure, when it had installed 32 [@norsepower2025, p. 2]; the build-ups meet the prices paid for rotors of 2019 to 2025."
+canopy_sewing_wage_ratio:
+  value: 0.15
+  low: 0.058
+  high: 0.15
+  unit: "-"
+  source: "@ilostat2026earnings: manufacturing earnings, China over Germany, 2022"
+  reason: "Wage of a low-cost sewing plant over that of the survey's European makers: average monthly earnings in manufacturing in 2022, USD 833 in China, where sport kites are sewn, over USD 5,545 in Germany, 0.15 [@ilostat2026earnings]. Low: Vietnam, where paragliders are sewn, USD 321, 0.058."
 hicp_today:
   value: 128.75
   unit: "-"

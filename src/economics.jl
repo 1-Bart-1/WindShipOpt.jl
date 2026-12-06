@@ -611,7 +611,7 @@ Cost [USD] of the [`kite_deck_masses`](@ref), each at its cost per kg.
 """
 function kite_deck_price(area, max_force, assumptions)
     (; winch, launch_mast) = kite_deck_masses(area, max_force, assumptions)
-    return assumptions[:winch_cost_per_mass] * winch +
+    return made_cost(assumptions, :winch_cost_per_mass) * winch +
            assumptions[:welded_steel_cost_per_mass] * launch_mast
 end
 
@@ -644,6 +644,29 @@ rig_price_parts(rig::Union{WingRig, RotorRig}, assumptions) = installed((;
                 assumptions[:welded_steel_cost_per_mass],
     cameras=rig.camera_units * assumptions[:camera_system_cost]), assumptions)
 
+"""
+    production_factor(assumptions, source_units)
+
+Cost of the `production_unit`-th unit a maker builds over that of its `source_units`-th, at
+`learning_rate` less cost per doubling of the units built.
+"""
+production_factor(assumptions, source_units) =
+    (assumptions[:production_unit] / source_units)^log2(1 - assumptions[:learning_rate])
+
+"each made part's cost input and the input giving the units built at its source's cost"
+made_part_units = (winch_cost_per_mass=:survey_series_units,
+    rigid_structure_cost=:survey_series_units, rotor_cost_per_area=:rotor_built_units,
+    wing_cost_per_mass=:rotor_built_units)
+
+"""
+    made_cost(assumptions, name)
+
+Cost of the made part of input `name` at the `production_unit`-th unit: its source's cost
+times the [`production_factor`](@ref) from the units built at that source.
+"""
+made_cost(assumptions, name) = assumptions[name] *
+    production_factor(assumptions, assumptions[made_part_units[name]])
+
 "`parts` [USD] of a rig with their installation at the yard, a fraction of their sum"
 installed(parts, assumptions) =
     (; parts..., installation=assumptions[:installation_fraction] * sum(parts))
@@ -657,11 +680,11 @@ per m^2 at the wing sail's cost per kg, with a suction sail's fans at the
 [`drive_cost_per_power`](@ref) of their motors.
 """
 surface_cost(rig::RotorRig, assumptions) =
-    size_factor(rig, assumptions) * assumptions[:rotor_cost_per_area]
+    size_factor(rig, assumptions) * made_cost(assumptions, :rotor_cost_per_area)
 
 function surface_cost(rig::WingRig, assumptions)
     structure = 1e3assumptions[Symbol(rig.unit, :_mass_per_area)] *
-                size_factor(rig, assumptions) * assumptions[:wing_cost_per_mass]
+                size_factor(rig, assumptions) * made_cost(assumptions, :wing_cost_per_mass)
     rig.unit == :suction || return structure
     return structure + 1e-3assumptions[:suction_fan_power_per_area] *
                        drive_cost_per_power(assumptions)
@@ -835,7 +858,7 @@ rated at its hover power; and its avionics.
 """
 function rigid_airframe_price(rig::KiteRig{RigidAirframe}, assumptions)
     structure = (1 - assumptions[:rigid_bought_mass_fraction]) * rig.airframe.mass *
-                assumptions[:rigid_structure_cost]
+                made_cost(assumptions, :rigid_structure_cost)
     drives = 1e-3rig.airframe.hover_power * drive_cost_per_power(assumptions)
     return assumptions[:market_price_factor] *
            (structure + drives + assumptions[:kite_avionics_cost])
