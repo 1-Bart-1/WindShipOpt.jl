@@ -75,7 +75,7 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
   {
     title: "Price and money",
     controls: [
-      control("canopy_structure_cost", "Canopy fabric and bridle", "EUR/m²", 1),
+      control("canopy_fabric_cost", "Canopy fabric", "EUR/m²", 1),
       control("market_price_factor", "Market price over cost", "×", 0.05),
       percent("discount_rate", "Discount rate", 0.5),
     ],

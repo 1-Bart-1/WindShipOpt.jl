@@ -2421,6 +2421,9 @@ development_inputs = [
     (input=:rigid_drag, label="VTOL kite drag", rig="vtol", lever="force",
         reason="The drag of its body, feathered propellers and tether, the largest open " *
                "risk of its force."),
+    (input=:production_unit, label="unit of production", rig="every rig", lever="price",
+        reason="How far series production has come: every rig's made parts are priced " *
+               "at this unit, so it says what growing a market is worth."),
     (input=:rig_out_of_service, label="out of service", rig="every rig",
         lever="availability",
         reason="What a maker's reliability work is worth: one goal for every rig, moved " *
@@ -2455,10 +2458,14 @@ inputs that change only what a route costs, not what the ship or rig can do: a c
 only these is recosted on the routes of its design at the base inputs
 """
 cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+    :production_unit; :learning_rate; :survey_series_units; :rotor_built_units;
+    :canopy_sewing_wage_ratio;
+    :canopy_survey_area; :canopy_line_share;
     :canopy_life; :tether_price; :tether_lifetime; :kite_cycle_crew_cost;
     :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
-    :rotor_loss_rate; :wing_cost_per_mass; :suction_fan_cost_per_power;
-    :rotor_cost_per_area; :market_price_factor; :kite_lifetime;
+    :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
+    :converter_cost_per_power; :rotor_cost_per_area; :rigid_structure_cost;
+    :kite_avionics_cost; :market_price_factor; :kite_lifetime;
     :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"
