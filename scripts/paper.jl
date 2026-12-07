@@ -77,8 +77,7 @@ study_tables = Dict(:routing_value => [:routing_value_numbers => routing_value_n
     :today_routing => [:today_routing_numbers => today_routing_numbers_file],
     :fuel_method => [:fuel_method_numbers => fuel_method_numbers],
     :measured_savings => [:measured_table => measured_table,
-        :measured_numbers => measured_numbers_file],
-    :wind_height => [:wind_height_numbers => wind_height_numbers_file])
+        :measured_numbers => measured_numbers_file])
 
 "every table step of the method studies"
 study_table_steps() = unique(reduce(vcat, values(study_tables)))

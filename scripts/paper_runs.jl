@@ -552,7 +552,8 @@ end
 
 The run to make steps `names` in: the latest of the [`resumable_runs`](@ref) at `fidelity`
 if `resume` is true, or nothing and confirmed on stdin; otherwise, or without one, a new
-run. A final run needs a clean tree on a pushed commit and computes every case; a draft
+run. A final run needs a clean tree on a pushed commit, computes every case and records the
+processor of its round trips ([`final_processor`](@ref)); a draft
 computes with its code only the cases whose labels match `only`, where given.
 """
 function open_run(fidelity, names, resume; only=nothing)
@@ -571,6 +572,7 @@ function open_run(fidelity, names, resume; only=nothing)
     record["git_branch"] = git_output("rev-parse", "--abbrev-ref", "HEAD")
     record["git_dirty"] = !isempty(changed_files())
     record["requested"] = union(record["requested"], string.(names))
+    fidelity == :final && (record["processor"] = final_processor(record))
     definitions = script_definitions(script_files())
     run = PaperRun(directory, fidelity, record, only, definitions,
         trip_model(definitions), StepTally())
@@ -592,6 +594,25 @@ function resumable_runs(fidelity)
         !is_finished(record) && record["git_branch"] == branch &&
             (fidelity != :final || record["git_commit"] == commit)
     end
+end
+
+"""
+    final_processor(record)
+
+Processor whose round trips the final run of `record` takes: the one it records, else the
+one its round trips or those of the latest other final run of its commit came from, else
+this one.
+"""
+function final_processor(record)
+    commit_runs = [earlier for (_, earlier) in fidelity_runs(:final)
+                   if earlier["git_commit"] == record["git_commit"]]
+    for run in [record; commit_runs]
+        haskey(run, "processor") && return run["processor"]
+        routed = reduce(union, (keys(get(step, "case_processors", Dict()))
+                                for step in run["steps"]); init=Set{String}())
+        isempty(routed) || return only(routed)
+    end
+    return processor()
 end
 
 """
@@ -785,9 +806,10 @@ end
 
 Entry of the case store `directory` the run in use takes for `case`, or `missing`: one code
 `model` computed under the values of `case.assumptions` in every input it read and from the
-data files it read as they are now, and of its commit, a clean tree and this processor in a
-final run. In a draft, a case outside its `only` takes the latest such entry of any code
-where none is; only then are entries of other code read.
+data files it read as they are now, and in a final run of its commit, a clean tree and the
+processor it records ([`final_processor`](@ref)). In a draft, a case outside its `only`
+takes the latest such entry of any code where none is; only then are entries of other code
+read.
 """
 function stored_entry(directory, case, model=paper_run.trip_model)
     isdir(directory) || return missing
@@ -795,7 +817,7 @@ function stored_entry(directory, case, model=paper_run.trip_model)
     current = filter(entry -> reads_unchanged(entry, case), deserialize.(own))
     if paper_run.fidelity == :final
         filter!(entry -> entry.commit == paper_run.record["git_commit"] && !entry.dirty &&
-                         entry.processor == processor(), current)
+                         entry.processor == paper_run.record["processor"], current)
     end
     isempty(current) || return first(current)
     (paper_run.fidelity == :final || in_slice(case, paper_run.only)) && return missing
@@ -822,9 +844,10 @@ reads_unchanged(entry, case) =
 Round trip `compute()` returns for `case`, stored in the case store `directory` through a
 temporary file with the inputs and data files it read ([`with_reads`](@ref)), the seconds it
 took plus `seconds` spent on the departures it combines, the code `model` that computed it,
-its commit and processor.
+its commit and processor. Raise an error in a final run that records another processor.
 """
 function stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip_model)
+    check_final_processor()
     elapsed = @elapsed (trip, reads) = with_reads(compute, case)
     record = paper_run.record
     entry = (; reads.inputs, reads.files, trip, seconds=elapsed + seconds, model,
@@ -835,6 +858,22 @@ function stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip
     serialize(temporary, entry)
     mv(temporary, entry_file(directory, entry); force=true)
     return entry
+end
+
+"""
+    check_final_processor()
+
+Raise an error where the run in use is a final run whose round trips come from a processor
+other than this one, which would mix two processors' round trips in it.
+"""
+function check_final_processor()
+    paper_run.fidelity == :final || return
+    recorded = paper_run.record["processor"]
+    recorded == processor() && return
+    error("the final run of commit ", paper_run.record["git_commit"], " takes its round ",
+        "trips from the processor ", recorded, " and found one missing; route it on that ",
+        "processor, not on ", processor(), ", or move this commit's final runs out of ",
+        runs_directory, " to start one here")
 end
 
 """
