@@ -68,8 +68,7 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
       control("canopy_life", "Canopy life", "flight h", 250),
       percent("kite_launch_loss_probability", "Kite lost per launch", 0.001),
       percent("kite_out_of_service", "Kite out of service", 0.5),
-      percent("wing_out_of_service", "Wing out of service", 0.5),
-      percent("rotor_out_of_service", "Rotor out of service", 0.5),
+      percent("deck_rig_out_of_service", "Wing sail, rotor or suction sail out of service", 0.5),
     ],
   },
   {

@@ -396,7 +396,7 @@ rig_costs(rig::CombinedRig, assumptions) =
     rig_costs(rig.kite, assumptions) .+ rig_costs(rig.standing, assumptions)
 
 function rig_costs(rig::Union{WingRig, RotorRig}, assumptions)
-    lifetime = assumptions[Symbol(deck_unit(rig), :_lifetime)]
+    lifetime = assumptions[rig isa RotorRig ? :rotor_lifetime : :wing_lifetime]
     capital = assumptions[:market_price_factor] * sum(rig_price_parts(rig, assumptions))
     annuity = capital_recovery(assumptions[:discount_rate], lifetime) * capital
     mass = unit_mass(rig, assumptions) + pedestal_mass(rig, assumptions) +
@@ -1077,9 +1077,8 @@ store_round_trip_cost(price, hours, assumptions::Assumptions) =
 
 Share of the round trips [-] that a unit of `rig` sails out of service.
 """
-out_of_service_share(rig::WingRig, assumptions) =
-    assumptions[Symbol(rig.unit, :_out_of_service)]
-out_of_service_share(::RotorRig, assumptions) = assumptions[:rotor_out_of_service]
+out_of_service_share(::Union{WingRig, RotorRig}, assumptions) =
+    assumptions[:deck_rig_out_of_service]
 out_of_service_share(::KiteRig, assumptions) = assumptions[:kite_out_of_service]
 
 """

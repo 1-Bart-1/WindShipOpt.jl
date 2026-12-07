@@ -41,7 +41,5 @@ life,kite;lei,Canopy life,,,,,,canopy_life
 life,kite;lei,Kites lost,,,,,,kite_launch_loss_probability
 life,vtol,VTOL kites lost,,,,,,rigid_cycle_loss_probability
 life,kite;lei,Kite out of service,,,,,,kite_out_of_service
-life,wings,Wing sail out of service,,,,,,wing_out_of_service
-life,rotors,Rotor out of service,,,,,,rotor_out_of_service
-life,suction,Suction sail out of service,,,,,,suction_out_of_service
+life,wings;rotors;suction,Deck rig out of service,,,,,,deck_rig_out_of_service
 cost,all,"Shares of fuel, capital and crew in the ship's cost","published cost studies \citep{karvonen2020,healy2019}",1,inside their ranges,,,
