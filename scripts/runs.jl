@@ -8,6 +8,7 @@
 #     bin/runs push <run> [<checkout>]          copy a run there, pack and upload it
 #     bin/runs pull <run or commit> [<checkout>]  download a run and unpack it there
 #     bin/runs backfill                        push every run here worth keeping
+#     bin/runs keep [<checkout>]               push each run there that moved lately
 root = joinpath(@__DIR__, "..")
 include(joinpath(@__DIR__, "paper_runs.jl"))
 include(joinpath(@__DIR__, "run_releases.jl"))
@@ -40,7 +41,9 @@ elseif command == "pull" && length(ARGS) in 1:2
     pull_runs(paper_releases, ARGS...)
 elseif command == "backfill" && isempty(ARGS)
     backfill(paper_releases)
+elseif command == "keep" && length(ARGS) <= 1
+    keep_runs(paper_releases, ARGS...)
 else
     println("usage: bin/runs push <run> [<checkout>] | bin/runs pull <run or commit> ",
-        "[<checkout>] | bin/runs backfill")
+        "[<checkout>] | bin/runs backfill | bin/runs keep [<checkout>]")
 end
