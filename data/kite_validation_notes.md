@@ -9,22 +9,7 @@ business case. Built 2026-11-01. Currency: 1.16 USD/EUR, as in
 
 ## 0. What is being validated
 
-Market price = manufacturing cost × `market_price_factor` 2.0; hardware gets +15
-% installation (newbuild); the tether is costed at its 79 USD/kg purchase price.
-The prices below are a snapshot of the yaml values of 2026-11-01: maximum tether
-force 0.5 kN/m² × projected area A, mast height √A, tether 13 spans long at 0.4
-GPa. They predate the force limit of 0.9 kN/m², the tether of 10 spans, the taller
-mast and the area-scaled docking head the model now has.
-
-| Projected area | Winch (market) | Mast  | Docking head | Control unit | Hardware incl. installation | Canopy  | Tether |
-| -------------- | -------------- | ----- | ------------ | ------------ | --------------------------- | ------- | ------ |
-| 160 m²         | 58 k           | 21 k  | 74 k         | 27 k         | 207 k                       | 31 k    | 3 k    |
-| 800 m²         | 73 k           | 47 k  | 74 k         | 46 k         | 276 k                       | 157 k   | 30 k   |
-| 1,600 m²       | 92 k           | 66 k  | 74 k         | 70 k         | 348 k                       | 314 k   | 85 k   |
-| 3,200 m²       | 131 k          | 94 k  | 74 k         | 118 k        | 479 k                       | 627 k   | 242 k  |
-| 8,000 m²       | 246 k          | 148 k | 74 k         | 262 k        | 840 k                       | 1,568 k | 955 k  |
-
-All in USD.
+Market price = manufacturing cost × `market_price_factor` 2.0; hardware gets +15 % installation (newbuild); the canopy is priced by its build-up and the tether at its 93 USD/kg purchase price. The paper builds these prices up in its Method and sets each input against one figure that does not enter it in `tab:price_checks` (`paper/sections/costs.tex`). The checks below take the model's prices at the inputs of 2026-12-07: a force limit of 0.9 kN/m² × projected area A, a tether 10 spans long and the canopy goal life of 3,000 flight h. All in USD.
 
 ## 1. AWE LCOE check: the same kite in a pumping ground-generation system
 
@@ -39,21 +24,21 @@ OPEX + consumables) / AEP, with CRF at 8 % over 20 years = 0.1019 (our
 
 | Component                                  | Source of the cost                                                                                                                                                        | 800 m² [kUSD]            | 3,200 m² [kUSD]          |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------ |
-| Canopy with bridle                         | **ours**, 98 USD/m² × 2.0                                                                                                                                                 | 157                      | 627                      |
-| Control unit                               | **ours**, (11 k + 15 USD/m²) × 2.0                                                                                                                                        | 46                       | 118                      |
-| Launch mast and docking head               | **ours**, (830 USD/m × √A + 37 k) × 2.0                                                                                                                                   | 121                      | 168                      |
-| Tether                                     | **ours** for USD/kg and diameter (79 USD/kg, 0.4 GPa); length 1,000 m / 1,500 m is an estimate for a pumping system (Faggiani 2018 uses 1,500 m on a 100 m² kite)         | 47                       | 284                      |
-| Drum, brake, frame                         | **ours**, the holding winch × 2.0, as a stand-in for the drum; conservative because it also carries a reeling gearbox                                                     | 73                       | 131                      |
+| Canopy with bridle                         | **ours**, 105 / 138 USD/m² at market price                                                                                                                                | 84                       | 442                      |
+| Control unit                               | **ours**, avionics, steering drive and welded steel housing × 2.0                                                                                                         | 73                       | 81                       |
+| Launch mast and docking head               | **ours**, 0.86 t per m of √A of welded steel at 1.93 USD/kg × 2.0                                                                                                         | 94                       | 188                      |
+| Tether                                     | **ours** for USD/kg and diameter (93 USD/kg, 48 / 96 mm); length 1,000 m / 1,500 m is an estimate for a pumping system (Faggiani 2018 uses 1,500 m on a 100 m² kite)      | 139                      | 834                      |
+| Drum, brake, frame                         | **ours**, the holding winch × 2.0, as a stand-in for the drum; conservative because it also carries a reeling gearbox                                                     | 101                      | 403                      |
 | Gearbox                                    | AWE literature: 70 EUR/kW × crest factor 2 (Joshi et al. 2025, §2.6, Eq. 22; optimum crest factor 2, §3.1.2)                                                              | 130                      | 520                      |
 | Generator                                  | AWE literature: 120 EUR/kW × crest factor 2 (Joshi et al. 2025, Eq. 23)                                                                                                   | 223                      | 891                      |
 | Power converters                           | AWE literature: 100 EUR/kW, applied to the 2× machine rating (Joshi et al. 2025, Eq. 30)                                                                                  | 186                      | 742                      |
 | Site preparation, foundation, installation | AWE literature: 40 + 55 × 2 + 40 EUR/kW (Joshi et al. 2025, Eqs. 31–33)                                                                                                   | 176                      | 705                      |
 | Grid connection                            | AWE literature: electrical connections 23,000 + transformer 4,200 EUR per 60 kW unit in a 7 × 7 park (Faggiani 2018, Table 16.2)                                          | 421                      | 1,683                    |
 | Storage                                    | none in the base, as in Faggiani's park, where units balance each other; a single unit with 60 s of ultracapacitor storage at Joshi's 60,000 EUR/kWh adds 0.93 / 3.7 MUSD | 0                        | 0                        |
-| **CAPEX**                                  |                                                                                                                                                                           | **1,580** (1,975 USD/kW) | **5,869** (1,834 USD/kW) |
-| O&M                                        | AWE literature: 60 EUR/kW/yr (Joshi et al. 2025, Eq. 34) plus insurance 1.3 % of CAPEX (Faggiani 2018: 1,300 on 98,800 EUR)                                               | 76/yr                    | 299/yr                   |
-| Canopy replacement                         | **ours**, canopy price / 2,000 flight h × 6,000 flight h/yr (estimate: a pumping unit flies whenever the wind is in range, ~70 % of the year)                             | 470/yr                   | 1,882/yr                 |
-| Tether replacement                         | life 3,000 flight h (estimate: half a year, inside the 3 months–2 years of the DEADALUS project quoted in the yaml)                                                       | 95/yr                    | 569/yr                   |
+| **CAPEX**                                  |                                                                                                                                                                           | **1,626** (2,033 USD/kW) | **6,491** (2,028 USD/kW) |
+| O&M                                        | AWE literature: 60 EUR/kW/yr (Joshi et al. 2025, Eq. 34) plus insurance 1.3 % of CAPEX (Faggiani 2018: 1,300 on 98,800 EUR)                                               | 77/yr                    | 307/yr                   |
+| Canopy replacement                         | **ours**, canopy price / 3,000 flight h × 6,000 flight h/yr (estimate: a pumping unit flies whenever the wind is in range, ~70 % of the year)                             | 169/yr                   | 883/yr                   |
+| Tether replacement                         | life 3,000 flight h (estimate: half a year, inside the 3 months–2 years of the DEADALUS project)                                                       | 278/yr                   | 1,667/yr                 |
 
 Power and energy: rated electrical power 1.0 kW per projected m², AEP 3.5 MWh
 per projected m² per year (capacity factor 40 %), so 800 kW and 2,800 MWh/yr for
@@ -78,12 +63,12 @@ m² case is an extrapolation that ignores the kite-mass penalty Joshi et al.
 
 | Case                                                      | 800 m² [EUR/MWh] | 3,200 m² [EUR/MWh] |
 | --------------------------------------------------------- | ---------------- | ------------------ |
-| Base                                                      | 247              | 258                |
-| Canopy life 4,000 h (Kitepower rating) instead of 2,000 h | 175              | 185                |
-| Low yield 2.25 MWh/m²/yr (Faggiani)                       | 384              | 401                |
-| High yield 4.9 MWh/m²/yr (SkySails claims)                | 176              | 184                |
-| Single unit with ultracapacitor storage                   | 280              | 290                |
-| Optimistic: canopy 4,000 h, tether 6,000 h, high yield    | 114              | 117                |
+| Base                                                      | 212              | 271                |
+| Canopy life 4,000 h (Kitepower rating) instead of 3,000 h | 199              | 254                |
+| Low yield 2.25 MWh/m²/yr (Faggiani)                       | 330              | 421                |
+| High yield 4.9 MWh/m²/yr (SkySails claims)                | 152              | 193                |
+| Single unit with ultracapacitor storage                   | 245              | 304                |
+| Optimistic: canopy 4,000 h, tether 6,000 h, high yield    | 112              | 135                |
 
 Published AWE LCOE for comparison:
 
@@ -101,7 +86,7 @@ Published AWE LCOE for comparison:
 - **Generator against holding winch.** The ship winch holds the tether and reels
   slowly at launch and landing; a pumping drum reels out under full load all the
   time and needs a gearbox, a generator rated at about twice the average power
-  and converters. In the table that is 539 kUSD (800 m²) against our 73 kUSD
+  and converters. In the table that is 539 kUSD (800 m²) against our 101 kUSD
   winch, so a cheap ship winch says nothing about the AWE ground station, and
   vice versa.
 - **Storage and grid.** The ship kite has neither. A single pumping unit needs
@@ -111,7 +96,7 @@ Published AWE LCOE for comparison:
 - **Tether wear.** In pumping, the tether bends over the drum under load every
   cycle; on the ship it stays on the drum at a fixed length in flight. Joshi et
   al. (2025) name tether replacement a primary LCoE driver. The check uses 3,000
-  h against our ship 4,000 h; the ship value may even be conservative.
+  h against our ship's 16,000 h.
 - **Canopy duty.** A pumping kite flies ~6,000 h a year, powering and depowering
   every cycle (tens of thousands of load cycles a year); a ship kite flies when
   the ship is at sea in suitable wind (estimate below: ~2,000 h a year) at a
@@ -119,23 +104,11 @@ Published AWE LCOE for comparison:
 
 ### Verdict on the AWE check
 
-Our shared components do not give an absurdly low AWE LCOE. The base, 250–260
-EUR/MWh, is above every published AWE estimate except SkySails' own target and
-is ~7× onshore wind. Their CAPEX is moderate: canopy, control unit, launch
-hardware and tether are 23 % (800 m²) and 20 % (3,200 m²) of system CAPEX; the
-drivetrain and grid connection dominate, as in the literature. What drives the
-high LCOE is canopy replacement: 470 kUSD a year at 800 m², 168 USD/MWh on its
-own, because a 2,000 h canopy is replaced three times a year in pumping service.
-With Kitepower's 4,000 h rating and SkySails' claimed yield the LCOE falls to
-~115 EUR/MWh, the level Faggiani and BVGA give for 2025. So the canopy price per
-m² is consistent with AWE practice (§2), and our 2,000 h canopy life is, if
-anything, pessimistic against what AWE developers assume. The check cannot
-validate the ship-specific hardware (winch, mast, docking head), which
-`cost_basis_notes.md` §2.4 prices from masses of built systems.
+Our shared components do not give an absurdly low AWE LCOE. The base, 210–270 EUR/MWh, is above every published AWE estimate except SkySails' own target and is 7–9× onshore wind. Their CAPEX is moderate: canopy, control unit, launch hardware, tether and drum are 30 % of system CAPEX at both sizes; the drivetrain and grid connection dominate, as in the literature. What drives the high LCOE is replacing the tether, sized for the ship kite's force limit and worn out twice a year in pumping service: 278 kUSD a year at 800 m², 86 EUR/MWh on its own, against 52 for the canopy. With a 4,000 h canopy, a 6,000 h tether and SkySails' claimed yield the LCOE falls to 110–135 EUR/MWh, near the level Faggiani and BVGA give for 2025. So the canopy price per m² is consistent with AWE practice (§2), and the 3,000 h canopy life goal is, if anything, pessimistic against what AWE developers assume. The check cannot validate the ship-specific hardware (winch, mast, docking head), which `cost_basis_notes.md` §2.4 prices from masses of built systems.
 
 ## 2. Cross-industry check of the canopy and tether
 
-### Canopy (98 USD per projected m² manufacturing, 196 market; 84 / 168 USD per flat m²)
+### Canopy (46–69 USD per projected m² manufacturing, 92–138 market, at 200–3,200 m²; 39–59 / 78–118 USD per flat m²)
 
 | Benchmark                                            | Price                                               | Per flat m²                                                                                                            | Source                                                                                                                                                                                                                                |
 | ---------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -145,65 +118,19 @@ validate the ship-specific hardware (winch, mast, docking head), which
 | Joshi et al. 2025, rigid composite kite              | 200 EUR/m² plus 250 EUR/kg                          | > 232 USD                                                                                                              | §2.6.1                                                                                                                                                                                                                                |
 | G-11 cargo parachute, 100 ft (30.5 m) round, nylon   | DoD standard price USD 8,496 (effective 1 Oct 2025) | 11.6 USD per m² of single-layer canopy (730 m² nominal); ~35 USD per m² of a three-layer ram-air equivalent (estimate) | NSN 1670-01-016-7841, https://highergov.com/nsn/1670010167841; diameter from the USMC G-11/G-12 info sheet, https://www.marcorsyscom.marines.mil/Portals/105/PfM/GCES/PM_ICE/Info%20Sheets/Reconnaissance%20Team/G11_G12_PIS_2018.pdf |
 
-Our market price of 168 USD per flat m² sits at the retail price of sport wings,
-which include dealer margin and VAT, and at Faggiani's series AWE kite price at
-800 m². The military cargo parachute, a single-skin round canopy bought by the
-thousand, sets a floor of ~35 USD/m² for three layers of cloth; our 84 USD/m²
-manufacturing cost is 2.4× that, which a heavier, reinforced ship-kite cloth at
-10× a paraglider's wing loading justifies. Above ~1,000 m² our linear cost per
-m² is higher than Faggiani's A^0.75 (627 against 386 kUSD at 3,200 m²).
-**Plausible for series production; conservative at the largest sizes.**
+Our market price of 78–118 USD per flat m² lies below the retail price of sport wings, which include dealer margin and VAT, and below Faggiani's series AWE kite up to about 2,500 m²; at 3,200 m² it is 15 % above it (442 against 386 kUSD), as our load path per m² grows with the kite's span while Faggiani's cost per m² falls. The military cargo parachute, a single-skin round canopy bought by the thousand, sets a floor of ~35 USD/m² for three layers of cloth; our 39–59 USD/m² manufacturing cost is 1.1–1.7× that, for a heavier, reinforced ship-kite cloth at 10× a paraglider's wing loading. The paper's own check of the canopy is a series sport kite in `tab:price_checks`. **Plausible for series production.**
 
-### Tether (79 USD/kg purchase)
+### Tether (93 USD/kg purchase)
 
-Faggiani 2018 implies 79 USD/kg (EUR 9,000 for 1,500 m of 12 mm, Table 16.2);
-Joshi et al. 2025 use 80 EUR/kg (93 USD/kg) plus ~10 % coating mass (§2.6.2);
-retail Dyneema reels cost 145–150 USD/kg (`kite_costs_notes.md` §4d). No public
-price for SK78/SK99 fibre per kg was found (only retail line per metre and a
-2014 DSM notice of a 5 % price increase), so a fibre-plus-braiding build-up is
-not possible. Diameters grow large: 36 mm at 800 m², 71 mm at 3,200 m², 113 mm
-at 8,000 m²; offshore HMPE mooring ropes are made in such sizes, but no bulk
-price was found. **Plausible as a series purchase price; the 8,000 m² rope is
-outside any priced product.**
+Joshi et al. 2025 use 80 EUR/kg (93 USD/kg) plus ~10 % coating mass (§2.6.2), the model's price; Faggiani 2018 implies 79 USD/kg (EUR 9,000 for 1,500 m of 12 mm, Table 16.2); retail Dyneema reels cost 145–150 USD/kg (`kite_costs_notes.md` §4d). No public price for SK78/SK99 fibre per kg was found (only retail line per metre and a 2014 DSM notice of a 5 % price increase), so a fibre-plus-braiding build-up is not possible. Diameters grow large: 48 mm at 800 m², 96 mm at 3,200 m², 151 mm at 8,000 m²; offshore HMPE mooring ropes are made in such sizes, but UHMWPE rope above 38 mm, which the kites need from about 500 m², is sold on request only (`rig_prices_notes.md` §6). **Plausible as a series purchase price; the ropes of the larger kites are outside any priced product.**
 
 ## 3. Production volume and technology phase
 
 ### What "series production" implies
 
-Every observed ship-kite price is 2.4–6× ours:
+The model prices every made part at its 1,000th unit (`production_unit`), brought from the stage of its source at 12 % less cost per doubling of the units built (`learning_rate`). At that rate the 10th unit costs (10/1,000)^log2(0.88) = 2.3× the 1,000th and the 50th 1.7×. The ship-kite prices observed, EUR 0.5 M for the first 160 m² system and about EUR 1 M for 320 m² (`rig_prices_notes.md` §3), and AFP's "Retailing at half a million and one million euros" (https://terradaily.com/want-to-save-fuel-go-fly-a-kite-999/, 15 Apr 2011) are of the first ten systems, from a maker that never made a profit, and are not used, not even as a check.
 
-| Observed                                                              | Ours (market, incl. installation) | Ratio nominal                      | Ratio with ~50 % inflation since 2007–2009 (estimate from CPI) |
-| --------------------------------------------------------------------- | --------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
-| SkySails 160 m², EUR 0.5 M (2007), 580 kUSD                           | 241 kUSD                          | 2.4                                | 3.6                                                            |
-| SkySails 320 m², ~EUR 1 M "estimated selling price" (2009), 1.16 MUSD | 297 kUSD                          | 3.9                                | 5.9                                                            |
-| AFP 2011: "Retailing at half a million and one million euros"         | —                                 | —                                  | —                                                              |
-| EMSA 2023 Table 7, EUR 340–2,345 k asset                              | —                                 | 1.8–5.5 (`rig_prices_notes.md` §3) | —                                                              |
-
-These rows compare at the sizes as sold, which are flat (section 5). At their projected areas, 125 and 250 m², our price is 10 and 15 % lower, from the hardware and today's canopy, so the ratios rise by about that.
-
-AFP source: https://terradaily.com/want-to-save-fuel-go-fly-a-kite-999/ (15 Apr
-2011). Those prices came from a maker that never made a profit, so its cost was
-likely above them.
-
-With cost ∝ (cumulative units)^log2(1 − LR), a cost ratio R needs log(R)/−log(1
-− LR) doublings. Starting from ~10 units (SkySails' "around ten towing kites
-sold"):
-
-| Ratio to close | LR 10 % | LR 15 % | LR 20 % |
-| -------------- | ------- | ------- | ------- |
-| 2.8            | 8,700   | 810     | 250     |
-| 4.2            | 126,000 | 4,600   | 860     |
-| 6.0            | 1.3 M   | 21,000  | 2,600   |
-
-Learning rates: onshore wind 12 % (IRENA 2017,
-https://www.irena.org/News/articles/2017/Mar/Onshore-Wind-Industry-Learning-Fast),
-14.4 % for US installed cost 1982–2004 (Wiser & Bolinger,
-https://escholarship.org/content/qt64g3z5r7/qt64g3z5r7.pdf), a literature mean
-of ~22 % for wind farms (EPRI 2013 seminar slides,
-https://eea.epri.com/pdf/epri-energy-and-climate-change-research-seminar/2013/2013_08.pdf),
-and BVGA's 15 % for AWE to 2030. At 15–20 % our prices correspond to **roughly
-250–5,000 cumulative units, central ~1,000** (estimate). Read the other way: at
-unit 50 the cost is (50/1,000)^−0.234 = 2.0× the series cost at LR 15 %.
+Learning rates elsewhere: onshore wind 12 % (IRENA 2017, https://www.irena.org/News/articles/2017/Mar/Onshore-Wind-Industry-Learning-Fast), 14.4 % for US installed cost 1982–2004 (Wiser & Bolinger, https://escholarship.org/content/qt64g3z5r7/qt64g3z5r7.pdf), a literature mean of ~22 % for wind farms (EPRI 2013 seminar slides, https://eea.epri.com/pdf/epri-energy-and-climate-change-research-seminar/2013/2013_08.pdf), and BVGA's 15 % for AWE to 2030.
 
 ### Where the technology is today
 
@@ -261,49 +188,19 @@ route) is the part SkySails did not solve.
 
 ### Business case
 
-Assumptions (all estimates unless sourced): an average system of 800 m², sold at
-our market prices of 240 kUSD hardware without installation (the yard installs),
-157 kUSD canopy and 30 kUSD tether = 427 kUSD; cost of goods 70 % of price at
-series volume (F = 1.37 / (1 − 0.30), `cost_basis_notes.md` §1); before unit
-1,000 the cost follows a 15 % learning curve from the ~10 units built, while the
-price stays at the series level, because shipowners compare against rotor sails;
-2,000 flight h a year per ship (IMO GreenVoyage2050: kite usable 20–30 % of the
-time, https://greenvoyage2050.imo.org/technology/kite/), so one canopy a year
-and one tether every two years, sold at the same margin; fixed engineering,
-sales and service cost USD 15 M a year; development USD 100 M before the first
-sale; 10 % discount rate.
+Assumptions (all estimates unless sourced): an average system of 800 m², sold at the model's market prices of 327 kUSD hardware with its tow point and ship-side controls, without installation (the yard installs), 84 kUSD canopy and 68 kUSD tether = 479 kUSD; cost of goods 70 % of price (F = 1.37 / (1 − 0.30), `cost_basis_notes.md` §1) from the first unit, with no learning; 2,000 flight h a year per ship (IMO GreenVoyage2050: kite usable 20–30 % of the time, https://greenvoyage2050.imo.org/technology/kite/), so a canopy every 1.5 years at its 3,000 h goal life and a tether every 8 years at its 16,000 h, sold at the same margin to every ship sold in the 15 years up to and including that year; fixed engineering, sales and service cost USD 15 M a year; development USD 100 M at the start; 10 % discount rate, cash discounted from the end of its year. Each year's cash is sales × (1 − 0.7·f) + spares × 0.3 − 15 MUSD, with f = 1 except in the learning case, where f is the mean over the year's systems of (min(n + 10, 1000)/1000)^log2(0.88), n the systems sold before each.
 
-| Ramp (units/yr)                             | Break-even (cumulative cash > 0) | Peak funding need | NPV over 20 years at 10 % |
-| ------------------------------------------- | -------------------------------- | ----------------- | ------------------------- |
-| Fast: 5, 10, 20, 40, 80, 120, 160, then 200 | year 12, ~1,400 units installed  | ~USD 213 M        | +105 MUSD                 |
-| Fast, no spare-canopy sales                 | not within 20 years              | —                 | −152 MUSD                 |
-| Fast, cost at series level from unit 1      | year 10                          | —                 | +173 MUSD                 |
-| Fast, development 150 M                     | year 13                          | —                 | +55 MUSD                  |
-| Slow: 2, 5, 10, 15, 20, 30, 40, then 50     | not within 20 years              | > USD 290 M       | −201 MUSD                 |
-| Fast, canopy at USD 234/m², 187.5 kUSD      | year 12                          | ~USD 215 M        | +154 MUSD                 |
-| Fast, canopy at USD 150/m², 119.8 kUSD      | year 13                          | ~USD 213 M        | +42 MUSD                  |
-| Fast, USD 234/m², canopy life 4,000 h       | year 13                          | ~USD 215 M        | +15 MUSD                  |
-| Fast, USD 150/m², canopy life 4,000 h       | year 15                          | ~USD 214 M        | −47 MUSD                  |
-| Fast, USD 234/m², canopy life 3,000 h       | year 13                          | —                 | +61 MUSD                  |
-| Fast, USD 150/m², canopy life 3,000 h       | year 14                          | —                 | −18 MUSD                  |
+| Case (units/yr)                                                         | Break-even (cumulative cash > 0) | Peak funding need | NPV over 20 years at 10 % |
+| ----------------------------------------------------------------------- | -------------------------------- | ----------------- | ------------------------- |
+| Fast: 5, 10, 20, 40, 80, 120, 160, then 200                             | year 11                          | USD 147 M         | +35 MUSD                  |
+| Slow: 2, 5, 10, 15, 20, 30, 40, then 50                                 | not within 20 years              | USD 194 M         | −159 MUSD                 |
+| Fast, no spares sold                                                    | year 18                          | USD 153 M         | −86 MUSD                  |
+| Fast, development 150 M                                                 | year 13                          | USD 197 M         | −15 MUSD                  |
+| Fast, cost along a 12 % learning curve from the ~10 units built to 1,000 | year 13                          | USD 186 M         | −7 MUSD                   |
+| Fast, canopy life 2,000 h                                               | year 11                          | USD 146 M         | +87 MUSD                  |
+| Fast, canopy life 6,000 h                                               | year 13                          | USD 150 M         | −18 MUSD                  |
 
-The table above is at the earlier stage price, with cost along a learning curve. Each year's cash is (sales + spares) × (1 − 0.7·f(n)) − 15 MUSD, with n the units sold so far and f(n) = (min(n + 10, 1000)/1000)^log2(0.85), per unit within a year's sales and 1 at series level. Spares are, for each ship sold in the 15 years before, half a tether and a canopy per canopy life at 2,000 flight h a year. Cash is discounted from the end of its year. This reproduces the first five rows within 2 MUSD. The last four set the canopy price and life in the same sum; hardware and tether stay as above.
-
-At the paper's price (every rig at its build-up times the market factor of 2, 2026-11-19): an 800 m² system whose hardware sells at 494 kUSD, its build-up price with the tow point and ship-side controls, with the canopy at its own price, 154 kUSD (192 USD/m²), and a 49 kUSD tether. Cost of goods is 0.7 of the price of hardware, canopy and tether from the first unit, with no learning. Spares in a year are sold to every ship sold in the 15 years up to and including that year; development 100 MUSD at the start; canopy life 3,000 h. Summed this way, the earlier stage price (730 kUSD hardware, cost falling along a 12 % learning curve) gives year 7 and +469 MUSD on the fast ramp and year 15 and −63 on the slow one, against year 8 and +410 and year 17 and −79 from the sum behind the earlier table, so this sum is within about 60 MUSD of that one and a year early.
-
-| Case                                    | Break-even | NPV over 20 years at 10 % |
-| --------------------------------------- | ---------- | ------------------------- |
-| Build-up price, fast ramp               | year 9     | +217 MUSD                 |
-| Build-up price, slow ramp               | year 20    | −111 MUSD                 |
-| Build-up price, fast, no spare canopies, no tether | year 13 | −36 MUSD             |
-
-Two findings. First, the hardware sale alone never pays back the development: at
-a 30 % gross margin a 494 kUSD hardware sale leaves 148 kUSD before fixed costs, and
-the business depends on canopy replacements, which over a 15-year ship life are
-worth ~3× the first sale at a 3,000 h canopy life. Second, it only works at ~100–200 systems a year,
-which is ten times the whole wind-propulsion market's current output of any
-single rig maker (Norsepower: 32 rotors in 13 years). At SkySails' or
-Norsepower's historical pace it does not break even.
+Two findings. First, the hardware sale alone never pays back the development: at a 30 % gross margin a 327 kUSD hardware sale leaves 98 kUSD before fixed costs, and the business depends on spare canopies and tethers, which over a 15-year ship life are worth ~2× the first sale. Second, it only works at ~100–200 systems a year, which is ten times the whole wind-propulsion market's current output of any single rig maker (Norsepower: 32 rotors in 13 years), and even then only just. At SkySails' or Norsepower's historical pace it does not break even.
 
 ## 5. Aspect ratio and area basis of towing kites
 
