@@ -3,27 +3,32 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { drives, pricedDrives, type Drive, type ExplorerData } from "../explorer";
+import { storyPages } from "./paging";
 
 /** One screen of the story: a step label, a headline, a line or two of caption, what carries it, and a cue to the next. */
-export function Section({ id, step, title, caption, scrolls, children }: {
+export function Section({ id, step, title, caption, scrolls, grows, last, children }: {
   id: string;
   step: string;
   title: ReactNode;
   caption?: ReactNode;
   /** whether what carries it may run longer than the screen, to be read by scrolling inside it */
   scrolls?: boolean;
+  /** whether it may run longer than a phone's screen, the page growing to hold it; it fits a wider screen */
+  grows?: boolean;
+  /** whether it ends the story: it runs as long as it needs, read by scrolling the page, with no cue to a next page */
+  last?: boolean;
   children: ReactNode;
 }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`}
-      className="story-section flex h-svh flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10">
+      className={`story-section flex ${last ? "min-h-svh" : grows ? "min-h-svh md:h-svh" : "h-svh"} flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10`}>
       <header className="max-w-5xl space-y-2 md:pr-24">
         <span className="label">{step}</span>
         <h2 id={`${id}-title`} className="text-[1.7rem] leading-[0.95] md:text-[2.6rem]">{title}</h2>
         {caption && <p className="max-w-3xl text-sm text-ink md:text-lg">{caption}</p>}
       </header>
-      <div className={`flex min-h-0 flex-1 flex-col md:pr-24 ${scrolls ? "scroller overflow-y-auto overscroll-contain" : ""}`}>{children}</div>
-      <Next />
+      <div className={`flex min-h-0 flex-1 flex-col md:pr-24 ${scrolls ? "overflow-y-auto overscroll-contain" : ""}`}>{children}</div>
+      {!last && <Next />}
     </section>
   );
 }
@@ -44,7 +49,7 @@ export function Next() {
 
 /** The page of the story after the one holding `element`, if any. */
 function followingPage(element: HTMLElement): HTMLElement | undefined {
-  const pages = [...document.querySelectorAll<HTMLElement>(".story-section")];
+  const pages = storyPages();
   return pages[pages.indexOf(element.closest<HTMLElement>(".story-section")!) + 1];
 }
 
@@ -85,28 +90,25 @@ export function useDrive(data?: ExplorerData): [Drive, (drive: Drive) => void, r
 }
 
 /** A two-way switch between fuel oil and e-ammonia; a fuel left out of `offered` cannot be picked. */
-export function FuelSwitch({ drive, onChange, offered = drives }: { drive: Drive; onChange: (drive: Drive) => void; offered?: readonly Drive[] }) {
-  return (
-    <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label="Fuel">
-      {([["vlsfo", "Fuel oil"], ["ammonia", "e-ammonia"]] as const).map(([name, text]) => (
-        <button key={name} role="radio" aria-checked={drive === name} disabled={!offered.includes(name)}
-          title={offered.includes(name) ? undefined : "The run this site is built from priced no ship on this fuel."}
-          className={`rounded-full px-4 py-1 font-mono text-sm disabled:opacity-40 ${drive === name ? "bg-ink text-paper" : ""}`}
-          onClick={() => onChange(name)}>{text}</button>
-      ))}
-    </div>
-  );
-}
+export const FuelSwitch = ({ drive, onChange, offered }: { drive: Drive; onChange: (drive: Drive) => void; offered?: readonly Drive[] }) => (
+  <Switch label="Fuel" choices={[["vlsfo", "Fuel oil"], ["ammonia", "e-ammonia"]] as const} chosen={drive} onChange={onChange} offered={offered} />
+);
 
-/** A switch named `label` between the `choices`, each a value and its text, with `chosen` on. */
-export function Switch<Value>({ label, choices, chosen, onChange }: { label: string; choices: readonly (readonly [Value, string])[]; chosen: Value; onChange: (value: Value) => void }) {
+/** A switch named `label` between the `choices`, each a value and its text, with `chosen` on; a value left out of `offered` cannot be picked. */
+export function Switch<Value>({ label, choices, chosen, onChange, offered }: {
+  label: string; choices: readonly (readonly [Value, string])[]; chosen: Value; onChange: (value: Value) => void; offered?: readonly Value[];
+}) {
   return (
     <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label={label}>
-      {choices.map(([value, text]) => (
-        <button key={text} role="radio" aria-checked={chosen === value}
-          className={`rounded-full px-3 py-1 font-mono text-sm md:px-4 ${chosen === value ? "bg-ink text-paper" : ""}`}
-          onClick={() => onChange(value)}>{text}</button>
-      ))}
+      {choices.map(([value, text]) => {
+        const missing = offered && !offered.includes(value);
+        return (
+          <button key={text} role="radio" aria-checked={chosen === value} disabled={missing}
+            title={missing ? "The run this site is built from has none of these." : undefined}
+            className={`rounded-full px-3 py-1 font-mono text-sm disabled:opacity-40 md:px-4 ${chosen === value ? "bg-ink text-paper" : ""}`}
+            onClick={() => onChange(value)}>{text}</button>
+        );
+      })}
     </div>
   );
 }

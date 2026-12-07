@@ -68,11 +68,8 @@ end
 Trip case of the ship `bare` with a kite of `area` built for the force limit `rating`
 [kN/m^2].
 """
-function force_rating_case(bare, route, ship, rating, area)
-    design = ShipDesign(; bare.drive, bare.length, bare.class, kite_area=area)
-    return trip_case(design; route, ship, rating, area,
-        assumptions=changed_assumptions((; kite_max_force_per_area=rating)))
-end
+force_rating_case(bare, route, ship, rating, area) =
+    force_limit_case(bare, rating, area; route, ship, rating, area)
 
 """
     force_rating_cases(bare, route, ship, kite_area)

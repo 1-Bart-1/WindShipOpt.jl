@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobeScene } from "./Globe";
 import { Panels } from "./Panels";
 import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
+import type { OrbitScene } from "./scene";
 import {
+  areaText,
   findLeg,
   readPassages,
   RIG_LABELS,
@@ -22,7 +24,12 @@ import {
   type RouteWinds,
 } from "./passages";
 import { loadJson } from "../load";
+import { position, type Grid } from "../grid/grid";
+import { excessColour, type NodeSearch } from "../grid/search";
+import { figureColours } from "../paper";
+import { NMI_PER_RADIAN, windowOutline, type WindowExtent } from "./routerView";
 import { Select } from "../Select";
+import type { Cameras } from "./scene";
 
 const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
 
@@ -115,7 +122,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
               ))}
             </div>
             {rig !== "none" && (
-              <Stepper label={`${RIG_LABELS[rig]} area`} value={design ? `${design.area.toLocaleString("en")} m²` : "–"}
+              <Stepper label={`${RIG_LABELS[rig]} area`} value={design ? areaText(design) : "–"}
                 index={Math.min(size, sizes.length - 1)} last={sizes.length - 1} onChange={setSize} />
             )}
             <Stepper label="Departure" value={index.departures[departure].label}
@@ -134,8 +141,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
             <SceneFrame title="Passage" aspect="aspect-square" shown={leg !== undefined}>
               <GlobeCanvas leg={leg} baseline={baseline} rig={rig} field={field} timeline={timeline} />
             </SceneFrame>
-            <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}
->
+            <SceneFrame title="Ship and rig" aspect="aspect-square" shown={leg !== undefined}>
               {design && <ShipViews design={design} stateOf={(hours) => leg && stateAt(leg, hours)} firstPattern={leg && firstPattern(leg)} timeline={timeline} />}
             </SceneFrame>
           </div>
@@ -179,41 +185,70 @@ function Transport({ timeline, leg }: { timeline: Timeline; leg: Leg | undefined
   );
 }
 
-/** A framed scene titled `title`, of the size `aspect` gives, hidden until `shown`, with an `action` beside its title. */
-export function SceneFrame({ title, aspect, shown, action, children }: { title: string; aspect: string; shown: boolean; action?: React.ReactNode; children: React.ReactNode }) {
+/** A framed scene titled `title`, of the size `aspect` gives, hidden until `shown`. */
+export function SceneFrame({ title, aspect, shown, children }: { title: string; aspect: string; shown: boolean; children: React.ReactNode }) {
   return (
     <div className="panel relative h-full overflow-hidden p-0">
-      <div className="absolute left-3 top-2 z-10 flex items-center gap-3">
-        <span className="label rounded bg-paper px-1">{title}</span>
-        {action}
-      </div>
+      <span className="label absolute left-3 top-2 z-10 rounded bg-paper px-1">{title}</span>
       <div className={`${aspect} w-full ${shown ? "" : "invisible"}`}>{children}</div>
     </div>
   );
 }
 
-/** The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`. */
-export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<GlobeScene>(undefined);
-  const [moved, setMoved] = useState(false);
-  useEffect(() => {
-    scene.current = new GlobeScene(host.current!);
-    scene.current.onMoved = () => setMoved(true);
-    const observer = new ResizeObserver(() => scene.current?.resize());
-    observer.observe(host.current!);
-    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
-  }, []);
+/** What the globe draws of the router: the corridor it searched on `grid`, as `search` holds it, and the frame of its window of `extent`. */
+export interface GlobeRouter {
+  grid: Grid;
+  search?: NodeSearch;
+  extent?: WindowExtent;
+}
+
+/** The nodes of `router`'s corridor the search reached, coloured as the paper's figure of the router colours them. */
+function corridorPoints({ grid, search }: GlobeRouter) {
+  if (!search) return undefined;
+  return search.level.flatMap((level, node) => {
+    if (level === "unreached") return [];
+    const [lon, lat] = position(grid, node);
+    const colour = level === "pruned" ? figureColours.pruned : level === "unestimated" ? figureColours.unestimated
+      : excessColour(search.excess[node], search.bottom, search.top);
+    return [{ lat, lon, colour }];
+  });
+}
+
+/** How a 3D view of the page is drawn: for a video while `recording`, starting from the view `cameras` keep, which it keeps current otherwise. */
+interface SceneRecording {
+  recording?: boolean;
+  cameras?: Cameras;
+}
+
+/**
+ * The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`, and where given the
+ * corridor the `router` searched and its window.
+ */
+export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recording = false, cameras }: SceneRecording & {
+  leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter;
+}) {
+  const { scene, canvas, settle } = useScene((host) => new GlobeScene(host, recording), "right-3 top-10");
+  const routerNow = useRef(router);
+  routerNow.current = router;
   useEffect(() => {
     if (!leg) return;
     scene.current?.showLeg(leg, baseline, rigColour(rig));
-    setMoved(false);
+    if (recording && cameras?.globe && scene.current) scene.current.cameraView = cameras.globe;
+    settle();
     update();
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
   useEffect(() => {
+    scene.current?.showCorridor(router && corridorPoints(router), router ? (0.8 * router.grid.stage_spacing) / NMI_PER_RADIAN : 0);
+  }, [router?.grid, router?.search]);
+  useEffect(update, [router?.extent]);
+  useEffect(() => {
     let frame = 0;
-    const loop = () => { scene.current?.render(); frame = requestAnimationFrame(loop); };
+    const loop = () => {
+      scene.current?.render();
+      if (cameras && !recording) cameras.globe = scene.current?.cameraView;
+      frame = requestAnimationFrame(loop);
+    };
     loop();
     const stop = timeline.subscribe(update);
     return () => { cancelAnimationFrame(frame); stop(); };
@@ -222,22 +257,39 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline }: { leg?: Leg
     if (!leg || !scene.current) return;
     const state = stateAt(leg, timeline.hours);
     scene.current.update(state, leg.start + state.hours);
+    const extent = routerNow.current?.extent;
+    scene.current.showWindow(extent && windowOutline(leg, timeline.hours, extent));
   }
-  return (
-    <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full" />
-      {moved && <ResetView className="right-3 top-10" onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
-    </div>
-  );
+  return <div className="relative h-full w-full">{canvas}</div>;
 }
 
-/** A button over a 3D view the viewer has turned, putting its camera back; at the top right unless `className` places it. */
-function ResetView({ onClick, className = "right-3 top-2" }: { onClick: () => void; className?: string }) {
-  return (
-    <button className={`absolute z-10 ${className} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`} onClick={onClick}>
-      Reset view
-    </button>
+/**
+ * The 3D view `create` builds, kept to its host's size and freed on unmount: its `canvas`, with a button putting the
+ * camera back once the viewer turns it, at the top right unless `place` puts it elsewhere; `settle` hides that button.
+ */
+function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene, place = "right-3 top-2") {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<Scene>(undefined);
+  const [moved, setMoved] = useState(false);
+  useEffect(() => {
+    scene.current = create(host.current!);
+    scene.current.onMoved = () => setMoved(true);
+    const observer = new ResizeObserver(() => scene.current?.resize());
+    observer.observe(host.current!);
+    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
+  }, []);
+  const canvas = (
+    <>
+      <div ref={host} className="h-full w-full" />
+      {moved && (
+        <button className={`absolute z-10 ${place} rounded bg-paper px-1 font-mono text-[0.74rem] uppercase tracking-[0.2em] text-ink underline-offset-4 hover:underline`}
+          onClick={() => { scene.current?.resetView(); setMoved(false); }}>
+          Reset view
+        </button>
+      )}
+    </>
   );
+  return { scene, canvas, settle: () => setMoved(false) };
 }
 
 /** Advances `timeline` with the animation frames while it is shown and `running`. */
@@ -256,7 +308,7 @@ export function useClock(timeline: Timeline, running = true) {
   }, [timeline, running]);
 }
 
-interface ShipViewsProps {
+interface ShipViewsProps extends SceneRecording {
   design: PassageDesign;
   /** the rig's state at a time [h] since leaving, undefined where there is none */
   stateOf: (hours: number) => PassageState | undefined;
@@ -289,20 +341,15 @@ export function ShipViews(props: ShipViewsProps) {
 }
 
 /** The ship and rig of `design` framed as `view` asks, at the cursor of `timeline`. */
-function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViewsProps & { view: ShipView }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<ShipScene>(undefined);
+function ShipCanvas({ design, view, stateOf, firstPattern, timeline, recording = false, cameras }: ShipViewsProps & { view: ShipView }) {
+  const { scene, canvas, settle } = useScene((host) => new ShipScene(host, recording));
   const state = useRef(stateOf);
   state.current = stateOf;
-  const [moved, setMoved] = useState(false);
   useEffect(() => {
-    scene.current = new ShipScene(host.current!);
-    scene.current.onMoved = () => setMoved(true);
-    const observer = new ResizeObserver(() => scene.current?.resize());
-    observer.observe(host.current!);
-    return () => { observer.disconnect(); scene.current?.dispose(); scene.current = undefined; };
-  }, []);
-  useEffect(() => { scene.current?.showDesign(design, view); setMoved(false); }, [design, view]);
+    scene.current?.showDesign(design, view);
+    if (recording && cameras?.[view] && scene.current) scene.current.cameraView = cameras[view];
+    settle();
+  }, [design, view]);
   useEffect(() => { scene.current?.expectPattern(firstPattern); }, [design, view, firstPattern]);
   const stowed = useRef<HTMLParagraphElement>(null);
   const stowedWind = useRef<HTMLSpanElement>(null);
@@ -312,6 +359,7 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
       const shown = state.current(timeline.hours);
       if (shown) scene.current?.update(shown, timeline.seconds);
       scene.current?.render();
+      if (cameras && !recording) cameras[view] = scene.current?.cameraView;
       if (stowed.current && scene.current) {
         stowed.current.hidden = !scene.current.kiteStowed;
         if (shown) stowedWind.current!.textContent = `apparent wind ${shown.apparentWind.toFixed(0)} m/s`;
@@ -323,8 +371,7 @@ function ShipCanvas({ design, view, stateOf, firstPattern, timeline }: ShipViews
   }, [timeline]);
   return (
     <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full" />
-      {moved && <ResetView onClick={() => { scene.current?.resetView(); setMoved(false); }} />}
+      {canvas}
       {view === "kite" && (
         <p ref={stowed} hidden className="pointer-events-none absolute left-1/2 top-1/4 -translate-x-1/2 whitespace-nowrap rounded bg-paper/85 px-1.5 text-center text-xs leading-snug">
           <span className="block text-sm font-semibold">Kite stowed</span>

@@ -611,7 +611,7 @@ Cost [USD] of the [`kite_deck_masses`](@ref), each at its cost per kg.
 """
 function kite_deck_price(area, max_force, assumptions)
     (; winch, launch_mast) = kite_deck_masses(area, max_force, assumptions)
-    return assumptions[:winch_cost_per_mass] * winch +
+    return made_cost(assumptions, :winch_cost_per_mass) * winch +
            assumptions[:welded_steel_cost_per_mass] * launch_mast
 end
 
@@ -644,6 +644,29 @@ rig_price_parts(rig::Union{WingRig, RotorRig}, assumptions) = installed((;
                 assumptions[:welded_steel_cost_per_mass],
     cameras=rig.camera_units * assumptions[:camera_system_cost]), assumptions)
 
+"""
+    production_factor(assumptions, source_units)
+
+Cost of the `production_unit`-th unit a maker builds over that of its `source_units`-th, at
+`learning_rate` less cost per doubling of the units built.
+"""
+production_factor(assumptions, source_units) =
+    (assumptions[:production_unit] / source_units)^log2(1 - assumptions[:learning_rate])
+
+"each made part's cost input and the input giving the units built at its source's cost"
+made_part_units = (winch_cost_per_mass=:survey_series_units,
+    rigid_structure_cost=:survey_series_units, rotor_cost_per_area=:rotor_built_units,
+    wing_cost_per_mass=:rotor_built_units)
+
+"""
+    made_cost(assumptions, name)
+
+Cost of the made part of input `name` at the `production_unit`-th unit: its source's cost
+times the [`production_factor`](@ref) from the units built at that source.
+"""
+made_cost(assumptions, name) = assumptions[name] *
+    production_factor(assumptions, assumptions[made_part_units[name]])
+
 "`parts` [USD] of a rig with their installation at the yard, a fraction of their sum"
 installed(parts, assumptions) =
     (; parts..., installation=assumptions[:installation_fraction] * sum(parts))
@@ -653,57 +676,68 @@ installed(parts, assumptions) =
 
 Manufacturing cost [USD/m^2] of the units of `rig` per m^2, grown by their
 [`size_factor`](@ref): rotors at their cost per m^2; wing and suction sails at their mass
-per m^2 at the wing sail's cost per kg, with a suction sail's fans at their cost per kW.
+per m^2 at the wing sail's cost per kg, with a suction sail's fans at the
+[`drive_cost_per_power`](@ref) of their motors.
 """
 surface_cost(rig::RotorRig, assumptions) =
-    size_factor(rig, assumptions) * assumptions[:rotor_cost_per_area]
+    size_factor(rig, assumptions) * made_cost(assumptions, :rotor_cost_per_area)
 
 function surface_cost(rig::WingRig, assumptions)
     structure = 1e3assumptions[Symbol(rig.unit, :_mass_per_area)] *
-                size_factor(rig, assumptions) * assumptions[:wing_cost_per_mass]
+                size_factor(rig, assumptions) * made_cost(assumptions, :wing_cost_per_mass)
     rig.unit == :suction || return structure
     return structure + 1e-3assumptions[:suction_fan_power_per_area] *
-                       assumptions[:suction_fan_cost_per_power]
+                       drive_cost_per_power(assumptions)
 end
 
-rig_price_parts(rig::KiteRig, assumptions) =
-    kite_price_parts(rig.area, rig.max_force, assumptions)
+"cost [USD/kW] of an electric motor with its converter per kW of its rating"
+drive_cost_per_power(assumptions) =
+    assumptions[:motor_cost_per_power] + assumptions[:converter_cost_per_power]
+
+rig_price_parts(rig::KiteRig, assumptions) = installed((;
+    deck=kite_deck_price(rig.area, rig.max_force, assumptions),
+    flight_part(rig, assumptions)..., controls=assumptions[:kite_controls_cost]),
+    assumptions)
 
 """
-    kite_price_parts(area, max_force, assumptions)
+    flight_part(rig, assumptions)
 
-[`rig_price_parts`](@ref) of a soft kite of projected `area` [m^2] and tether force limit
-`max_force` [N]: its [`kite_deck_price`](@ref), its control unit at its cost per kg, and
-its ship-side controls.
+Manufacturing cost [USD] of what flies the kite of `rig`: a soft kite's
+[`control_unit_cost`](@ref), or the converters of the ship's supply for a VTOL kite's hover.
 """
-function kite_price_parts(area, max_force, assumptions)
-    control_unit_mass = 1e-3assumptions[:control_unit_mass_per_force] * max_force
-    parts = (deck=kite_deck_price(area, max_force, assumptions),
-        control_unit=assumptions[:control_unit_cost_per_mass] * control_unit_mass,
-        controls=assumptions[:kite_controls_cost])
-    return installed(parts, assumptions)
-end
+flight_part(rig::KiteRig, assumptions) =
+    (; control_unit=control_unit_cost(rig.max_force, assumptions))
+flight_part(rig::KiteRig{RigidAirframe}, assumptions) =
+    (; ship_power=1e-3assumptions[:converter_cost_per_power] * rig.airframe.hover_power)
 
-function rig_price_parts(rig::KiteRig{RigidAirframe}, assumptions)
-    parts = (deck=kite_deck_price(rig.area, rig.max_force, assumptions),
-        ship_power=assumptions[:rigid_ship_power_cost] * rig.airframe.hover_power,
-        controls=assumptions[:kite_controls_cost])
-    return installed(parts, assumptions)
+"""
+    control_unit_cost(max_force, assumptions)
+
+Manufacturing cost [USD] of the airborne control unit of a soft kite of tether force limit
+`max_force` [N]: its avionics, its steering drive at `control_unit_power_per_force` and its
+housing of welded steel.
+"""
+function control_unit_cost(max_force, assumptions)
+    steering = 1e-6assumptions[:control_unit_power_per_force] * max_force *
+               drive_cost_per_power(assumptions)
+    housing = 1e-3assumptions[:control_unit_mass_per_force] * max_force *
+              assumptions[:welded_steel_cost_per_mass]
+    return assumptions[:kite_avionics_cost] + steering + housing
 end
 
 """
     canopy_price(assumptions, area, aspect_ratio, frame=nothing)
 
 Price of the canopy of a soft kite of projected `area` [m^2], projected `aspect_ratio` and
-`frame` per m^2 of projected area [USD/m^2]: the cost of its [`kite_canopy`](@ref) times
+`frame` per m^2 of projected area [USD/m^2]: the cost of its [`Canopy`](@ref) times
 the market price factor.
 """
 canopy_price(assumptions, area, aspect_ratio, frame=nothing) =
     assumptions[:market_price_factor] *
-    kite_canopy(assumptions, area, aspect_ratio, frame).cost_per_area
+    Canopy(assumptions, area, aspect_ratio, frame).cost_per_area
 
 "inputs that together make the canopy's cost"
-canopy_price_inputs = (:canopy_structure_cost, :canopy_cloth_base_price,
+canopy_price_inputs = (:canopy_fabric_cost, :webbing_price, :canopy_cloth_base_price,
     :canopy_cloth_price_per_weight)
 
 """
@@ -767,14 +801,15 @@ end
 """
     with_kite_aspect_ratio(assumptions, aspect_ratio)
 
-`assumptions` with the kite at projected `aspect_ratio` and the tether, the priced part
-that follows span, cheaper per kg so that it pays what a kite of the aspect ratio of
-`assumptions` pays.
+`assumptions` with the kite at projected `aspect_ratio` and the tether and the canopy's
+load path, the priced parts that follow span, cheaper per kg so that they pay what a kite
+of the aspect ratio of `assumptions` pays.
 """
 function with_kite_aspect_ratio(assumptions::Assumptions, aspect_ratio)
-    factor = aspect_ratio / assumptions[:kite_aspect_ratio]
+    factor = sqrt(aspect_ratio / assumptions[:kite_aspect_ratio])
     slender = with_value(assumptions, :kite_aspect_ratio, aspect_ratio)
-    return with_value(slender, :tether_price, assumptions[:tether_price] / sqrt(factor))
+    rope = with_value(slender, :tether_price, assumptions[:tether_price] / factor)
+    return with_value(rope, :webbing_price, assumptions[:webbing_price] / factor)
 end
 
 """
@@ -817,12 +852,17 @@ tether_bending_cost(tether, assumptions) =
 """
     rigid_airframe_price(rig, assumptions)
 
-Market price of the kite of `rig` alone: the airframe with its propellers and drives by
-its mass, and avionics [USD].
+Market price [USD] of the kite of `rig` alone: its structure, the airframe's mass less its
+`rigid_bought_mass_fraction`, at `rigid_structure_cost`; its motors with their converters,
+rated at its hover power; and its avionics.
 """
-rigid_airframe_price(rig::KiteRig{RigidAirframe}, assumptions) =
-    assumptions[:market_price_factor] * (assumptions[:rigid_cost_per_mass] *
-     rig.airframe.mass + assumptions[:rigid_avionics_cost])
+function rigid_airframe_price(rig::KiteRig{RigidAirframe}, assumptions)
+    structure = (1 - assumptions[:rigid_bought_mass_fraction]) * rig.airframe.mass *
+                made_cost(assumptions, :rigid_structure_cost)
+    drives = 1e-3rig.airframe.hover_power * drive_cost_per_power(assumptions)
+    return assumptions[:market_price_factor] *
+           (structure + drives + assumptions[:kite_avionics_cost])
+end
 
 wear_cost(rig::KiteRig{RigidAirframe}, assumptions) =
     assumptions[:rigid_upkeep_per_area] * rig.area +

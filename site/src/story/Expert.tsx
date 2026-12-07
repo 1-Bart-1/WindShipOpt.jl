@@ -3,24 +3,22 @@
 
 import { useState } from "react";
 import { formatted } from "../format";
-import { GridView } from "../grid/GridView";
 import { Guarded } from "../Guarded";
 import { moderateChange } from "../inputs";
 import { PassageView } from "../passages/PassageView";
 import { Select } from "../Select";
 import { Section } from "./Section";
 
-/** For the expert: the router's grid, every routed passage of every rig and size, and how far to trust a changed input. */
+/** For the expert: every routed passage of every rig and size, and how far to trust a changed input. */
 export function Expert({ routes }: { routes: { name: string; label: string }[] }) {
   const [route, setRoute] = useState(routes[0]?.name);
   return (
-    <Section id="method" step="For the expert" scrolls title="The router, its grid and how far to trust a change"
-      caption="The corridor each ship is routed through, every passage of every rig and size, and what recosting a changed input leaves out.">
+    <Section id="method" step="For the expert" last title="Every passage and how far to trust a change"
+      caption="Every passage of every rig and size, and what recosting a changed input leaves out.">
       <div className="space-y-10">
         {routes.length > 1 && (
           <Select label="Route" value={route ?? ""} onChange={setRoute} options={routes.map((entry) => [entry.name, `Rotterdam – ${entry.label}`])} />
         )}
-        {route && <Guarded what="The router's grid"><GridView route={route} /></Guarded>}
         <Guarded what="The routes"><PassageView route={route} /></Guarded>
         <Accuracy />
       </div>

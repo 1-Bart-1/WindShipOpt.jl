@@ -81,9 +81,11 @@ end
     delivered_thrust(propeller, env, speed, power)
 
 Net forward force [N] that `power` [W] delivered to the propeller makes at `speed` [m/s]:
-the inverse of [`delivered_power`](@ref), the real root of its cubic in propeller thrust.
+the inverse of [`delivered_power`](@ref), the real root of its cubic in propeller thrust;
+zero without power.
 """
 function delivered_thrust(propeller::Propeller, env::Environment, speed, power)
+    power > 0 || return 0.0
     inflow = speed * (1 - propeller.wake_fraction)
     disk_load = 0.5env.water_density * propeller.disk_area * inflow^2
     ideal_thrust = 2propeller.viscous_efficiency * power / inflow

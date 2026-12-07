@@ -7,7 +7,7 @@
 
 "inputs of data/assumptions.yaml a reader of the explorer changes"
 explorer_inputs = (:vlsfo_price, :e_ammonia_price, :carbon_price, :canopy_life,
-    :canopy_structure_cost, :canopy_cloth_price_per_weight, :tether_price, :tether_lifetime,
+    :canopy_fabric_cost, :canopy_cloth_price_per_weight, :tether_price, :tether_lifetime,
     :kite_cycle_crew_cost, :kite_launch_loss_probability, :kite_out_of_service,
     :wing_out_of_service, :rotor_out_of_service, :suction_out_of_service, :wing_loss_rate,
     :rotor_loss_rate, :market_price_factor, :kite_lifetime, :wing_lifetime, :rotor_lifetime,
@@ -50,8 +50,8 @@ end
     recorded_designs(cases, trips, class_names)
 
 Inside a recording: the node of the canopy price [USD/m^2], and for each design the nodes
-of its cost per tonne-km and its savings [%] against the ship without a rig on the same
-fuel, on e-ammonia and on VLSFO, `nothing` where that ship cannot sail the route.
+of its cost per tonne-km and its savings [%] against the ship without a rig on e-ammonia
+and on VLSFO, `nothing` where that ship cannot sail the route.
 """
 function recorded_designs(cases, trips, class_names)
     inputs = WindShipOpt.recorded_inputs(assumptions, explorer_inputs)
@@ -62,8 +62,7 @@ function recorded_designs(cases, trips, class_names)
              for (case, trip) in zip(cases, trips)]
     bare = Dict((case.class, case.route, case.drive) => cost
                 for (case, cost) in zip(cases, costs) if case.rig == "none")
-    designs = [(cost=cost.node, saving=saving_node(bare, case, cost, case.drive),
-                   ammonia_saving=saving_node(bare, case, cost, :ammonia),
+    designs = [(cost=cost.node, ammonia_saving=saving_node(bare, case, cost, :ammonia),
                    vlsfo_saving=saving_node(bare, case, cost, :vlsfo))
                for (case, cost) in zip(cases, costs)]
     return (; canopy_price=reference_canopy_price(inputs).node, designs)

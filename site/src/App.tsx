@@ -46,7 +46,7 @@ export default function App() {
     <main className="story">
       <Navigation />
       <Title />
-      <Situation />
+      <Situation data={data} />
       <Guarded what="The rigs"><Rigs data={data} index={index} /></Guarded>
       <Guarded what="The wind on each route"><WindRoses index={index} /></Guarded>
       <Guarded what="The passage"><Passage index={index} /></Guarded>

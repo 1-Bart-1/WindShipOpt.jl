@@ -286,9 +286,8 @@ function observed_leads(group::ArchiveGroup, observed::GriddedFields, issue_time
     for issue in held, lead in 1:group.grid.steps
         time = issue_times[issue] + group.grid.time_offset +
                (lead - 1) * group.grid.step_hours
-        step = (time - observed.time_offset) / observed.step_hours + 1
-        isinteger(step) && 1 <= step <= observed.steps &&
-            push!(meetings, (issue, lead, time, Int(step)))
+        step = stored_step(observed, time)
+        isnothing(step) || push!(meetings, (issue, lead, time, step))
     end
     return meetings
 end

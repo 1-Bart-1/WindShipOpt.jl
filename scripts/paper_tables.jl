@@ -19,6 +19,18 @@ function write_whole(write, path)
 end
 
 """
+    write_numbers(name, numbers, draft)
+
+Write each `name => text` of `numbers` as a [`number_macro`](@ref) to paper/sections/`name`,
+marked at draft fidelity when `draft` is true.
+"""
+write_numbers(name, numbers, draft) = write_whole(joinpath(sections, name)) do io
+    for (macro_name, text) in numbers
+        print(io, number_macro(macro_name, text, draft))
+    end
+end
+
+"""
     whole_number(x)
 
 Text of `x` rounded to a whole number, halves away from zero, never "-0".
@@ -226,7 +238,8 @@ input_derivations = Dict(
     :rigid_drag => "sec:det_rigid", :rigid_min_turn_radius => "sec:det_rigid",
     :rigid_tether_length_ratio => "sec:det_rigid",
     :rigid_hover_max_wave_height => "sec:det_rigid",
-    :rigid_cost_per_mass => "sec:det_rigid", :rigid_avionics_cost => "sec:det_rigid",
+    :rigid_structure_cost => "sec:det_rigid",
+    :rigid_bought_mass_fraction => "sec:det_rigid",
     :rigid_tether_price => "sec:det_rigid",
     :rigid_tether_mass_per_force_length => "sec:det_rigid",
     :rigid_upkeep_per_area => "sec:det_rigid",
@@ -245,7 +258,7 @@ input_derivations = Dict(
         :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
         :canopy_cloth_margin))...,
     :canopy_load_path_mass => "app:canopy_mass",
-    :canopy_structure_cost => "app:canopy_price",
+    :canopy_fabric_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",
     :kite_launch_loss_probability => "app:launch_loss",
@@ -566,10 +579,12 @@ end
     bottom_up_price(price, assumptions)
 
 Price [USD] the model gives the one rotor on deck that the [`rotor_prices`](@ref) row
-`price` is for: its `rig_price_parts` times the market price factor, without installation
-where `price` leaves it out and with the retractable rig premium where it folds or tilts.
+`price` is for, at the `rotor_built_units`-th unit its build-up gives: its
+`rig_price_parts` times the market price factor, without installation where `price` leaves
+it out and with the retractable rig premium where it folds or tilts.
 """
-function bottom_up_price(price, assumptions)
+function bottom_up_price(price, inputs)
+    assumptions = with_value(inputs, :production_unit, inputs[:rotor_built_units])
     # only its size and the loads its limits set enter its price, not where it stands
     rotor = WindShipOpt.RotorRig(; count=1, columns=1, price.height, price.diameter,
         foot_height=0.0, centre_position=0.0, column_offset=0.0,
@@ -1045,17 +1060,17 @@ function split_table()
 end
 
 """
-    shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+    shaded_cell(value, scale; shown=value, format="%.1f")
 
 Table cell of `shown` in `format`, a dash where it is not finite, on a background of the
-paper's gain colour where `value` is positive and its loss colour where negative, from
-`lightest` to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
+paper's gain colour where `value` is positive and its loss colour where negative, up
+to 40 % deep the larger `value` is against `scale`; plain where `value` is zero
 or not finite.
 """
-function shaded_cell(value, scale; shown=value, format="%.1f", lightest=0)
+function shaded_cell(value, scale; shown=value, format="%.1f")
     text = dash_cell(shown, format)
     isfinite(value) && value != 0 || return text
-    depth = round(Int, lightest + (40 - lightest) * min(abs(value) / scale, 1))
+    depth = round(Int, 40 * min(abs(value) / scale, 1))
     return @sprintf("\\cellcolor{%s!%d}%s", value > 0 ? "gain" : "loss", depth, text)
 end
 
@@ -1691,10 +1706,66 @@ function flight_numbers_file()
     numbers = ["FlightCases" => string(length(cases)),
         "FlightUpShare" => whole_number(100total("flying") / total("hours")),
         "FlightIdleShare" => one_decimal(100(1 - total("pulling") / total("flying")))]
-    write_whole(joinpath(sections, "flight_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, paper_run.fidelity != :final))
+    write_numbers("flight_numbers.tex", numbers, paper_run.fidelity != :final)
+end
+
+"""
+    force_limit_table()
+
+At each force limit of the force limit step, the cheapest kite's area [m^2] and saving [%]
+on each ship, their mean saving and the standard error of its fall from the best:
+force_limit_table.tex.
+"""
+function force_limit_table()
+    savings = force_limit_savings(data_file)
+    errors = chosen_force_limit(savings).errors
+    ships = [ship for (ship, _, _) in study_ships()]
+    write_whole(joinpath(sections, "force_limit_table.tex")) do io
+        println(io, "\\begin{tabular}{@{}r", "rr"^length(ships), "rr@{}}\n\\toprule")
+        println(io, "Force limit & ", join(("\\multicolumn{2}{c}{$ship}" for ship in ships),
+            " & "), " & \\multicolumn{2}{c}{Mean} \\\\")
+        rules = ("\\cmidrule(lr){$(2k)-$(2k + 1)}" for k in 1:(length(ships) + 1))
+        println(io, join(rules))
+        println(io, "[kN/m\\textsuperscript{2}] & ",
+            join(fill("Area [m\\textsuperscript{2}] & Saving [\\%]", length(ships)), " & "),
+            " & Saving [\\%] & Fall's error \\\\\n\\midrule")
+        for (entry, error) in zip(savings, errors)
+            cells = [@sprintf("\\num{%.0f} & %.1f", entry.areas[ship], entry.savings[ship])
+                     for ship in ships]
+            @printf(io, "%.2f & %s & %.1f & %.1f \\\\\n", entry.limit, join(cells, " & "),
+                entry.saving, error)
         end
+        println(io, "\\bottomrule\n\\end{tabular}")
+    end
+end
+
+"""
+    force_limit_numbers_file()
+
+Write as `\\NumForceLimit...` macros to paper/sections/force_limit_numbers.tex the force
+limit [kN/m^2] the force limit step chose, the ends of its range and how far the mean saving
+moves over the limits compared [whole points]. Where no run has taken that step, they are the
+limit the steps take instead ([`step_assumptions`](@ref)), the ends of its input's range and
+`--`, marked as draft results.
+"""
+function force_limit_numbers_file()
+    chosen = !isnothing(latest_step(:force_limit))
+    if chosen
+        savings = force_limit_savings(data_file)
+        choice = chosen_force_limit(savings)
+        mean_savings = [entry.saving for entry in savings]
+        spread = @sprintf("%.0f", maximum(mean_savings) - minimum(mean_savings))
+    else
+        entry = Assumptions().entries[:kite_max_force_per_area]
+        choice = (; entry.value, entry.low, entry.high)
+        spread = "--"
+    end
+    numbers = ["ForceLimit" => @sprintf("%.2f", choice.value),
+        "ForceLimitLow" => @sprintf("%.2f", choice.low),
+        "ForceLimitHigh" => @sprintf("%.2f", choice.high), "ForceLimitSpread" => spread]
+    draft = !chosen || paper_run.fidelity != :final
+    write_whole(joinpath(sections, "force_limit_numbers.tex")) do io
+        foreach(((name, text),) -> print(io, number_macro(name, text, draft)), numbers)
     end
 end
 
@@ -1786,12 +1857,8 @@ paper/sections/routing_value_numbers.tex.
 function routing_value_numbers_file()
     table = read_table(study_file(:routing_value, "routing_value.csv"))
     departures = read_table(study_file(:routing_value, "routing_value_departures.csv"))
-    draft = TOML.parsefile(study_runs_path)["routing_value"]["fidelity"] != "final"
-    write_whole(joinpath(sections, "routing_value_numbers.tex")) do io
-        for (name, text) in routing_value_numbers(table, departures)
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("routing_value_numbers.tex", routing_value_numbers(table, departures),
+        study_draft(:routing_value))
 end
 
 """
@@ -1825,16 +1892,11 @@ function today_routing_numbers_file()
     table = read_table(study_file(:today_routing, "today_routing.csv"))
     gains = Dict(rig => rerouting_gains(table, rig) for rig in ("kite", "rotors"))
     error_text(gains) = error_cell(mean(gains), std(gains) / sqrt(length(gains)); finest=2)
-    draft = TOML.parsefile(study_runs_path)["today_routing"]["fidelity"] != "final"
     numbers = ["TodayRoutingKite" => error_text(gains["kite"]),
         "TodayRoutingRotors" => error_text(gains["rotors"]),
         "TodayRoutingGap" => error_text(gains["kite"] .- gains["rotors"]),
         "TodayRoutingDepartures" => string(length(gains["kite"]))]
-    write_whole(joinpath(sections, "today_routing_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("today_routing_numbers.tex", numbers, study_draft(:today_routing))
 end
 
 """
@@ -1870,7 +1932,6 @@ function wind_height_numbers_file()
     exponent(row) = @sprintf("%.3f", shear["exponent"][row])
     extreme(chosen, pick) = exponent(chosen[pick(shear["exponent"][chosen])])
     departures = unique(read_table(study_file(:wind_height, "wind_height.csv"))["departure"])
-    draft = TOML.parsefile(study_runs_path)["wind_height"]["fidelity"] != "final"
     numbers = ["ShearSeaRatio" => @sprintf("%.2f", shear["ratio_500"][at("sea")]),
         "ShearRouteRatio" => @sprintf("%.2f", shear["ratio_500"][at("routes")]),
         "ShearExponent" => exponent(at("routes")),
@@ -1878,11 +1939,7 @@ function wind_height_numbers_file()
         "ShearSeasonLow" => extreme(seasons, argmin),
         "ShearSeasonHigh" => extreme(seasons, argmax),
         "WindHeightDepartures" => string(length(departures))]
-    write_whole(joinpath(sections, "wind_height_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("wind_height_numbers.tex", numbers, study_draft(:wind_height))
 end
 
 """
@@ -1947,61 +2004,13 @@ function fuel_method_numbers()
     end
     short = table["routed"] .- table["kept"]
     missed_rigs = sort(unique(table["rig"][findall(>(0), short)]))
-    draft = TOML.parsefile(study_runs_path)["fuel_method"]["fidelity"] != "final"
     numbers = ["FuelRepricedShift" => whole_number(shift),
         "FuelRepricedGapShift" => whole_number(gap_shift),
         "FuelKeptBest" => string(count(<=(0), short)),
         "FuelKeptCases" => string(length(short)),
         "FuelKeptShort" => whole_number(maximum(short)),
         "FuelKeptShortRigs" => join(rig_label.(missed_rigs), " and ")]
-    write_whole(joinpath(sections, "fuel_method_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
-end
-
-"""
-What published fixed-speed kite studies report for each row of published_terms.csv: the
-citation key, the speed [kn], its label in the table, the fuel saving they state [%] and
-what it covers where that is narrower than a year of trips.
-"""
-published_savings = [("podeur2016", 16.0, "\\citet{podeur2016}", "12.1", ""),
-    ("podeur2016", 19.0, "\\citet{podeur2016}", "6.6", ""),
-    ("bentin2018", 13.0, "\\citet{bentin2018}", "19--29", "routed"),
-    ("leloup2013", 8.0, "\\citet{leloup2013}", "23.5", "downwind in one wind"),
-    ("leloup2013", 15.5, "\\citet{leloup2013}", "26.6", "one crossing"),
-    ("cedelft2016", 10.5, "\\citet{cedelft2016}", "2--15", ""),
-    ("cedelft2016", 12.3, "\\citet{cedelft2016}", "1--9", ""),
-    ("traut2014", 11.2, "\\citet{traut2014}", "1--32", "")]
-
-"""
-    published_table()
-
-Published fuel savings of kites at fixed speed beside our model at that speed on the nearest
-of our ships, priced and free of the kite's running cost, and the routed saving and time of
-our cost-optimal speed: published_table.tex.
-"""
-function published_table()
-    table = read_table(study_file(:published_terms, "published_terms.csv"))
-    write_whole(joinpath(sections, "published_table.tex")) do io
-        println(io, "\\begin{tabular}{@{}llrrrrrl@{}}\n\\toprule")
-        println(io, "Study & Our ship & Kite & Speed & Published & ",
-            "\\multicolumn{2}{c}{Ours [\\%]} & Covers \\\\")
-        println(io, "\\cmidrule(lr){6-7}")
-        println(io, " & & [\\si{m^2}] & [kn] & [\\%] & priced & free & \\\\\n\\midrule")
-        for (source, knots, label, published, scope) in published_savings
-            found = rows(table, "source" => source, "speed" => knots)
-            isempty(found) && continue
-            i = only(found)
-            saving(column) = @sprintf("%.1f",
-                100(1 - table[column][i] / table["fuel_bare"][i]))
-            println(io, join((label, table["ship"][i], @sprintf("%.0f", table["area"][i]),
-                    @sprintf("%g", knots), published, saving("fuel_kite"),
-                    saving("fuel_free"), scope), " & "), " \\\\")
-        end
-        println(io, "\\bottomrule\n\\end{tabular}")
-    end
+    write_numbers("fuel_method_numbers.tex", numbers, study_draft(:fuel_method))
 end
 
 """
@@ -2126,7 +2135,6 @@ function measured_numbers_file()
                   for (source, _, _, rig) in measured_ships if rig == "rotors"]
     pyxis_gap = parse(Float64, first(measured_reports["gcaptain2024pyxis"])) -
                 mean(first(measured_voyage(voyages, "gcaptain2024pyxis")))
-    draft = TOML.parsefile(study_runs_path)["measured_savings"]["fidelity"] != "final"
     belugas = beluga_means()
     numbers = ["CopenhagenThrustBow" => @sprintf("%.0f", bow),
         "CopenhagenThrustBeam" => @sprintf("%.0f", by_angle[102.0]),
@@ -2136,11 +2144,7 @@ function measured_numbers_file()
         "BelugaTonnes" => printed_range("%.1f", extrema(getfield.(belugas, :tonnes))...),
         "BelugaFlightShare" =>
             printed_range("%.0f", extrema(getfield.(belugas, :share))...)]
-    write_whole(joinpath(sections, "measured_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, draft))
-        end
-    end
+    write_numbers("measured_numbers.tex", numbers, study_draft(:measured_savings))
 end
 
 "word of `rig` in the names of the number macros, each part capitalised: KiteRotors"
@@ -2163,7 +2167,7 @@ the class study, and of its [`compared_table`](@ref) the
 [`kite_rotor_numbers`](@ref), [`class_range_numbers`](@ref),
 [`recommendation_numbers`](@ref), [`rig_lead_numbers`](@ref),
 [`split_numbers`](@ref), [`payback_numbers`](@ref), [`premium_numbers`](@ref),
-[`fleet_share_numbers`](@ref) and [`market_numbers`](@ref),
+[`unit_cost_numbers`](@ref), [`fleet_share_numbers`](@ref) and [`market_numbers`](@ref),
 the class study's [`margin_numbers`](@ref) over every rig, the
 [`design_premium_numbers`](@ref) of the design study, the [`forecast_numbers`](@ref), the
 [`side_force_numbers`](@ref) and the [`combination_numbers`](@ref).
@@ -2178,7 +2182,7 @@ function numbers_file()
                class_range_numbers(classes); recommendation_numbers(classes);
                rig_lead_numbers(classes);
                split_numbers(classes); payback_numbers(classes);
-               premium_numbers(classes);
+               premium_numbers(classes); unit_cost_numbers(classes);
                design_premium_numbers(read_table(data_file("designs.csv")));
                fleet_share_numbers(classes); market_numbers(classes);
                margin_numbers(every_rig); forecast_numbers(); side_force_numbers();
@@ -2205,11 +2209,7 @@ paper/sections/today_numbers.tex, marked at draft fidelity.
 """
 function today_numbers_file()
     numbers = today_numbers(read_classes(data_file("classes_today.csv")))
-    write_whole(joinpath(sections, "today_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro(name, text, paper_run.fidelity != :final))
-        end
-    end
+    write_numbers("today_numbers.tex", numbers, paper_run.fidelity != :final)
 end
 
 """
@@ -2297,6 +2297,29 @@ function class_range_numbers(table)
                                        for (drive, _) in drive_words])
         push!(numbers, "MostUnits$(macro_word(rig))" =>
             whole_number(maximum(table["units"][cheapest])))
+    end
+    return numbers
+end
+
+"""
+    unit_cost_numbers(table)
+
+Name and text, from the class table `table`, of the range over the container ships and the
+routes of the cost per TEU-kilometre [US cents] of the ship without a rig on VLSFO, and of
+that range per car-kilometre for the car carrier.
+"""
+function unit_cost_numbers(table)
+    classes = read_table(joinpath(root, "data", "ship_classes.csv"))
+    numbers = Pair{String, String}[]
+    for (unit, name) in (("TEU", "TeuKm"), ("CEU", "CarKm"))
+        cents = Float64[]
+        for i in rows(classes, "cargo_unit" => unit), route in unique(table["route"])
+            bare = cheapest_row(table, classes["name"][i], route, "vlsfo", "none")
+            isnothing(bare) && continue
+            push!(cents,
+                100table["cost"][bare] * table["cargo"][bare] / classes["unit_capacity"][i])
+        end
+        push!(numbers, "CostPer$name" => value_range(cents, two_digits))
     end
     return numbers
 end
@@ -3211,10 +3234,7 @@ function validation_numbers_file()
         "TankGapKcs" => tank_gap_text("KCS"),
         "TankGapTanker" => tank_gap_text("Panamax tanker"),
         "TankGapJbc" => tank_gap_text("Japan Bulk Carrier")]
-    write_whole(joinpath(sections, "validation_numbers.tex")) do io
-        foreach(((name, text),) -> print(io, number_macro(name, text, false)),
-            [numbers; skysails_mass_numbers()])
-    end
+    write_numbers("validation_numbers.tex", [numbers; skysails_mass_numbers()], false)
 end
 
 """
@@ -3414,15 +3434,12 @@ function recosting_numbers_file()
             for rig in setdiff(unique(table["rig"]), ["none"])]
     filter!(!isempty, gaps)
     shortest = first(canopy_lives) / assumptions[:canopy_life] - 1
-    numbers = ["Largest" => one_decimal(maximum(mean, gaps)),
-        "Spread" => one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
-        "Departures" => string(length(unique(table["departure"]))),
-        "CanopyLife" => one_decimal(recosting_error(table, "canopy_life", shortest,
-            "kite")),
-        "ShortestLife" => @sprintf("%.0f", first(canopy_lives))]
-    write_whole(joinpath(sections, "recosting_numbers.tex")) do io
-        for (name, text) in numbers
-            print(io, number_macro("Recosting" * name, text, paper_run.fidelity != :final))
-        end
-    end
+    numbers = ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
+        "RecostingSpread" =>
+            one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
+        "RecostingDepartures" => string(length(unique(table["departure"]))),
+        "RecostingCanopyLife" =>
+            one_decimal(recosting_error(table, "canopy_life", shortest, "kite")),
+        "RecostingShortestLife" => @sprintf("%.0f", first(canopy_lives))]
+    write_numbers("recosting_numbers.tex", numbers, paper_run.fidelity != :final)
 end

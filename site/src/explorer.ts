@@ -29,7 +29,7 @@ export type Design = {
    * recorded nodes of the cost per tonne-km [USD] and the savings [%]; null where the ship
    * without a rig to save against cannot sail the route
    */
-  nodes: { cost: number; saving: number | null; ammonia_saving: number | null; vlsfo_saving: number | null };
+  nodes: { cost: number; ammonia_saving: number | null; vlsfo_saving: number | null };
 };
 
 /** The explorer data the Julia model exports: explorer.json. */
@@ -73,6 +73,23 @@ export type Drive = (typeof drives)[number];
 export const pricedDrives = (data: ExplorerData) =>
   drives.filter((drive) => data.designs.some((design) => design.drive === drive));
 
+/** The input holding the price of what each drive of `drives` burns. */
+export const fuelPrice: Record<Drive, string> = { vlsfo: "vlsfo_price", ammonia: "e_ammonia_price" };
+
+/** The cost per tonne-km of a ship without a rig [USD], and the part of it that buys its fuel [USD]. */
+export type FuelBill = { design: Design; cost: number; fuel: number };
+
+/**
+ * The fuel bill of the ship without a rig at the paper's inputs, for each ship and route `data` prices on `drive`:
+ * the cost lost when the fuel is free.
+ */
+export function fuelBills(data: ExplorerData, drive: Drive): FuelBill[] {
+  const bare = data.designs.map((design, k) => [design, k] as const).filter(([design]) => design.rig === "none" && design.drive === drive);
+  const paid = outcomes(data, evaluated(data, {}));
+  const free = outcomes(data, evaluated(data, { [fuelPrice[drive]]: 0 }));
+  return bare.map(([design, k]) => ({ design, cost: paid[k].cost, fuel: paid[k].cost - free[k].cost }));
+}
+
 /** What each drive of `drives` burns, in words. */
 export const driveLabels: Record<string, string> = {
   vlsfo: "fuel oil (VLSFO)",
@@ -101,15 +118,14 @@ export type Outcome = {
 /** Value of `node` in the evaluated recording `values`, NaN for no node. */
 const valueAt = (values: Float64Array, node: number | null) => (node === null ? NaN : values[node]);
 
-/** Every design's outcome at the evaluated recording `values`. */
+/** Every design's outcome at the evaluated recording `values`, its saving on the fuel it burns. */
 export const outcomes = (data: ExplorerData, values: Float64Array): Outcome[] =>
-  data.designs.map((design) => ({
-    design,
-    cost: values[design.nodes.cost],
-    saving: valueAt(values, design.nodes.saving),
-    ammoniaSaving: valueAt(values, design.nodes.ammonia_saving),
-    vlsfoSaving: valueAt(values, design.nodes.vlsfo_saving),
-  }));
+  data.designs.map((design) => {
+    const ammoniaSaving = valueAt(values, design.nodes.ammonia_saving);
+    const vlsfoSaving = valueAt(values, design.nodes.vlsfo_saving);
+    const saving = design.drive === "vlsfo" ? vlsfoSaving : ammoniaSaving;
+    return { design, cost: values[design.nodes.cost], saving, ammoniaSaving, vlsfoSaving };
+  });
 
 /** Evaluated recording of `data` at the input `values`. */
 export const evaluated = (data: ExplorerData, values: Record<string, number>) =>

@@ -5,7 +5,7 @@
 \usetikzlibrary{positioning,arrows.meta,fit,backgrounds,decorations.pathreplacing,decorations.markings}
 \definecolor{accent}{HTML}{E69F00}
 \definecolor{accenttext}{HTML}{9C6C00}
-\definecolor{deck}{HTML}{E6E1D6}
+\definecolor{deck}{HTML}{D9DBE8}
 \definecolor{decktext}{HTML}{000000}
 \definecolor{gain}{HTML}{2166AC}
 \definecolor{gaintext}{HTML}{2166AC}
@@ -13,8 +13,8 @@
 \definecolor{guidetext}{HTML}{000000}
 \definecolor{icon}{HTML}{4D4D4D}
 \definecolor{icontext}{HTML}{4D4D4D}
-\definecolor{keel}{HTML}{2B2B2B}
-\definecolor{keeltext}{HTML}{2B2B2B}
+\definecolor{keel}{HTML}{50566E}
+\definecolor{keeltext}{HTML}{50566E}
 \definecolor{kite}{HTML}{0072B2}
 \definecolor{kitetext}{HTML}{0072B2}
 \definecolor{kite+rotors}{HTML}{225555}
@@ -23,20 +23,28 @@
 \definecolor{leitext}{HTML}{BE525F}
 \definecolor{loss}{HTML}{B2182B}
 \definecolor{losstext}{HTML}{B2182B}
+\definecolor{pruned}{HTML}{737373}
+\definecolor{prunedtext}{HTML}{737373}
 \definecolor{purple}{HTML}{6B42A3}
 \definecolor{purpletext}{HTML}{6B42A3}
 \definecolor{rotors}{HTML}{CC3311}
 \definecolor{rotorstext}{HTML}{CC3311}
 \definecolor{sand}{HTML}{DDCC77}
 \definecolor{sandtext}{HTML}{807645}
-\definecolor{ship}{HTML}{BFBFBF}
-\definecolor{shiptext}{HTML}{000000}
+\definecolor{sea}{HTML}{BCDCEA}
+\definecolor{seatext}{HTML}{66777E}
+\definecolor{ship}{HTML}{AFB4CC}
+\definecolor{shiptext}{HTML}{707383}
 \definecolor{slate}{HTML}{666666}
 \definecolor{slatetext}{HTML}{666666}
 \definecolor{suction}{HTML}{490092}
 \definecolor{suctiontext}{HTML}{490092}
-\definecolor{topsides}{HTML}{B8B8B8}
-\definecolor{topsidestext}{HTML}{000000}
+\definecolor{topsides}{HTML}{9298B5}
+\definecolor{topsidestext}{HTML}{6F748A}
+\definecolor{unestimated}{HTML}{595959}
+\definecolor{unestimatedtext}{HTML}{595959}
+\definecolor{unreached}{HTML}{8C8C8C}
+\definecolor{unreachedtext}{HTML}{000000}
 \definecolor{vtol}{HTML}{882255}
 \definecolor{vtoltext}{HTML}{882255}
 \definecolor{water}{HTML}{6CC4F0}
@@ -219,15 +227,15 @@
   time icon/.pic={\draw[icon, icon line, x=1.083pt, y=-1.083pt, shift={(-12,-12)}] (3.000,12.000) .. controls (3.000,16.971) and (7.029,21.000) .. (12.000,21.000) .. controls (16.971,21.000) and (21.000,16.971) .. (21.000,12.000) .. controls (21.000,7.029) and (16.971,3.000) .. (12.000,3.000) .. controls (7.029,3.000) and (3.000,7.029) .. (3.000,12.000) (12.000,7.000) -- (12.000,12.000) -- (15.000,15.000);},
   weather icon/.pic={\draw[icon, icon line, x=1.083pt, y=-1.083pt, shift={(-12,-12)}] (5.000,8.000) -- (13.500,8.000) .. controls (14.790,8.025) and (15.886,7.064) .. (16.032,5.782) .. controls (16.177,4.501) and (15.324,3.319) .. (14.061,3.054) .. controls (12.799,2.789) and (11.542,3.528) .. (11.160,4.760) (3.000,12.000) -- (18.500,12.000) .. controls (19.790,11.975) and (20.886,12.936) .. (21.032,14.218) .. controls (21.177,15.499) and (20.324,16.681) .. (19.061,16.946) .. controls (17.799,17.211) and (16.542,16.472) .. (16.160,15.240) (4.000,16.000) -- (9.500,16.000) .. controls (10.790,15.975) and (11.886,16.936) .. (12.032,18.218) .. controls (12.177,19.499) and (11.324,20.681) .. (10.061,20.946) .. controls (8.799,21.211) and (7.542,20.472) .. (7.160,19.240);},
   kite/.pic={\begin{scope}[xscale=0.01, yscale=-0.01]
-    \draw[#1, line width=0.35pt, line join=round] (-37.970,-35.260) -- (-34.360,-37.830) (-42.980,-46.180) -- (-34.360,-37.830) (-39.030,-57.500) -- (-34.360,-37.830) (-29.560,-65.160) -- (-15.150,-58.050) (-18.190,-69.650) -- (-15.150,-58.050) (-6.130,-71.750) -- (-15.150,-58.050) (-34.360,-37.830) -- (-1.500,-6.000) (-15.150,-58.050) -- (-1.500,-6.000) (37.970,-35.270) -- (34.360,-37.840) (42.980,-46.190) -- (34.360,-37.840) (39.020,-57.500) -- (34.360,-37.840) (29.550,-65.160) -- (15.140,-58.050) (18.180,-69.650) -- (15.140,-58.050) (6.120,-71.750) -- (15.140,-58.050) (34.360,-37.840) -- (1.500,-6.000) (15.140,-58.050) -- (1.500,-6.000);
+    \draw[#1, line width=0.35pt, line join=round] (-45.110,-54.880) -- (-32.740,-52.910) (-38.570,-61.560) -- (-32.740,-52.910) (-31.060,-67.110) -- (-32.740,-52.910) (-32.740,-52.910) -- (-1.500,-6.000) (-22.770,-71.410) -- (-11.940,-63.670) (-13.890,-74.330) -- (-11.940,-63.670) (-4.670,-75.810) -- (-11.940,-63.670) (-11.940,-63.670) -- (-1.500,-6.000) (4.670,-75.810) -- (11.940,-63.670) (13.890,-74.330) -- (11.940,-63.670) (22.770,-71.410) -- (11.940,-63.670) (11.940,-63.670) -- (1.500,-6.000) (31.060,-67.110) -- (32.740,-52.910) (38.570,-61.560) -- (32.740,-52.910) (45.110,-54.880) -- (32.740,-52.910) (32.740,-52.910) -- (1.500,-6.000);
     \draw[#1, line width=0.5pt, line join=round] (0.000,0.000) -- (0.000,8.000);
-    \fill[#1] (-44.150,-31.980) .. controls (-55.333,-45.444) and (-50.119,-62.088) .. (-31.690,-71.752) .. controls (-13.262,-81.416) and (13.262,-81.416) .. (31.690,-71.752) .. controls (50.119,-62.088) and (55.333,-45.444) .. (44.150,-31.980) -- (37.970,-35.260) .. controls (47.586,-45.779) and (43.101,-58.781) .. (27.253,-66.331) .. controls (11.405,-73.881) and (-11.405,-73.881) .. (-27.253,-66.331) .. controls (-43.101,-58.781) and (-47.586,-45.779) .. (-37.970,-35.260) -- cycle;
-    \fill[#1!55] (-40.440,-33.950) .. controls (-50.685,-45.647) and (-45.910,-60.107) .. (-29.029,-68.503) .. controls (-12.148,-76.899) and (12.148,-76.899) .. (29.029,-68.503) .. controls (45.910,-60.107) and (50.685,-45.647) .. (40.440,-33.950) -- (37.970,-35.260) .. controls (47.586,-45.779) and (43.101,-58.781) .. (27.253,-66.331) .. controls (11.405,-73.881) and (-11.405,-73.881) .. (-27.253,-66.331) .. controls (-43.101,-58.781) and (-47.586,-45.779) .. (-37.970,-35.260) -- cycle;
-    \draw[white, line width=0.3pt, line join=round] (-42.790,-49.490) -- (-49.750,-50.190) (-33.210,-62.880) -- (-38.620,-67.320) (-12.470,-70.930) -- (-14.500,-77.620) (12.470,-70.930) -- (14.500,-77.620) (33.210,-62.880) -- (38.620,-67.320) (42.790,-49.490) -- (49.750,-50.190);
+    \fill[#1] (-52.040,-54.060) .. controls (-40.093,-70.953) and (-20.690,-80.995) .. (0.000,-80.995) .. controls (20.690,-80.995) and (40.093,-70.953) .. (52.040,-54.060) -- (47.960,-51.180) .. controls (36.951,-66.749) and (19.069,-76.006) .. (-0.000,-76.006) .. controls (-19.069,-76.006) and (-36.951,-66.749) .. (-47.960,-51.180) -- cycle;
+    \fill[#1!55] (-49.590,-52.330) .. controls (-38.205,-68.427) and (-19.716,-77.997) .. (0.000,-77.997) .. controls (19.716,-77.997) and (38.205,-68.427) .. (49.590,-52.330) -- (47.960,-51.180) .. controls (36.951,-66.749) and (19.069,-76.006) .. (-0.000,-76.006) .. controls (-19.069,-76.006) and (-36.951,-66.749) .. (-47.960,-51.180) -- cycle;
+    \draw[white, line width=0.3pt, line join=round] (-38.300,-64.400) -- (-40.190,-66.730) (-24.180,-72.980) -- (-25.370,-75.730) (-8.260,-77.440) -- (-8.670,-80.410) (8.260,-77.440) -- (8.670,-80.410) (24.180,-72.980) -- (25.370,-75.730) (38.300,-64.400) -- (40.190,-66.730);
     \fill[keel] (-2.500,-6.000) -- (2.500,-6.000) -- (2.500,0.000) -- (-2.500,0.000) -- cycle;
   \end{scope}},
   pics/kite/.default=kite,
-  kite backdrop/.pic={\begin{scope}[xscale=0.01, yscale=-0.01]\fill[white] (-37.970,-35.260) .. controls (-47.586,-45.779) and (-43.101,-58.781) .. (-27.253,-66.331) .. controls (-11.405,-73.881) and (11.405,-73.881) .. (27.253,-66.331) .. controls (43.101,-58.781) and (47.586,-45.779) .. (37.970,-35.260) -- (2.500,-6.000) -- (-2.500,-6.000) -- cycle;\end{scope}},
-  kite wear icon/.pic={\pic[x=21.7pt, y=21.7pt, yshift=-7.69pt] {kite=icon};},
+  kite backdrop/.pic={\begin{scope}[xscale=0.01, yscale=-0.01]\fill[white] (-47.960,-51.180) .. controls (-36.951,-66.749) and (-19.069,-76.006) .. (0.000,-76.006) .. controls (19.069,-76.006) and (36.951,-66.749) .. (47.960,-51.180) -- (2.500,-6.000) -- (-2.500,-6.000) -- cycle;\end{scope}},
+  kite wear icon/.pic={\pic[x=21.7pt, y=21.7pt, yshift=-7.91pt] {kite=icon};},
 }
 \input{figure_pics}

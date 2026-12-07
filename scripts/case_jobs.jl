@@ -31,13 +31,13 @@ retries(jobs::SlurmJobs) = jobs.settings["retries"]
 poll_seconds(::SlurmJobs) = 60.0
 
 """
-    cluster_settings(fidelity=:final; path=joinpath(@__DIR__, "cluster.toml"))
+    cluster_settings(fidelity=:final)
 
-The Slurm settings of a paper run at `fidelity` on a cluster, from `path`: those of its
-`smoke` table in place of the others for a smoke run.
+The Slurm settings of a paper run at `fidelity` on a cluster, from scripts/cluster.toml:
+those of its `smoke` table in place of the others for a smoke run.
 """
-function cluster_settings(fidelity=:final; path=joinpath(@__DIR__, "cluster.toml"))
-    settings = TOML.parsefile(path)
+function cluster_settings(fidelity=:final)
+    settings = TOML.parsefile(joinpath(@__DIR__, "cluster.toml"))
     smoke = pop!(settings, "smoke")
     return fidelity == :smoke ? merge(settings, smoke) : settings
 end
@@ -133,7 +133,7 @@ shard_missing(batch, shard, shards) = filter(shard_departures(batch, shard, shar
     case, departure = departure_case(batch, k)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
-           ismissing(departure_entry(departure_directory(directory,
+           ismissing(own_entry(departure_directory(directory,
                batch.departures[departure]), batch.cases[case]))
 end
 
@@ -179,7 +179,7 @@ every one of its departures, for the run in use.
 function combinable(batch, case)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
-           all(!ismissing(departure_entry(departure_directory(directory, departure),
+           all(!ismissing(own_entry(departure_directory(directory, departure),
                batch.cases[case])) for departure in batch.departures)
 end
 

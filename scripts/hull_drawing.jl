@@ -227,14 +227,14 @@ half_breadth(form, x, z) =
     z <= 0 ? underwater_half_breadth(form, x, z) : topside_half_breadth(form, x, z)
 
 """
-    station(form, x; below=10, above=5)
+    station(form, x; below=10)
 
 Points `(y, z)` [m] of the port half of the section at `x` [m] from its lowest point up
 to the top of the bulwark: `below` steps under the waterline, closer near the keel, and
-seven more through the bulb, and `above` over the topsides with one more at the top of
+seven more through the bulb, and five over the topsides with one more at the top of
 the main deck's bulwark.
 """
-function station(form, x; below=10, above=5)
+function station(form, x; below=10)
     (centre, along, _, up) = form.bulb
     bulb_height = up * sqrt(max(1 - ((x - centre) / along)^2, 0.0))
     bulb_levels = form.bulb_centre .+ bulb_height .* cospi.(range(1, 0; length=7))
@@ -246,7 +246,7 @@ function station(form, x; below=10, above=5)
     start = max(bottom_height(form, x), 0.0)
     top = deck_height(form, x) + bulwark.height
     knuckle = clamp(knuckle_height(form), start, top)
-    levels = sort(vcat(range(start, top; length=above + 1), knuckle))
+    levels = sort(vcat(range(start, top; length=6), knuckle))
     topsides = [(topside_half_breadth(form, x, z), z) for z in levels]
     return vcat(underwater, topsides)
 end
@@ -526,6 +526,67 @@ end
 ship_faces(form, hull, type) = vcat(hull_faces(form), deck_faces(form, hull, type))
 
 """
+    rig_faces(rig, form, hull)
+
+Faces of each unit of the wing or rotor `rig` on the ship of `form` and `hull` where the
+model places it, in the rig's colour, standing at its foot height on a support of its width
+from the deck; none for `nothing`.
+"""
+function rig_faces(rig, form, hull)
+    faces = Face[]
+    width = WindShipOpt.unit_width(rig)
+    for (along, across) in WindShipOpt.unit_positions(rig, hull, assumptions)
+        deck = deck_height(form, along)
+        rig.foot_height > deck && append!(faces,
+            box_faces((along - width / 2, across - width / 2, deck),
+                (along + width / 2, across + width / 2, rig.foot_height), "ship"))
+        append!(faces, unit_faces(rig, (along, across)))
+    end
+    return faces
+end
+rig_faces(::Nothing, form, hull) = Face[]
+
+"""
+    unit_faces(rig, centre)
+
+Faces of one unit of `rig` at `centre` along and across [m]: a wing as an extruded
+symmetric section of [`drawn_section_thickness`](@ref), leading edge forward; a rotor as a
+cylinder under its end disc of twice its diameter, a tenth of the diameter thick.
+"""
+function unit_faces(rig::WingRig, (along, across))
+    chord = WindShipOpt.unit_width(rig)
+    stations = (1 .- cos.(range(0, π; length=17))) ./ 2
+    half_thickness(x) = 5drawn_section_thickness * chord *
+                        (0.2969sqrt(x) - 0.126x - 0.3516x^2 + 0.2843x^3 - 0.1036x^4)
+    position(x, side) = (along + chord / 2 - x * chord, across + side * half_thickness(x))
+    outline = [[position(x, -1) for x in reverse(stations)];
+        [position(x, 1) for x in stations[2:end-1]]]
+    return prism_faces(outline, rig.foot_height, rig.foot_height + rig.height,
+        deck_rig_name(rig))
+end
+function unit_faces(rig::WindShipOpt.RotorRig, (along, across))
+    colour, top = deck_rig_name(rig), rig.foot_height + rig.height
+    disc = 0.1rig.diameter
+    circle(radius) = [(along + radius * cos(angle), across + radius * sin(angle))
+                      for angle in range(0, 2π; length=49)[1:end-1]]
+    return [prism_faces(circle(rig.diameter / 2), rig.foot_height, top - disc, colour);
+        prism_faces(circle(rig.diameter), top - disc, top, colour)]
+end
+
+"""
+    prism_faces(outline, low, high, colour)
+
+The faces of the upright prism of `outline`, its corners along and across [m]
+counterclockwise seen from above, from height `low` to `high` [m], its bottom left out.
+"""
+function prism_faces(outline, low, high, colour)
+    sides = [Face([(outline[i]..., low), (outline[mod1(i + 1, end)]..., low),
+            (outline[mod1(i + 1, end)]..., high), (outline[i]..., high)], colour)
+             for i in eachindex(outline)]
+    return push!(sides, Face([(corner..., high) for corner in outline], colour))
+end
+
+"""
     section_outline(form)
 
 Points `(y, z)` [m] of the hull of `form` seen from ahead, its widest breadth at each
@@ -557,18 +618,18 @@ function bow_brightness(form, y, z)
 end
 
 """
-    bow_shades(form, colour, heights; columns=40, blur=0.3)
+    bow_shades(form, colour, heights)
 
-Colours across the hull of `form` seen from ahead, from starboard to port at `columns`
+Colours across the hull of `form` seen from ahead, from starboard to port at 40
 evenly spaced breadths: the figure style `colour` at the brightness of the bow averaged
-over `heights` [m] and over a Gaussian across the breadth of `blur` times the half beam.
+over `heights` [m] and over a Gaussian across the breadth of 0.3 times the half beam.
 """
-function bow_shades(form, colour, heights; columns=40, blur=0.3)
-    breadths = range(-form.half_beam, form.half_beam; length=columns)
+function bow_shades(form, colour, heights)
+    breadths = range(-form.half_beam, form.half_beam; length=40)
     levels = [sum(z -> bow_brightness(form, y, z), heights) / length(heights)
               for y in breadths]
     return map(breadths) do y
-        weights = exp.(-((breadths .- y) ./ (blur * form.half_beam)) .^ 2 ./ 2)
+        weights = exp.(-((breadths .- y) ./ (0.3form.half_beam)) .^ 2 ./ 2)
         shade(colour, sum(weights .* levels) / sum(weights))
     end
 end
@@ -670,16 +731,16 @@ function projected(faces, view)
 end
 
 """
-    unhidden(polygons; pixel=0.1)
+    unhidden(polygons)
 
 Indices of the flat `polygons`, each its corners across, up and towards the viewer [m],
-that are nearest the viewer at some point of a grid of `pixel` [m], or smaller than two
+that are nearest the viewer at some point of a grid of 0.1 m, or smaller than two
 of its cells and not behind the nearest at their centre.
 """
-function unhidden(polygons; pixel=0.1)
+function unhidden(polygons)
     corners = reduce(vcat, polygons)
     low = (minimum(first, corners), minimum(corner -> corner[2], corners))
-    cell(point) = (point[1] - low[1], point[2] - low[2]) ./ pixel
+    cell(point) = (point[1] - low[1], point[2] - low[2]) ./ 0.1
     high = cell((maximum(first, corners), maximum(corner -> corner[2], corners)))
     nearest = fill(-Inf, ceil.(Int, high) .+ 2)
     owner = zeros(Int, size(nearest))

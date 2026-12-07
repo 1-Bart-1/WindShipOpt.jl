@@ -22,6 +22,7 @@ path = [
     "paper/figure_style.tex",
     "paper/figure_ship.tex",
     "paper/ship/*.tex",
+    "site/src/ship/*",
     "paper/sections/*numbers.tex",
     "paper/sections/study_runs.tex",
     "paper/study_runs.toml",
