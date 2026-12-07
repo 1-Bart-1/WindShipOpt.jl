@@ -86,8 +86,6 @@ study_table_steps() = unique(reduce(vcat, values(study_tables)))
 "steps packing the run's results into the companion website's data, after the others"
 site_steps = [:explorer => explorer_data, :grids => grids_data]
 
-"steps of a smoke run: the class study on its one ship, then the site steps"
-smoke_steps = [:classes => classes_data; site_steps]
 
 "figure and table steps, each reading the data files and writing one output"
 output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
@@ -143,8 +141,8 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
 
 Run the named steps, or every data step of the results, every figure and table step and
 then every site step when no name is given, at `fidelity` (:draft, :final, or :smoke,
-whose steps are [`smoke_steps`](@ref)); `:data`,
-`:figures` and `:site` run all steps of that kind. Any step but figures and tables alone
+which runs no figure or table step); `:data`, `:figures` and `:site` run all steps of that
+kind. Any step but figures and tables alone
 runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
 this git branch, false none, and nothing asks on stdin. Every step but the force limit step
 runs on the kite force limit that step chose ([`step_assumptions`](@ref)).
@@ -160,7 +158,7 @@ commit's GitHub release every hour while it runs and once it ends ([`keep_paper_
 (@ref)).
 """
 function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=nothing)
-    steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
+    steps = isempty(names) ? fidelity == :smoke ? [data_steps; site_steps] :
                              [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
     # a cluster's jobs reach no internet; bin/runs keep pushes their runs from outside

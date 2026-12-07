@@ -18,12 +18,13 @@ include("case_jobs.jl")
 """
 Settings of each fidelity of the paper: the step through `paper_departures` of the
 departures sampled, that step in the sensitivity study, and the labels of the ships the
-class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
+class study sails, nothing for all; a smoke run tries a cluster's path on every data step
+at its smallest size ([`smoke_cut`](@ref)).
 """
 fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
     :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
     :smoke => (departure_step=12, sensitivity_departure_step=12,
-        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
+        ships=(class="general cargo coaster", drive=:ammonia, route=:bilbao)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -165,6 +166,13 @@ The departures the studies average over: every `departure_step`-th one of
 """
 sampled_departures(fidelity=paper_run.fidelity) =
     paper_departures[1:fidelities[fidelity].departure_step:end]
+
+"""
+    smoke_cut(values)
+
+The `values` a step loops over: all of them, or in a smoke run the first alone.
+"""
+smoke_cut(values) = paper_run.fidelity == :smoke ? first(values, 1) : values
 
 """
     sensitivity_departures()
