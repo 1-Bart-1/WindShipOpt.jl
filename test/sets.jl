@@ -884,14 +884,15 @@ end
     deck = WindShipOpt.kite_deck_masses(800.0, 4e5, assumptions)
     @test deck.winch ≈ 400 * assumptions[:winch_mass_per_force]
     @test deck.launch_mast ≈ 1e3assumptions[:launch_mast_mass_per_size] * sqrt(800)
-    @test parts(800.0).deck ≈ assumptions[:winch_cost_per_mass] * deck.winch +
+    winch_cost = WindShipOpt.made_cost(assumptions, :winch_cost_per_mass)
+    @test parts(800.0).deck ≈ winch_cost * deck.winch +
                               assumptions[:welded_steel_cost_per_mass] * deck.launch_mast
     @test parts(800.0).control_unit ≈ WindShipOpt.control_unit_cost(4e5, assumptions)
     @test parts(800.0).controls == assumptions[:kite_controls_cost]
     @test parts(800.0).installation ≈ assumptions[:installation_fraction] *
                                       (sum(parts(800.0)) - parts(800.0).installation)
     @test sqrt(5) < parts(16000.0).deck / parts(3200.0).deck < 5
-    @test assumptions[:welded_steel_cost_per_mass] <= assumptions[:winch_cost_per_mass]
+    @test assumptions[:welded_steel_cost_per_mass] <= winch_cost
     skysails = sum(WindShipOpt.kite_deck_masses(600.0, 6e5, assumptions))
     @test skysails ≈ 30e3 rtol = 0.02
     rig = uniform_kite(Hull(140.0, assumptions), assumptions)
