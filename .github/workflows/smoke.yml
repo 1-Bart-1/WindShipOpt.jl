@@ -2,23 +2,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # A smoke run of every data step through a cluster's path (bin/smoke), on the stand-in
-# weather scripts/smoke_weather.jl writes, for each pull request that changes what a run
-# runs.
+# weather scripts/smoke_weather.jl writes, for each push to main that changes what a run
+# runs. Its check on the commit says whether a final run may be submitted on it; no run is
+# cancelled for a later one, so every such commit gets its own.
 name: Smoke run
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - 'src/**'
       - 'scripts/**'
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   smoke:
-    name: Smoke run of every data step
+    name: Smoke run
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
