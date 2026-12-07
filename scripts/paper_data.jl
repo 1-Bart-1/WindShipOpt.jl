@@ -1820,6 +1820,17 @@ function searched_rigs!(cases, trips, ships, guess)
 end
 
 """
+    searched_grid(bounds, guess)
+
+Areas [m^2] a size search between the smallest and largest area of `bounds` tries: its
+[`size_grid`](@ref), or in a smoke run the one of them nearest `guess` [m^2].
+"""
+function searched_grid(bounds, guess)
+    grid = size_grid(bounds...)
+    return paper_run.fidelity == :smoke ? [grid[nearest_step(grid, guess)]] : grid
+end
+
+"""
     rig_search(key, bounds, guess)
 
 Size search of [`search_sizes!`](@ref) for the rig of `key`, a (class, drive, rig, route),
@@ -1827,7 +1838,7 @@ between the smallest and largest area [m^2] of `bounds` about `guess` [m^2].
 """
 function rig_search((class, drive, rig, route), bounds, guess)
     sized(area, round) = class_case(class, drive, rig, area, route; round)
-    return (; grid=size_grid(bounds...), guess, sized)
+    return (; grid=searched_grid(bounds, guess), guess, sized)
 end
 
 """
@@ -1897,7 +1908,7 @@ function pair_search(ship, sizes, varied)
         kite_area, rotor_area = Base.setindex(sizes, area, varied)
         return class_case(class, drive, pair_rig, kite_area, route; rotor_area, round)
     end
-    return (; grid=size_grid(bounds...), guess=sizes[varied], sized)
+    return (; grid=searched_grid(bounds, sizes[varied]), guess=sizes[varied], sized)
 end
 
 """
@@ -1909,14 +1920,10 @@ area: the [`start_sizes`](@ref) about the guess, then in rounds the [`next_size`
 every search until each is confirmed, each case tagged with the `round` that added it, 0
 for the starting sizes. The cases tried and their round trips, `routed(cases)`, by default
 over the [`sampled_departures`](@ref), are added to `cases` and `trips`; infeasible trips
-cost `Inf`. A smoke run tries only the area of each grid nearest its guess. Returns the
-cheapest area [m^2] by key.
+cost `Inf`. Returns the cheapest area [m^2] by key.
 """
 function search_sizes!(cases, trips, searches;
         routed=batch -> round_trips(batch, sampled_departures()))
-    paper_run.fidelity == :smoke && (searches = Dict(key => merge(search,
-        (; grid=[search.grid[nearest_step(search.grid, search.guess)]]))
-                                                     for (key, search) in searches))
     points = Dict(key => Tuple{Float64, Float64}[] for key in keys(searches))
     batch = [(key, area, search.sized(area, 0)) for (key, search) in searches
              for area in start_sizes(search.guess, search.grid)]
@@ -2298,7 +2305,7 @@ Each of [`study_ships`](@ref) without a rig, and with the cheapest kite the size
 ([`search_sizes!`](@ref)) finds at each of [`force_limits`](@ref), from the reference kite
 on the 140 m ship and the class study's guess on a class: force_limit.csv, and each
 departure of them: force_limit_departures.csv, over a draft run's departures at any
-fidelity.
+fidelity but a smoke run's.
 """
 function force_limit_data()
     ships = study_ships()
@@ -2310,7 +2317,7 @@ function force_limit_data()
     guesses = Dict(ship => ship == "140 m" ? Dict(reference_rigs)["kite"] :
                            guessed_size(known, classes[ship], bare.drive, "kite", route)
                    for (ship, bare, route) in ships)
-    searches = Dict((ship, limit) => (; grid=size_grid(kite_size_bounds...),
+    searches = Dict((ship, limit) => (; grid=searched_grid(kite_size_bounds, guesses[ship]),
                         guess=guesses[ship],
                         sized=(area, round) -> force_limit_case(bare, limit, area; route,
                             ship, limit, area, round))

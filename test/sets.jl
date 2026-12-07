@@ -3037,22 +3037,7 @@ end
     @test WindShipOpt.near_land(mask, 15.0, -26.0, clearance)
 end
 
-"""
-    write_fields(directory, values, steps, grid)
-
-Fields `values(name)` of `steps` stored times each, a (lon, lat) matrix per time, written to
-`directory` with `grid` as its `grid.toml`, in the type of the first matrix.
-"""
-function write_fields(directory, values, steps, grid)
-    mkpath(directory)
-    open(io -> WindShipOpt.TOML.print(io, grid), joinpath(directory, "grid.toml"), "w")
-    for name in grid["variables"]
-        extension = eltype(values(name, 1)) == Float16 ? "f16" : "f32"
-        open(joinpath(directory, "$name.$extension"), "w") do io
-            foreach(step -> write(io, values(name, step)), 1:steps)
-        end
-    end
-end
+include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
 
 """
 ERA5 of steady wind and waves on a 2 by 2 grid from 2017-12-29, the east wind rising, the
@@ -3904,6 +3889,14 @@ end
     final = routed(:final)
     @test length(final) == 12
     @test routed(:draft) == final[1:2:end]
+end
+
+@testset "a smoke run sweeps the first of each list a step loops over, others all of it" begin
+    lengths = (85.0, 140.0, 200.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.smoke_cut(lengths) == [85.0]
+    PaperRuns.paper_run = PaperRuns.PaperRun(:draft)
+    @test PaperRuns.smoke_cut(lengths) == lengths
 end
 
 """
@@ -6669,6 +6662,17 @@ fake_search(key, grid, guess) =
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
     @test any(isnothing, trips) == any(case -> case.area < 700, cases)
+end
+
+@testset "a smoke run's size search tries only the size nearest its guess" begin
+    grid = PaperData.size_grid(500.0, 64000.0)
+    searched(fidelity) = (@eval PaperData paper_run = (; fidelity=$(QuoteNode(fidelity)));
+                          PaperData.searched_grid((500.0, 64000.0), 3000.0))
+    @test searched(:smoke) == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    @test searched(:final) == grid
+    found = PaperData.search_sizes!([], [], Dict(:kite => fake_search(:kite,
+        searched(:smoke), 3000.0)); routed=costed((key, area) -> area))
+    @test found[:kite] == only(searched(:smoke))
 end
 
 @testset "a kite over rotors is sized area by area until neither area alone gains" begin
