@@ -1657,15 +1657,16 @@ equally over the table's routes, the yearly cost `bill` [USD] of that work witho
 the row of the ship without a rig and of the best size of each rig the table holds, the
 [`pair_rig`](@ref) only where it was routed, their cost `savings` [%] and the cost of each
 of their `departures` by rig, `"none"` included, or nothing where the table holds no
-departures.
-Errors naming every class and route of `drive` the table lacks a result of another rig for.
+departures. Errors naming every class and route of `drive` the table lacks a result of
+another rig for; a smoke run, whose class study sails no fleet, takes the classes it holds.
 """
 function fleet_cells(table, drive)
     work, _ = fleet_work()
     ships = fleet_ships()
     routes = unique(table["route"])
+    classes = paper_run.fidelity == :smoke ? unique(table["class"]) : keys(work)
     cells, absent = [], String[]
-    for class in keys(work), route in routes
+    for class in classes, route in routes
         bare = cheapest_row(table, class, route, drive, "none")
         best = Dict(rig => cheapest_row(table, class, route, drive, rig)
                     for (_, rig) in study_rigs(table))

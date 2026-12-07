@@ -6433,6 +6433,17 @@ end
     @test count(==("none"), bands) == length(bands) - 2
 end
 
+@testset "a smoke run's fleet is the one class its class study sails" begin
+    (; table, class, drive) = market_class_table()
+    held = findall(==(class), table["class"])
+    alone = Dict{String, Vector}(name => column[held] for (name, column) in table)
+    @test_throws ArgumentError PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test !isempty(cells) && all(cell -> cell.class == class, cells)
+end
+
 @testset "a run of three rigs leads and sums over those three alone" begin
     (; table, class, drive) = market_class_table()
     held = findall(in(("none", "kite", "wings", "rotors")), table["rig"])
