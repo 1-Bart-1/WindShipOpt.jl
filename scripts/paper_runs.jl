@@ -19,11 +19,11 @@ include("case_jobs.jl")
 Settings of each fidelity of the paper: the step through `paper_departures` of the
 departures sampled, that step in the sensitivity study, and the labels of the ships the
 class study sails, nothing for all; a smoke run tries a cluster's path on every data step
-at its smallest size ([`smoke_cut`](@ref)).
+at its smallest size ([`smoke_cut`](@ref)), on the first departure alone.
 """
 fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
     :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
-    :smoke => (departure_step=12, sensitivity_departure_step=12,
+    :smoke => (departure_step=typemax(Int), sensitivity_departure_step=typemax(Int),
         ships=(class="general cargo coaster", drive=:ammonia, route=:bilbao)))
 
 """

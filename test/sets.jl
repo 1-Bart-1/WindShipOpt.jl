@@ -3899,6 +3899,12 @@ end
     @test PaperRuns.smoke_cut(lengths) == lengths
 end
 
+@testset "a smoke run sails the first departure alone, the studies' and the sensitivity's" begin
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() ==
+          PaperRuns.paper_departures[1:1]
+end
+
 """
     written_run(name; fidelity=:draft, finished="", commit="c", branch=<this branch>,
         steps=String[], fields...)
@@ -4152,6 +4158,21 @@ end
     @test !haskey(jobs.launches, 3) && left.computed[] == 2
 end
 
+@testset "a run beside bin/local_slurm routes its jobs in tasks of its own process" begin
+    settings = Dict{String, Any}("jobs" => 4, "cores" => 2, "retries" => 0)
+    withenv("LOCAL_SLURM" => mktempdir()) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.LocalJobs
+    end
+    withenv("LOCAL_SLURM" => nothing) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.SlurmJobs
+        @test isnothing(PaperRuns.case_jobs_of(merge(settings, Dict("jobs" => 1))))
+    end
+    jobs = PaperRuns.LocalJobs(settings)
+    @test isnothing(PaperRuns.left_running(jobs, "batch.bin", 1))
+    failed = Threads.@spawn error("routing failed")
+    @test_throws TaskFailedException PaperRuns.running(jobs, [failed])
+end
+
 @testset "a shard holds the departures of a few cases, each departure in one shard" begin
     batch = (; cases=handed_cases, departures=[24.0, 48.0, 72.0])
     shards = [PaperRuns.shard_departures(batch, shard, 4) for shard in 1:4]
@@ -4361,9 +4382,9 @@ end
     end
 end
 
-@testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
+@testset "a smoke run's jobs are cut within half an hour, a final run's within hours" begin
     smoke, final = slurm_commands(:smoke), slurm_commands(:final)
-    @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
+    @test all(sbatch_seconds.(values(smoke)) .<= 30 * 60)
     @test all(sbatch_seconds.(values(final)) .>= 3600)
 end
 

@@ -70,7 +70,7 @@ run_log(id) = joinpath(mkpath(joinpath(root, "output", "slurm")), "run-$id.log")
     run_job(fidelity, steps)
 
 Run `paper(steps...; fidelity, resume=true)` in this Slurm job, handing round trips to jobs
-of its own where the `jobs` of cluster.toml are more than one, with a successor job queued
+of its own where the `jobs` of cluster.toml are more than one ([`case_jobs_of`](@ref)), with a successor job queued
 that resumes the run should this job be ended at its wall time, and cancelled once the run
 finishes or fails. Stops before loading the paper's scripts once more run jobs in a row
 than the `retries` of cluster.toml found the run with nothing new kept by the job before.
@@ -87,7 +87,7 @@ function run_job(fidelity, steps)
     successor = submit_run_job(fidelity, steps; after=ENV["SLURM_JOB_ID"])
     heartbeat(5)
     include(joinpath(@__DIR__, "paper.jl"))
-    global case_jobs = settings["jobs"] > 1 ? SlurmJobs(settings) : nothing
+    global case_jobs = case_jobs_of(settings)
     try
         @invokelatest paper(Symbol.(steps)...; fidelity=Symbol(fidelity), resume=true)
     finally
