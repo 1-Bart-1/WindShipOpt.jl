@@ -6738,6 +6738,16 @@ end
     @test found[:kite] == only(smoke)
 end
 
+@testset "a smoke run pairs the kite and rotors on its class study's one ship" begin
+    table = Dict("class" => ["general cargo coaster", "general cargo coaster"],
+        "route" => ["bilbao", "bilbao"], "drive" => ["ammonia", "ammonia"],
+        "rig" => ["none", "kite"])
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.pair_cells(table)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test cells == [("general cargo coaster", "bilbao", "ammonia")]
+end
+
 @testset "a kite over rotors is sized area by area until neither area alone gains" begin
     grid = PaperData.size_grid(16.0, 1024.0)
     for coupling in (0.5, 1.2)

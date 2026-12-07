@@ -2851,9 +2851,11 @@ end
 Class, route and drive names of the kite-and-rotors study on the class table `table`: for
 each class with containers on deck and each drive, the route where the kite is among the
 [`fleet_leaders`](@ref) of the rigs alone and the weaker of the kite and the rotors saves
-most.
+most; in a smoke run, whose class study sails no fleet, its first ship, route and drive.
 """
 function pair_cells(table)
+    paper_run.fidelity == :smoke &&
+        return [Tuple(first(table[name]) for name in ("class", "route", "drive"))]
     classes = ship_classes()
     cells = []
     alone(cell) = filter(((rig, _),) -> rig != pair_rig, cell.savings)
