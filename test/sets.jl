@@ -3899,7 +3899,7 @@ end
     @test PaperRuns.smoke_cut(lengths) == lengths
 end
 
-@testset "a smoke run sails the first departure alone, the studies' and the sensitivity's" begin
+@testset "a smoke run sails the first departure alone, in the sensitivity study too" begin
     departures = PaperRuns.paper_departures
     @eval PaperRuns paper_departures = collect(0.0:24.0:(71 * 24.0))
     PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
