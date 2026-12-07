@@ -6461,6 +6461,12 @@ end
     @test count(==("none"), bands) == length(bands) - 2
 end
 
+@testset "the flight table's thrust is blank where the kite was never up" begin
+    table = Dict{String, Vector}("flying" => [0.0, 2.0], "thrust_hours" => [0.0, 300.0])
+    @test PaperData.mean_thrust(table, [1]) == "--"
+    @test PaperData.mean_thrust(table, [1, 2]) == "\\(150\\)"
+end
+
 @testset "a smoke run's fleet is the one class its class study sails" begin
     (; table, class, drive) = market_class_table()
     held = findall(==(class), table["class"])

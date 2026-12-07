@@ -44,6 +44,7 @@
 ### Fixed
 
 - A smoke run keeps the results of the steps it computes in its own process (the site's passages and wind-angle sums among them) apart from a draft or final run's, which it would otherwise feed its coarse routing.
+- The flight table leaves the kite's mean thrust blank in a band of true wind angle where it was never up, rather than failing to draw.
 - A paper run no longer stops at the abatement study, which sails the VTOL and LEI kites from 100 m² up to their largest size; at the wind-angle study where a rig's every round trip fails, whose cost per hour is then NaN; at the recosting bias, which measured the canopy price at the top of a range it no longer has and now takes the highest price the canopy price sweep recosts; or at the site's explorer, which in a smoke run takes the fleet to be the one class its class study sails.
 - `bin/weather` fetches the NOAA buoy records the paper checks ERA5 against into `output/ndbc/`, so a cluster run, whose jobs have no internet, draws the ERA5-against-buoys numbers and figure; drawing them downloaded the records.
 - The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.

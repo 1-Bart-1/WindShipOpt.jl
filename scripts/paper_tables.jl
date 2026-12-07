@@ -1765,6 +1765,14 @@ function kite_share(table, column, angle, speeds)
     return @sprintf("%.0f", 100sum(table[column][found]) / sum(table["hours"][found]))
 end
 
+"mean thrust [kN] of the kite while up on rows `kite` of flight.csv `table`, in LaTeX; `--`
+where it was never up"
+function mean_thrust(table, kite)
+    flying = sum(table["flying"][kite])
+    iszero(flying) && return "--"
+    return @sprintf("\\(%d\\)", round(Int, sum(table["thrust_hours"][kite]) / flying))
+end
+
 """
     write_flight_row(io, table, band)
 
@@ -1780,8 +1788,7 @@ function write_flight_row(io, table, (angle, label))
     cells = (@sprintf("%.0f", 100kite_hours /
                               sum(table["hours"][rows(table, "rig" => "kite")])),
         share("available"), share("flying"), share("pulling"),
-        @sprintf("\\(%d\\)",
-            round(Int, sum(table["thrust_hours"][kite]) / sum(table["flying"][kite]))),
+        mean_thrust(table, kite),
         (kite_share(table, column, angle, speeds)
          for speeds in ((8,), (10,), (12, 14)), column in ("available", "flying"))...,
         @sprintf("%.1f", sum(table["distance"][bare]) / sum(table["hours"][bare])),
