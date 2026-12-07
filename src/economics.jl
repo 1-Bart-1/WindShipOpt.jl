@@ -827,27 +827,16 @@ cycle_cost(rig::KiteRig, assumptions) = assumptions[:kite_cycle_crew_cost] +
     cycle_wear_cost(rig, assumptions)
 
 What one launch and landing uses up of the kite of `rig` [USD]: the canopy life its
-flogging uses up, the expected [`crash_cost`](@ref) of a kite lost and the
-[`tether_bending_cost`](@ref); zero for other rigs.
+flogging uses up and the expected [`crash_cost`](@ref) of a kite lost; zero for other rigs.
 """
 cycle_wear_cost(rig, assumptions) = 0.0
 cycle_wear_cost(rig::CombinedRig, assumptions) = cycle_wear_cost(rig.kite, assumptions)
 
 function cycle_wear_cost(rig::KiteRig, assumptions)
-    canopy, tether = consumable_costs(rig, assumptions)
+    canopy = first(consumable_costs(rig, assumptions))
     return assumptions[:kite_cycle_canopy_hours] / assumptions[:canopy_life] * canopy +
-           assumptions[:kite_launch_loss_probability] * crash_cost(rig, assumptions) +
-           tether_bending_cost(tether, assumptions)
+           assumptions[:kite_launch_loss_probability] * crash_cost(rig, assumptions)
 end
-
-"""
-    tether_bending_cost(tether, assumptions)
-
-Share of the price of a `tether` [USD] used up by its bends over the drum and sheaves while
-it is reeled out at one launch and in at the landing [USD].
-"""
-tether_bending_cost(tether, assumptions) =
-    tether * assumptions[:tether_bends_per_launch] / assumptions[:tether_bend_life]
 
 """
     rigid_airframe_price(rig, assumptions)

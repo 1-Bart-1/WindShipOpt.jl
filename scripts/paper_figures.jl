@@ -4164,10 +4164,7 @@ input_source_panels = [
         xlabel="flight hours [thousands]", scale=1e-3, ticks=nothing),
     (title="(g) tether life in creep", column=2,
         inputs=[:tether_lifetime => "this paper"], xlabel="flight hours [thousands]",
-        scale=1e-3, ticks=[5, 10, 20, 40]),
-    (title="(h) tether bends at launch and landing", column=2,
-        inputs=[:tether_bend_life => "this paper"], xlabel="bends [millions]",
-        scale=1e-6, ticks=[0.5, 1, 2])]
+        scale=1e-3, ticks=[5, 10, 20, 40])]
 
 """
     input_sources_figure()

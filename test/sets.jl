@@ -5210,15 +5210,6 @@ end
     @test annuity ≈ recovery * (price(assumptions) - tether)
 end
 
-@testset "each launch wears the tether by its bends over drum and sheaves" begin
-    kite = uniform_kite(Hull(140.0, assumptions), assumptions)
-    halved = with_value(assumptions, :tether_bend_life, assumptions[:tether_bend_life] / 2)
-    _, tether = WindShipOpt.consumable_costs(kite, assumptions)
-    added = WindShipOpt.cycle_cost(kite, halved) - WindShipOpt.cycle_cost(kite, assumptions)
-    @test added ≈
-          tether * assumptions[:tether_bends_per_launch] / assumptions[:tether_bend_life]
-end
-
 @testset "a rigid kite hovers within its own limits and stays up beyond them" begin
     fleet = rigid_test_kite(assumptions)
     waves = assumptions[:rigid_hover_max_wave_height]
