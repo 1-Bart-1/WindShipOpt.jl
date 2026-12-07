@@ -5849,6 +5849,12 @@ end
     @test PaperData.check_levels([flown], Float64[]) == [4]
 end
 
+@testset "a rig whose every round trip fails has no cost per hour at sea" begin
+    ship = Ship(ShipDesign(:ammonia, 140.0; rotor_area=400.0), assumptions)
+    bare = Ship(ShipDesign(:ammonia, 140.0), assumptions)
+    @test isnan(PaperData.rig_cost_per_hour(ship, bare, [], assumptions))
+end
+
 @testset "the abatement study sails every rig, each up to its largest size" begin
     hull = Hull(ship_classes()["Kamsarmax bulk carrier"], assumptions)
     sizes = PaperData.abatement_sizes(hull)

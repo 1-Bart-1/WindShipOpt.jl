@@ -613,9 +613,11 @@ end
 
 Cost of the rig of `ship` per hour at sea [USD/h] over the round trips `legs`: the fixed
 annual cost it adds to the `bare` ship, spread over the round trips with their port
-calls, plus kite wear and launches; cargo lost to the rig's mass is left out.
+calls, plus kite wear and launches; cargo lost to the rig's mass is left out. NaN
+without a round trip.
 """
 function rig_cost_per_hour(ship, bare, legs, case_assumptions)
+    isempty(legs) && return NaN
     port_hours = 24case_assumptions[:port_time_per_call]
     sea_hours = sum(out.duration + back.duration for (out, back) in legs)
     hours = sea_hours + 2port_hours * length(legs)
