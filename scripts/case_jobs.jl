@@ -72,8 +72,8 @@ function write_batch(cases, directories, departures)
     path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
         content_hash((directories, run.record["git_commit"])), ".bin"))
     isfile(path) && return path
-    record = Dict("git_commit" => run.record["git_commit"],
-        "git_dirty" => run.record["git_dirty"])
+    record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
+        run.record)
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
         directories, departures))
     return path
