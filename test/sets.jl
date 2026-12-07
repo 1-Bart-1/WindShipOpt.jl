@@ -3900,9 +3900,11 @@ end
 end
 
 @testset "a smoke run sails the first departure alone, the studies' and the sensitivity's" begin
+    departures = PaperRuns.paper_departures
+    @eval PaperRuns paper_departures = collect(0.0:24.0:(71 * 24.0))
     PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
-    @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() ==
-          PaperRuns.paper_departures[1:1]
+    @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() == [0.0]
+    @eval PaperRuns paper_departures = $departures
 end
 
 """
@@ -4170,6 +4172,7 @@ end
     jobs = PaperRuns.LocalJobs(settings)
     @test isnothing(PaperRuns.left_running(jobs, "batch.bin", 1))
     failed = Threads.@spawn error("routing failed")
+    timedwait(() -> istaskdone(failed), 60)
     @test_throws TaskFailedException PaperRuns.running(jobs, [failed])
 end
 
