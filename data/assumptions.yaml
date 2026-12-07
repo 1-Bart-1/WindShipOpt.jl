@@ -553,7 +553,7 @@ wing_lifetime:
   low: 20.0
   high: 30.0
   unit: years
-  source: "@oceanbird2026wing560; @bar2026windwings: makers' design life, also for suction sails"
+  source: "@oceanbird2026wing560; @bar2026windwings: makers' design life, suction sails too"
   reason: "Oceanbird designs the Wing 560 for 25 years [@oceanbird2026wing560] and BAR states a 25-year operational life for WindWings [@bar2026windwings]; @emsa2023 takes more than 20 years for wind-propulsion assets. A suction sail's structure is a wing sail's, and no maker of suction sails states a life."
 # --- suction sail ---
 suction_max_lift_coefficient:
