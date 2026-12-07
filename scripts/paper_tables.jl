@@ -3056,40 +3056,20 @@ function premium_numbers(table)
 end
 
 """
-NOAA National Data Buoy Center moored buoys near the routes: station, latitude and longitude
-[deg] and anemometer height above the sea [m].
-"""
-buoys = [("41049", 27.505, -62.271, 4.1),
-    ("41047", 27.557, -71.480, 4.1),
-    ("41044", 21.582, -58.630, 3.8),
-    ("41043", 21.083, -64.853, 4.1),
-    ("41040", 14.568, -53.037, 4.1),
-    ("42002", 25.950, -93.780, 4.1)]
-
-"years of the ERA5 series the routes sail in"
-buoy_years = 2017:2019
-
-"folder the buoys' yearly files are downloaded to"
-buoy_folder() = joinpath(root, "output", "ndbc")
-
-"""
     buoy_records(station, year)
 
 Hourly-or-finer records of `station` in `year` from NDBC's standard meteorological
-archive, downloaded once: (hours after `weather.origin`, wind speed [m/s] at the
-anemometer, significant wave height [m]), with `NaN` where the buoy gives none.
+archive ([`buoy_file`](@ref)): (hours after the weather's time zero, wind speed [m/s] at
+the anemometer, significant wave height [m]), with `NaN` where the buoy gives none.
 """
 function buoy_records(station, year)
-    file = joinpath(mkpath(buoy_folder()), "$(station)h$(year).txt.gz")
-    isfile(file) || Downloads.download("https://www.ndbc.noaa.gov/data/historical/" *
-                                       "stdmet/$(station)h$(year).txt.gz", file)
     records = NTuple{3, Float64}[]
-    for line in eachline(pipeline(`gzip -dc $file`))
+    for line in eachline(pipeline(`gzip -dc $(buoy_file(station, year))`))
         startswith(line, '#') && continue
         fields = split(line)
         time = DateTime(parse.(Int, fields[1:5])...)
         wind, height = parse(Float64, fields[7]), parse(Float64, fields[9])
-        push!(records, (Dates.value(time - weather.origin) / 3.6e6,
+        push!(records, (Dates.value(time - weather_origin) / 3.6e6,
             wind < 99 ? wind : NaN, height < 99 ? height : NaN))
     end
     return records

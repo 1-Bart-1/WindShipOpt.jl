@@ -27,7 +27,6 @@
 # pack the run's results into the companion website's data in the run directory, routing
 # nothing of their own. The LaTeX build is separate.
 using CairoMakie
-using Downloads
 
 include("trips.jl")
 include("map_plotting.jl")
@@ -42,6 +41,7 @@ include("paper_figures.jl")
 include("paper_drawings.jl")
 include("hull_drawing.jl")
 include("router_figures.jl")
+include("download_buoys.jl")
 include("paper_tables.jl")
 include("run_releases.jl")
 include("github_releases.jl")

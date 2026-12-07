@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Downloads the weather a paper run reads into era5/atlantic_wide/ from public stores
-# (Google Cloud, NOAA on AWS), with no account, at the lowest CPU priority; resumes where it
-# stopped, and ends by checking every file against the server's (scripts/check_weather.jl).
+# (Google Cloud, NOAA on AWS), and the buoy records it checks ERA5 against into output/ndbc/
+# from NOAA, with no account, at the lowest CPU priority; resumes where it stopped, and ends
+# by checking every file against the server's (scripts/check_weather.jl).
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -17,4 +18,5 @@ weather() {
 weather "$repo/scripts/download_era5.jl"
 ERA5_PRODUCT=climate weather "$repo/scripts/download_era5.jl"
 weather "$repo/scripts/download_forecast.jl"
+weather "$repo/scripts/download_buoys.jl"
 weather "$repo/scripts/check_weather.jl"
