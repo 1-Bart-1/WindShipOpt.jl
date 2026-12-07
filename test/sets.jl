@@ -5860,6 +5860,12 @@ end
     @test PaperData.check_levels([flown], Float64[]) == [4]
 end
 
+@testset "the recosting bias is measured at the top canopy price the sweep recosts" begin
+    changes = Dict(name => change for (name, change, _) in PaperData.recosting_changes())
+    base = PaperData.reference_canopy_price(assumptions)
+    @test changes["canopy_price"] ≈ maximum(PaperData.canopy_prices()) / base - 1
+end
+
 @testset "a rig whose every round trip fails has no cost per hour at sea" begin
     ship = Ship(ShipDesign(:ammonia, 140.0; rotor_area=400.0), assumptions)
     bare = Ship(ShipDesign(:ammonia, 140.0), assumptions)

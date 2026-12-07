@@ -42,7 +42,7 @@
 
 ### Fixed
 
-- A paper run no longer stops at the abatement study, which sails the VTOL and LEI kites from 100 m² up to their largest size, or at the wind-angle study where a rig's every round trip fails, whose cost per hour is then NaN.
+- A paper run no longer stops at the abatement study, which sails the VTOL and LEI kites from 100 m² up to their largest size; at the wind-angle study where a rig's every round trip fails, whose cost per hour is then NaN; or at the recosting bias, which measured the canopy price at the top of a range it no longer has and now takes the highest price the canopy price sweep recosts.
 - `bin/weather` fetches the NOAA buoy records the paper checks ERA5 against into `output/ndbc/`, so a cluster run, whose jobs have no internet, draws the ERA5-against-buoys numbers and figure; drawing them downloaded the records.
 - The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.

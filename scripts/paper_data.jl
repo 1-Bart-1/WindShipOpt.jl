@@ -3584,8 +3584,8 @@ end
 Each change the paper recosts rather than routes anew, at the end of its range where its
 recosting bias is measured, as (name, relative change [-], assumptions): each of the
 [`development_inputs`](@ref) moving only [`cost_only_inputs`](@ref) at the bound farther
-from its base, and the kite's share out of service and the canopy price at the top of
-their ranges.
+from its base, the kite's share out of service at the top of its range, and the highest
+of the [`canopy_prices`](@ref) the canopy price sweep recosts.
 """
 function recosting_changes()
     changes = []
@@ -3598,7 +3598,7 @@ function recosting_changes()
     service = assumptions.entries[:kite_out_of_service]
     push!(changes, ("kite_out_of_service", service.high / service.value - 1,
         with_value(assumptions, :kite_out_of_service, service.high)))
-    price = canopy_price_at(:high)
+    price = maximum(canopy_prices())
     push!(changes, ("canopy_price", price / reference_canopy_price(assumptions) - 1,
         at_canopy_price(price)))
     return changes
