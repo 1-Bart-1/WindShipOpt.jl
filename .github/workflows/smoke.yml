@@ -12,6 +12,7 @@ on:
     paths:
       - 'src/**'
       - 'scripts/**'
+      - '.github/workflows/smoke.yml'
   workflow_dispatch:
 
 jobs:
