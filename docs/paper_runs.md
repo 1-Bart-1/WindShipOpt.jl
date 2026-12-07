@@ -62,7 +62,7 @@ Figure and table steps take `source`, a run they read before any other. A run co
 
 `paper_status` lists every data step and method study with the run and commit its data come from, and says why one is out of date: its code or the model changed, an input it read has another value, a data file it read was rewritten, it kept round trips from older code, or it reads a data file of a step that is out of date. It also says whether the step's round trips route again or are stored. The steps come back in the order they run, so the class study reruns before the studies that read its rig sizes.
 
-A `\stale{<steps>}{...}` marker in the paper names the steps whose rerun it waits for. Once `paper_status` lists a step as current, the text the marker covers can be rewritten from its data and the marker removed.
+A `\stale{<steps>}{...}` marker in the paper names the steps whose rerun it waits for. Once `paper_status` lists a step as current, the text the marker covers can be rewritten from its data and the marker removed. A name that is no step of `paper` is a study run on its own by `scripts/<name>.jl`, such as `router_grid_study`, which `paper_status` does not track: the paper build's closing list of studies to rerun is where it shows.
 
 ## A figure or table that fails to draw
 
