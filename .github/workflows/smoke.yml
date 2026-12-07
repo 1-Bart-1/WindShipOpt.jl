@@ -19,7 +19,7 @@ jobs:
   smoke:
     name: Smoke run
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -63,9 +63,9 @@ jobs:
       - name: Smoke run
         run: bin/smoke
 
-      - name: Print the end of every job's log
+      - name: Print the end of every run job's log
         if: failure()
-        run: tail -n 40 output/slurm/*.log output/jobs/*/*.log
+        run: tail -n 300 output/slurm/*.log
 
       - name: Keep the kite pattern tables for later runs, red or green
         if: always()
