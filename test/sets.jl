@@ -3974,7 +3974,8 @@ computing only the cases matching `only`, set as the run in use of the script mo
 """
 store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns) =
     runs.paper_run = runs.PaperRun(mktempdir(), fidelity,
-        Dict{String, Any}("git_commit" => commit, "git_dirty" => false), only,
+        Dict{String, Any}("git_commit" => commit, "git_dirty" => false,
+            "processor" => runs.processor()), only,
         Dict{Symbol, Vector{Any}}(), trip_model, runs.StepTally())
 
 @testset "a rig's stored trip serves an input it never reads, and no other" begin
@@ -4185,19 +4186,39 @@ end
     @test PaperRuns.shard_missing(batch, 1, 4) == [2]
 end
 
-@testset "a final run takes only round trips computed on its own processor" begin
+@testset "a final run takes its round trips from the one processor it records" begin
     directory = mktempdir()
     case = (; assumptions)
     store_run(:final, "code")
     PaperRuns.stored_trip(() -> 1.0, directory, case)
     file = only(readdir(directory; join=true))
     entry = PaperRuns.deserialize(file)
-    PaperRuns.serialize(file, merge(entry, (; processor="another processor")))
+    PaperRuns.serialize(file, merge(entry, (; processor="cluster processor")))
     @test ismissing(PaperRuns.stored_entry(directory, case))
+    PaperRuns.paper_run.record["processor"] = "cluster processor"
+    @test PaperRuns.stored_entry(directory, case).trip == 1.0
+    @test_throws "route it on that processor" PaperRuns.stored_trip(() -> 2.0, mktempdir(),
+        case)
     store_run(:draft, "code")
     @test PaperRuns.stored_entry(directory, case).trip == 1.0
     @test PaperRuns.entry_file(directory, entry) !=
-          PaperRuns.entry_file(directory, merge(entry, (; processor="another processor")))
+          PaperRuns.entry_file(directory, merge(entry, (; processor="cluster processor")))
+end
+
+@testset "a final run records the processor of its commit's earlier final run" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    earlier = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
+    mkpath(earlier)
+    steps = [Dict("name" => "data", "case_processors" => Dict("cluster processor" => 3))]
+    open(joinpath(earlier, "run.toml"), "w") do io
+        PaperRuns.TOML.print(io, Dict("fidelity" => "final", "git_commit" => "a",
+            "finished" => "2026-01-02T00:00:00", "steps" => steps))
+    end
+    record = Dict{String, Any}("git_commit" => "a", "steps" => [])
+    @test PaperRuns.final_processor(record) == "cluster processor"
+    @test PaperRuns.final_processor(merge(record, Dict("processor" => "own"))) == "own"
+    @test PaperRuns.final_processor(merge(record, Dict("git_commit" => "b"))) ==
+          PaperRuns.processor()
 end
 
 @testset "a Slurm job is submitted only with the account and partition set" begin
@@ -4343,6 +4364,19 @@ end
     @test PaperRuns.shard_count(PaperRuns.SlurmJobs(settings), 10^6) == settings["jobs"] - 1
     @test sbatch_option(commands.run, "dependency") == "afterany:7"
     @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
+end
+
+@testset "a run submitted to the innovation account stays within its limits" begin
+    research = PaperRuns.cluster_settings()
+    withenv("CLUSTER_ACCOUNT" => "innovation") do
+        settings = PaperRuns.cluster_settings()
+        hours(time) = sum(parse.(Int, split(time, ":")) .* (1, 1 / 60, 1 / 3600))
+        @test settings["account"] == "innovation"
+        @test settings["jobs"] <= 4 && settings["cores"] <= 64
+        @test hours(settings["run_wall_time"]) <= 24 && hours(settings["wall_time"]) <= 24
+        @test settings["partition"] == research["partition"]
+        @test PaperRuns.cluster_settings(:smoke)["account"] == "innovation"
+    end
 end
 
 @testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin

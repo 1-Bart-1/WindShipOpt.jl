@@ -2468,11 +2468,15 @@ function rig_cases(ship, bare, route, areas; labels...)
     return cases
 end
 
+"inputs that together make the canopy's cost"
+canopy_price_inputs = (:canopy_fabric_cost, :webbing_price, :canopy_cloth_base_price,
+    :canopy_cloth_price_per_weight)
+
 """
 inputs that change only what a route costs, not what the ship or rig can do: a case moving
 only these is recosted on the routes of its design at the base inputs
 """
-cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+cost_only_inputs = Set([canopy_price_inputs...; :canopy_cloth_series_ratio;
     :production_unit; :learning_rate; :survey_series_units; :rotor_built_units;
     :canopy_sewing_wage_ratio;
     :canopy_survey_area; :canopy_line_share;
@@ -2760,10 +2764,10 @@ function at_canopy_price(price)
     low, high = 0.0, 20.0
     for _ in 1:60
         middle = (low + high) / 2
-        cost = reference_canopy_price(scaled(WindShipOpt.canopy_price_inputs, middle))
+        cost = reference_canopy_price(scaled(canopy_price_inputs, middle))
         cost < price ? (low = middle) : (high = middle)
     end
-    return scaled(WindShipOpt.canopy_price_inputs, high)
+    return scaled(canopy_price_inputs, high)
 end
 
 """
@@ -3127,42 +3131,6 @@ function speed_choice_data()
             end
         end
     end
-end
-
-"""
-    fixed_speed_sums(tables, knots, name, hourly)
-
-[`speed_term_sums`](@ref) of a ship that holds `knots` [kn] by
-[`held_speed_table`](@ref WindShipOpt.held_speed_table) on the fastest track, with `hourly`
-the cost [USD/h] of each leg on its outbound and return [`PerformanceTable`](@ref)s
-`tables`.
-"""
-fixed_speed_sums(tables, knots, name, hourly) = speed_term_sums(
-    WindShipOpt.held_speed_table.(tables, knots), name,
-    WindShipOpt.HELD_SPEED_TIME_FACTOR .* hourly, nothing)
-
-"""
-    speed_term_sums(tables, name, hourly, durations)
-
-Fuel energy [GJ], hours, kite flight hours and the leg durations of round trips on route
-`name` over the sampled departures on the outbound and return [`RouteTable`](@ref)s
-`tables`, each leg arriving by its time in `durations` where given; `nothing` if a passage
-fails.
-"""
-function speed_term_sums(tables, name, hourly, durations)
-    corridors_of_route = corridors(name)
-    legs = []
-    for (k, departure) in enumerate(sampled_departures())
-        schedule = isnothing(durations) ? (Inf, Inf) :
-                   (durations[2k - 1], durations[2k])
-        pair = WindShipOpt.route_round_trip(tables, corridors_of_route..., weather,
-            departure, turnaround(first(tables), first(corridors_of_route)), hourly,
-            nothing; schedule)
-        isnothing(pair) && return nothing
-        append!(legs, pair)
-    end
-    return sum(leg.fuel_energy for leg in legs) / 1e9, sum(leg.duration for leg in legs),
-    sum(leg.flight_hours for leg in legs), [leg.duration for leg in legs]
 end
 
 """

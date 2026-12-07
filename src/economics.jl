@@ -736,10 +736,6 @@ canopy_price(assumptions, area, aspect_ratio, frame=nothing) =
     assumptions[:market_price_factor] *
     Canopy(assumptions, area, aspect_ratio, frame).cost_per_area
 
-"inputs that together make the canopy's cost"
-canopy_price_inputs = (:canopy_fabric_cost, :webbing_price, :canopy_cloth_base_price,
-    :canopy_cloth_price_per_weight)
-
 """
     consumable_costs(rig, assumptions)
 
@@ -882,18 +878,6 @@ cycle_wear_cost(rig::KiteRig{RigidAirframe}, assumptions) =
     assumptions[:rigid_cycle_loss_probability] * crash_cost(rig, assumptions)
 
 """
-    lost_kite_cost(rig, assumptions)
-
-Cost of the soft kite of `rig` lost in the water with its canopy, tether and control unit,
-at market prices [USD].
-"""
-function lost_kite_cost(rig::KiteRig, assumptions)
-    canopy, tether = consumable_costs(rig, assumptions)
-    control_unit = rig_price_parts(rig, assumptions).control_unit
-    return canopy + tether + assumptions[:market_price_factor] * control_unit
-end
-
-"""
     crash_cost(rig, assumptions)
 
 Cost [USD] of one kite, wing or rotor lost, beyond the wear already charged: a soft kite's
@@ -901,7 +885,8 @@ control unit and half of its canopy and tether, on average halfway through their
 lost, a VTOL kite's airframe, or the price of one wing or rotor with its installation.
 """
 crash_cost(rig::KiteRig, assumptions) =
-    lost_kite_cost(rig, assumptions) - sum(consumable_costs(rig, assumptions)) / 2
+    sum(consumable_costs(rig, assumptions)) / 2 +
+    assumptions[:market_price_factor] * control_unit_cost(rig.max_force, assumptions)
 crash_cost(rig::KiteRig{RigidAirframe}, assumptions) =
     rigid_airframe_price(rig, assumptions)
 
