@@ -8,11 +8,10 @@
 name: Smoke run
 on:
   push:
-    branches: [main, agent/777-smoke-test-the-cluster-run-on-current-ma]
+    branches: [main]
     paths:
       - 'src/**'
       - 'scripts/**'
-      - '.github/workflows/smoke.yml'
   workflow_dispatch:
 
 jobs:
