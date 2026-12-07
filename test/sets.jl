@@ -5377,6 +5377,7 @@ end
 module PaperData
 using Printf, Statistics, WindShipOpt
 assumptions = Main.assumptions
+paper_run = (; fidelity=:final)
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "size_search.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_tables.jl"))
@@ -6666,13 +6667,14 @@ end
 
 @testset "a smoke run's size search tries only the size nearest its guess" begin
     grid = PaperData.size_grid(500.0, 64000.0)
-    searched(fidelity) = (@eval PaperData paper_run = (; fidelity=$(QuoteNode(fidelity)));
-                          PaperData.searched_grid((500.0, 64000.0), 3000.0))
-    @test searched(:smoke) == [grid[PaperData.nearest_step(grid, 3000.0)]]
-    @test searched(:final) == grid
-    found = PaperData.search_sizes!([], [], Dict(:kite => fake_search(:kite,
-        searched(:smoke), 3000.0)); routed=costed((key, area) -> area))
-    @test found[:kite] == only(searched(:smoke))
+    @test PaperData.searched_grid((500.0, 64000.0), 3000.0) == grid
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    smoke = PaperData.searched_grid((500.0, 64000.0), 3000.0)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test smoke == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    found = PaperData.search_sizes!([], [], Dict(:kite => fake_search(:kite, smoke, 3000.0));
+        routed=costed((key, area) -> area))
+    @test found[:kite] == only(smoke)
 end
 
 @testset "a kite over rotors is sized area by area until neither area alone gains" begin
