@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { fuelShares, inputOrigin, pricedDrives, type Drive, type ExplorerData, type Input } from "../explorer";
+import { fuelBills, inputOrigin, pricedDrives, type Drive, type ExplorerData, type FuelBill, type Input } from "../explorer";
 import { paperInputs } from "../paper";
 import { Section } from "./Section";
 import { ShipDrawing } from "./ShipDrawing";
@@ -9,23 +9,48 @@ import { ShipDrawing } from "./ShipDrawing";
 /** The spread of CO₂ cuts published studies predict for wind rigs [%], from the review of Huang et al. (2025). */
 const publishedCuts = { low: 2, high: 48, source: "Huang et al. 2025, a review of 48 studies" };
 
-/** The fuels a ship without a rig burns today and on the way to zero emissions: its drive, price input and label. */
-const fuels = [["vlsfo", "vlsfo_price", "Fuel oil (VLSFO), today"], ["ammonia", "e_ammonia_price", "e-ammonia, a zero-emission fuel"]] as const;
+/** The fuels a ship without a rig burns today and on the way to zero emissions: its price input and label. */
+const fuels = [["vlsfo_price", "Fuel oil (VLSFO), today"], ["e_ammonia_price", "e-ammonia, a zero-emission fuel"]] as const;
+
+/** Lowest and highest of `values`, rounded to `digits` decimals and written as a range. */
+function range(values: number[], digits = 0): string {
+  const [low, high] = [Math.min(...values), Math.max(...values)].map((value) => value.toFixed(digits));
+  return low === high ? low : `${low} to ${high}`;
+}
+
+/** The fuel bill of the ship without a rig on each fuel `data` prices, by fuel. */
+function bills(data?: ExplorerData): Partial<Record<Drive, FuelBill[]>> {
+  if (!data) return {};
+  return Object.fromEntries(pricedDrives(data).map((drive) => [drive, fuelBills(data, drive)]));
+}
+
+/** How many times its fuel bill on fuel oil a ship without a rig pays on e-ammonia, on each class and route priced on both. */
+function billRatios({ vlsfo, ammonia }: Partial<Record<Drive, FuelBill[]>>): number[] {
+  if (!vlsfo || !ammonia) return [];
+  return ammonia.flatMap(({ design, fuel }) => {
+    const oil = vlsfo.find((bill) => bill.design.class === design.class && bill.design.route === design.route);
+    return oil ? [fuel / oil.fuel] : [];
+  });
+}
 
 /** The situation: a ship without a rig, what its fuel costs now and on e-ammonia, its share of the bill, and how far apart published savings lie. */
 export function Situation({ data }: { data?: ExplorerData }) {
-  const prices = fuels.map(([drive, name, label]) => ({ drive, label, input: paperInputs[name] as Input }));
+  const prices = fuels.map(([name, label]) => ({ label, input: paperInputs[name] as Input }));
   const [oil, ammonia] = prices.map(({ input }) => input.value);
+  const fuelBill = bills(data);
+  const ratios = billRatios(fuelBill);
   return (
-    <Section id="situation" step="The situation" title="Zero-emission fuel makes a ship's fuel bill several times larger"
+    <Section id="situation" step="The situation" grows
+      title={`Zero-emission fuel makes a ship's fuel bill ${ratios.length ? `${range(ratios, 1)} times ` : ""}larger`}
       caption={<>To reach net zero, ships turn to fuels without fossil carbon such as e-ammonia, at about {Math.round(ammonia / oil)} times
-        the price of fuel oil for the same energy. Wind can pay part of that bill.</>}>
+        the price of fuel oil for the same energy, and less where fuel oil pays the EU's carbon price. On it a ship sails slower
+        and burns less, so its fuel bill grows less than the price. Wind can pay part of that bill.</>}>
       <div className="grid min-h-0 flex-1 content-center gap-6 md:grid-cols-[3fr_2fr] md:gap-12">
         <figure className="flex min-h-0 flex-col gap-3">
           <ShipDrawing rig="none" className="mx-auto mb-2 max-h-[22svh] w-full max-w-xl md:mb-4 md:max-h-[34svh]" />
           <figcaption className="label">What its fuel costs, per gigajoule of energy</figcaption>
           <FuelBars prices={prices} />
-          {data && <FuelShares data={data} />}
+          <FuelShares bills={fuelBill} />
         </figure>
         <PublishedCuts />
       </div>
@@ -62,19 +87,15 @@ function FuelBars({ prices }: { prices: { label: string; input: Input }[] }) {
 }
 
 /** What share of the cost of carrying cargo on a ship without a rig goes on fuel, on each fuel the run priced. */
-function FuelShares({ data }: { data: ExplorerData }) {
-  const shares = fuels.filter(([drive]) => pricedDrives(data).includes(drive)).map(([drive]) => {
-    const each = fuelShares(data, drive as Drive).map((share) => 100 * share);
-    return { drive, low: Math.round(Math.min(...each)), high: Math.round(Math.max(...each)) };
-  });
-  if (!shares.length) return null;
-  const text = ({ low, high }: { low: number; high: number }) => (low === high ? `${low} %` : `${low} to ${high} %`);
-  const [oil, ammonia] = [shares.find(({ drive }) => drive === "vlsfo"), shares.find(({ drive }) => drive === "ammonia")];
+function FuelShares({ bills }: { bills: Partial<Record<Drive, FuelBill[]>> }) {
+  const text = (each?: FuelBill[]) => each && `${range(each.map(({ cost, fuel }) => (100 * fuel) / cost))} %`;
+  const [oil, ammonia] = [text(bills.vlsfo), text(bills.ammonia)];
+  if (!oil && !ammonia) return null;
   return (
     <p className="text-sm md:text-base">
-      Fuel is {oil && <><strong>{text(oil)}</strong> of the cost of carrying the cargo on fuel oil</>}
+      Fuel is {oil && <><strong>{oil}</strong> of the cost of carrying the cargo on fuel oil</>}
       {oil && ammonia && " and "}
-      {ammonia && <><strong>{text(ammonia)}</strong> on e-ammonia</>}, over the ships and routes compared.{" "}
+      {ammonia && <><strong>{ammonia}</strong> on e-ammonia</>}, over the ships and routes compared.{" "}
       <span className="text-ink-light">Model output.</span>
     </p>
   );

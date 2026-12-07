@@ -238,7 +238,8 @@ input_derivations = Dict(
     :rigid_drag => "sec:det_rigid", :rigid_min_turn_radius => "sec:det_rigid",
     :rigid_tether_length_ratio => "sec:det_rigid",
     :rigid_hover_max_wave_height => "sec:det_rigid",
-    :rigid_cost_per_mass => "sec:det_rigid", :rigid_avionics_cost => "sec:det_rigid",
+    :rigid_structure_cost => "sec:det_rigid",
+    :rigid_bought_mass_fraction => "sec:det_rigid",
     :rigid_tether_price => "sec:det_rigid",
     :rigid_tether_mass_per_force_length => "sec:det_rigid",
     :rigid_upkeep_per_area => "sec:det_rigid",
@@ -257,7 +258,7 @@ input_derivations = Dict(
         :canopy_leading_edge_pressure_ratio, :canopy_cloth_uv_loss,
         :canopy_cloth_margin))...,
     :canopy_load_path_mass => "app:canopy_mass",
-    :canopy_structure_cost => "app:canopy_price",
+    :canopy_fabric_cost => "app:canopy_price",
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",
     :kite_launch_loss_probability => "app:launch_loss",
@@ -578,10 +579,12 @@ end
     bottom_up_price(price, assumptions)
 
 Price [USD] the model gives the one rotor on deck that the [`rotor_prices`](@ref) row
-`price` is for: its `rig_price_parts` times the market price factor, without installation
-where `price` leaves it out and with the retractable rig premium where it folds or tilts.
+`price` is for, at the `rotor_built_units`-th unit its build-up gives: its
+`rig_price_parts` times the market price factor, without installation where `price` leaves
+it out and with the retractable rig premium where it folds or tilts.
 """
-function bottom_up_price(price, assumptions)
+function bottom_up_price(price, inputs)
+    assumptions = with_value(inputs, :production_unit, inputs[:rotor_built_units])
     # only its size and the loads its limits set enter its price, not where it stands
     rotor = WindShipOpt.RotorRig(; count=1, columns=1, price.height, price.diameter,
         foot_height=0.0, centre_position=0.0, column_offset=0.0,

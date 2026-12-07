@@ -427,13 +427,21 @@ step_code(definitions, step) =
     merge(Dict("model" => model_hash()), code_hashes(definitions, [nameof(step)]))
 
 """
+    stored_model(definitions, roots)
+
+Hash in hex of the code of what the case store keeps: the [`model_hash`](@ref) and the
+definitions of `definitions` that the names `roots` reach.
+"""
+stored_model(definitions, roots) =
+    string(hash((model_hash(), sort(collect(code_hashes(definitions, roots))))); base=16)
+
+"""
     trip_model(definitions)
 
-Hash in hex of the code of a round trip: the [`model_hash`](@ref) and the definitions of
-`definitions` that [`trip_case`](@ref) and [`case_trip`](@ref) reach.
+Hash in hex of the code of a round trip: the [`stored_model`](@ref) of [`trip_case`](@ref)
+and [`case_trip`](@ref).
 """
-trip_model(definitions) = string(hash((model_hash(),
-    sort(collect(code_hashes(definitions, [:trip_case, :case_trip]))))); base=16)
+trip_model(definitions) = stored_model(definitions, [:trip_case, :case_trip])
 
 "hash in hex of the code of a round trip in this checkout ([`trip_model`](@ref))"
 checkout_trip_model() = trip_model(script_definitions(script_files()))
@@ -743,14 +751,15 @@ departure_directory(directory, departure) =
     joinpath(directory, "departures", string(departure))
 
 """
-    departure_entry(directory, case)
+    own_entry(directory, case, model=paper_run.trip_model)
 
-Entry of the case store `directory` of a departure of `case` that the run in use takes, as
-[`stored_entry`](@ref) gives it but only of the run's own round-trip code, or `missing`.
+Entry of the case store `directory` for `case` that the run in use takes, as
+[`stored_entry`](@ref) gives it but only of code `model`, or `missing`: what a departure, or
+a step's own result ([`stored_results`](@ref)), is taken from.
 """
-function departure_entry(directory, case)
-    entry = stored_entry(directory, case)
-    return ismissing(entry) || entry.model != paper_run.trip_model ? missing : entry
+function own_entry(directory, case, model=paper_run.trip_model)
+    entry = stored_entry(directory, case, model)
+    return ismissing(entry) || entry.model != model ? missing : entry
 end
 
 """
@@ -764,17 +773,17 @@ in_slice(case, only) = isnothing(only) || all(pairs(only)) do (label, values)
 end
 
 """
-    stored_entry(directory, case)
+    stored_entry(directory, case, model=paper_run.trip_model)
 
-Entry of the case store `directory` the run in use takes for `case`, or `missing`: one its
-code computed under the values of `case.assumptions` in every input it read and from the
+Entry of the case store `directory` the run in use takes for `case`, or `missing`: one code
+`model` computed under the values of `case.assumptions` in every input it read and from the
 data files it read as they are now, and of its commit, a clean tree and this processor in a
 final run. In a draft, a case outside its `only` takes the latest such entry of any code
 where none is; only then are entries of other code read.
 """
-function stored_entry(directory, case)
+function stored_entry(directory, case, model=paper_run.trip_model)
     isdir(directory) || return missing
-    own = written_by(directory, paper_run.trip_model)
+    own = written_by(directory, model)
     current = filter(entry -> reads_unchanged(entry, case), deserialize.(own))
     if paper_run.fidelity == :final
         filter!(entry -> entry.commit == paper_run.record["git_commit"] && !entry.dirty &&
@@ -800,24 +809,51 @@ reads_unchanged(entry, case) =
     all(read_hash(name) == hash for (name, hash) in entry.files)
 
 """
-    stored_trip(compute, directory, case; seconds=0.0)
+    stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip_model)
 
 Round trip `compute()` returns for `case`, stored in the case store `directory` through a
 temporary file with the inputs and data files it read ([`with_reads`](@ref)), the seconds it
-took plus `seconds` spent on the departures it combines, the code that computed it, its
-commit and processor.
+took plus `seconds` spent on the departures it combines, the code `model` that computed it,
+its commit and processor.
 """
-function stored_trip(compute, directory, case; seconds=0.0)
+function stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip_model)
     elapsed = @elapsed (trip, reads) = with_reads(compute, case)
     record = paper_run.record
-    entry = (; reads.inputs, reads.files, trip, seconds=elapsed + seconds,
-        model=paper_run.trip_model, commit=record["git_commit"], dirty=record["git_dirty"],
-        processor=processor(), made=now())
+    entry = (; reads.inputs, reads.files, trip, seconds=elapsed + seconds, model,
+        commit=record["git_commit"], dirty=record["git_dirty"], processor=processor(),
+        made=now())
     mkpath(directory)
     temporary = tempname(directory; cleanup=false)
     serialize(temporary, entry)
     mv(temporary, entry_file(directory, entry); force=true)
     return entry
+end
+
+"""
+    stored_results(compute, cases, reading)
+
+`compute(arguments...)` for the `arguments` of each of `cases`, taken from the case store
+where it keeps one for the run in use ([`own_entry`](@ref)), else computed on the threads of
+this process and stored there under the name of `compute`, its arguments and the weather,
+for the code `compute` reaches and the values in `reading.assumptions` of the inputs it
+read, which the step in progress then reads.
+"""
+function stored_results(compute, cases, reading)
+    model = stored_model(paper_run.definitions, [nameof(compute)])
+    directories = [joinpath(cases_directory,
+                       content_hash((nameof(compute), arguments, weather_name)))
+                   for arguments in cases]
+    note_stores(paper_run, directories, model)
+    entries = Any[own_entry(directory, reading, model) for directory in directories]
+    computed = findall(ismissing, entries)
+    Threads.@threads :greedy for k in computed
+        entries[k] = stored_trip(() -> compute(cases[k]...), directories[k], reading;
+            model)
+    end
+    foreach(entry -> replay_reads(entry, reading), entries)
+    progress("  ", nameof(compute), ": ", length(cases), " results, ",
+        length(cases) - length(computed), " stored")
+    return [entry.trip for entry in entries]
 end
 
 """
@@ -944,19 +980,19 @@ function write_cases(run, name, made)
 end
 
 """
-    note_stores(run, directories)
+    note_stores(run, directories, model=run.trip_model)
 
 Add to cases/stores.csv in the directory of `run` the case stores `directories` its round
-trips are about to come from, with its round-trip code, so that a copy of the run taken
-before the step ends ([`run_entries`](@ref)) holds the round trips stored so far.
+trips, or other entries of code `model`, are about to come from, so that a copy of the run
+taken before the step ends ([`run_entries`](@ref)) holds the entries stored so far.
 """
-function note_stores(run, directories)
+function note_stores(run, directories, model=run.trip_model)
     isnothing(run.directory) && return
     path = joinpath(mkpath(joinpath(run.directory, "cases")), "stores.csv")
     @lock run.tally.lock open(path, "a") do io
         position(io) == 0 && println(io, "store,trip_model")
         for directory in unique(directories)
-            println(io, csv_field(basename(directory)), ",", csv_field(run.trip_model))
+            println(io, csv_field(basename(directory)), ",", csv_field(model))
         end
     end
 end

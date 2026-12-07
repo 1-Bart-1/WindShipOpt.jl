@@ -30,13 +30,12 @@ mass,suction,Suction sail mass per area,"3 suction sails built \citep{conoship20
 mass,kite,Ram-air canopy mass with lines,"SkySails kites of 160 and \SI{320}{kN} without their pods \citep{paulig2013}, not fitted",1,"\NumSkySailsCanopyGap\,\%",176,313,
 mass,lei,LEI kite mass,"the TU Delft V2 kite \citep{schwoll2012}, whose tubes set it",1,"$-25$\,\%",17,17,
 mass,vtol,VTOL kite mass over size,"wings built and designed \citep{sommerfeld2022scaling,vanhagen2023,noth2008}",1,"exponent 2.4 to 2.6, inside their 2.2 to 3.1",3,33,rigid_mass
-price,rotors,Rotor price,4 prices paid or quoted (\cref{tab:rotor_prices}),1,"$-15$ to $+3$\,\%",54,175,rotor_cost_per_area
-price,kite;lei,Canopy price,a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804},1,"above the kite, below the parafoils with their guidance",21,340,launch_mast_mass_per_size
-price,wings;suction,Wing and suction sail price,none tied to a product,4,,,,
+price,rotors,Rotor price,4 prices paid or quoted (\cref{tab:rotor_prices}),1,"$-21$ to $-3$\,\%",54,175,rotor_cost_per_area
+price,kite;lei,Canopy price,a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804},1,"$+127$\,\% on the sport kite; $+17$ to $+43$\,\% on the parafoils with their guidance",21,340,launch_mast_mass_per_size
+price,wings,Wing sail price,"makers' asset cost of hard sails at their masses \citep{emsa2023}",1,"$-32$ to $-27$\,\%",280,1000,
+price,suction,Suction sail price,"makers' asset cost of suction sails at their masses \citep{emsa2023}",1,"$-56$ to $-11$\,\%",51,156,
 price,wings,Wing sail cost per mass,,,,,,wing_cost_per_mass
-price,suction,Suction fan cost per power,,,,,,suction_fan_cost_per_power
-price,vtol,VTOL kite price,none,4,,,,
-price,vtol,VTOL kite cost per mass,,,,,,rigid_cost_per_mass
+price,vtol,VTOL kite structure price,"a sailplane built in series, with its trailer and instruments \citep{segelflug2026js3}",1,"$-30$\,\%",10,10,
 price,all,Market price factor,,,,,,market_price_factor
 life,kite;lei,Canopy life,,,,,,canopy_life
 life,kite;lei,Kites lost,,,,,,kite_launch_loss_probability

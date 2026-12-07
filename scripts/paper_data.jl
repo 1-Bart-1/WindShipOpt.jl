@@ -152,7 +152,7 @@ taking those the case store holds in `directories` for the run in use and routin
 others in parallel, each stored as it ends with the inputs and files its routing read.
 """
 function departure_entries(case, departures, directories)
-    entries = Any[departure_entry(directory, case) for directory in directories]
+    entries = Any[own_entry(directory, case) for directory in directories]
     missed = findall(ismissing, entries)
     isempty(missed) && return entries
     routing, reads = with_reads(() -> case_routing(case), case)
@@ -628,14 +628,14 @@ function rig_cost_per_hour(ship, bare, legs, case_assumptions)
 end
 
 """
-    angle_sums(name, rig, area)
+    angle_sums(name, rig, area, departures)
 
-Routed round trips over the sampled departures of a 140 m e-ammonia ship with `area`
-[m^2] of `rig` on route `name`, as hours, thrust-hours [kN h] and rig work [GJ] per
+Routed round trips from `departures` [h] of a 140 m e-ammonia ship with `area` [m^2] of
+`rig` on route `name`, as hours, thrust-hours [kN h] and rig work [GJ] per
 direction and true-wind-angle band, the rig cost per hour at sea [USD/h], and by departure
 number its legs with their [`LegTrace`](@ref)s, `nothing` where a leg fails.
 """
-function angle_sums(name, rig, area)
+function angle_sums(name, rig, area, departures)
     ship = Ship(passage_ship_design(rig, area), assumptions; route=name)
     bare = Ship(passage_ship_design("none", 0.0), assumptions; route=name)
     tables = leg_tables(ship)
@@ -643,7 +643,7 @@ function angle_sums(name, rig, area)
         assumptions)
     route_tables = RouteTable.(tables)
     sums, legs = Dict{Tuple{String, String}, NTuple{3, Float64}}(), []
-    traced = map(sampled_departures()) do departure
+    traced = map(departures) do departure
         trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly);
             searched=rig in site_rigs)
         isnothing(trip) && return nothing
@@ -696,13 +696,11 @@ sea [USD/h]: wind_angle.csv; and the site's passages of these round trips
 """
 function wind_angle_data()
     cases = vec([(name, rig, area) for name in route_names, (rig, area) in passage_rigs()])
-    results = Vector{Any}(undef, length(cases))
-    Threads.@threads :greedy for k in eachindex(cases)
-        results[k] = angle_sums(cases[k]...)
-    end
+    results = stored_results(angle_sums,
+        [(case..., sampled_departures()) for case in cases], (; assumptions))
     open(run_file("wind_angle.csv"), "w") do io
         println(io, "route,rig,area,direction,band,hours,thrust_hours,work,rig_cost")
-        for ((name, rig, area), (sums, rig_cost)) in zip(cases, results)
+        for ((name, rig, area), (sums, rig_cost, _)) in zip(cases, results)
             for ((direction, band), (hours, thrust_hours, work)) in sort(collect(sums))
                 @printf(io, "%s,%s,%.0f,%s,%s,%.2f,%.1f,%.4f,%.2f\n", name, rig, area,
                     direction, band, hours, thrust_hours, work, rig_cost)
@@ -721,6 +719,18 @@ track_seasons() = ("winter" => departures[1],
     "summer" => departures[findfirst(>=(24 * 181), departures)])
 
 """
+    track_trip(name, kite_area, departure)
+
+The [`out_and_back`](@ref) round trip of the 140 m e-ammonia ship with `kite_area` [m^2] of
+kite on route `name` from `departure` [h], or `nothing` where a leg fails.
+"""
+function track_trip(name, kite_area, departure)
+    ship = Ship(ShipDesign(:ammonia, 140.0; kite_area), assumptions; route=name)
+    hourly = WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions)
+    return out_and_back(RouteTable.(leg_tables(ship)), name, departure, hourly)
+end
+
+"""
     route_tracks_data()
 
 The 140 m e-ammonia ship without a rig and with the reference kite routed out and home on
@@ -731,13 +741,11 @@ function route_tracks_data()
     kite_area = Dict(reference_rigs)["kite"]
     cases = vec([(season, name, area) for season in track_seasons(), name in route_names,
                  area in (0.0, kite_area)])
-    trips = Vector{Any}(undef, length(cases))
-    Threads.@threads :greedy for k in eachindex(cases)
-        (_, departure), name, area = cases[k]
-        ship = Ship(ShipDesign(:ammonia, 140.0; kite_area=area), assumptions; route=name)
-        hourly = WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions)
-        trips[k] = out_and_back(RouteTable.(leg_tables(ship)), name, departure, hourly)
-        isnothing(trips[k]) &&
+    trips = stored_results(track_trip,
+        [(name, area, departure) for ((_, departure), name, area) in cases],
+        (; assumptions))
+    for (((_, departure), name, area), trip) in zip(cases, trips)
+        isnothing(trip) &&
             error("no round trip on $name from $departure h with $area m^2 of kite")
     end
     open(run_file("route_tracks.csv"), "w") do io
@@ -754,6 +762,21 @@ function route_tracks_data()
 end
 
 """
+    guadeloupe_passage(rig, area, departure)
+
+The passage ship with `area` [m^2] of `rig` routed out to Guadeloupe from `departure` [h]:
+its `leg` and the leg's [`LegTrace`](@ref) `trace`; `nothing` where the passage fails.
+"""
+function guadeloupe_passage(rig, area, departure)
+    ship = Ship(passage_ship_design(rig, area), assumptions)
+    table = PerformanceTable(ship, assumptions)
+    hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
+    leg = route(first(corridors(:caribbean)), table, weather, departure; time_cost=hourly)
+    isnothing(leg) && return nothing
+    return (; leg, trace=LegTrace(table, leg, weather, departure))
+end
+
+"""
     passage_data()
 
 The passage ship of each of the [`passage_rigs`](@ref) routed out to
@@ -763,17 +786,10 @@ sample of its [`LegTrace`](@ref), passage_traces.csv. Errors where a passage fai
 """
 function passage_data()
     rigs = passage_rigs()
-    ships = [Ship(passage_ship_design(rig, area), assumptions) for (rig, area) in rigs]
-    outbound = first(corridors(:caribbean))
-    departure = departures[1]
-    legs = Vector{Any}(undef, length(rigs))
-    Threads.@threads :greedy for k in eachindex(rigs)
-        table = PerformanceTable(ships[k], assumptions)
-        hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ships[k], assumptions),
-            assumptions))
-        leg = route(outbound, table, weather, departure; time_cost=hourly)
-        isnothing(leg) && error("no passage to Guadeloupe with the $(rigs[k])")
-        legs[k] = (; leg, trace=LegTrace(table, leg, weather, departure))
+    legs = stored_results(guadeloupe_passage,
+        [(rig, area, departures[1]) for (rig, area) in rigs], (; assumptions))
+    for (rig, passage) in zip(rigs, legs)
+        isnothing(passage) && error("no passage to Guadeloupe with the $rig")
     end
     open(run_file("passage_tracks.csv"), "w") do io
         println(io, "rig,area,lat,lon")
@@ -2421,6 +2437,9 @@ development_inputs = [
     (input=:rigid_drag, label="VTOL kite drag", rig="vtol", lever="force",
         reason="The drag of its body, feathered propellers and tether, the largest open " *
                "risk of its force."),
+    (input=:production_unit, label="unit of production", rig="every rig", lever="price",
+        reason="How far series production has come: every rig's made parts are priced " *
+               "at this unit, so it says what growing a market is worth."),
     (input=:rig_out_of_service, label="out of service", rig="every rig",
         lever="availability",
         reason="What a maker's reliability work is worth: one goal for every rig, moved " *
@@ -2455,10 +2474,14 @@ inputs that change only what a route costs, not what the ship or rig can do: a c
 only these is recosted on the routes of its design at the base inputs
 """
 cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+    :production_unit; :learning_rate; :survey_series_units; :rotor_built_units;
+    :canopy_sewing_wage_ratio;
+    :canopy_survey_area; :canopy_line_share;
     :canopy_life; :tether_price; :tether_lifetime; :kite_cycle_crew_cost;
     :kite_launch_loss_probability; :kite_out_of_service; :wing_loss_rate;
-    :rotor_loss_rate; :wing_cost_per_mass; :suction_fan_cost_per_power;
-    :rotor_cost_per_area; :market_price_factor; :kite_lifetime;
+    :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
+    :converter_cost_per_power; :rotor_cost_per_area; :rigid_structure_cost;
+    :kite_avionics_cost; :market_price_factor; :kite_lifetime;
     :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"
@@ -2918,16 +2941,19 @@ function traced_round_trip(tables, name, departure, hourly)
 end
 
 """
-    traced_legs(ship, name)
+    traced_legs(case, departures)
 
-Routed round trips of `ship` on route `name` over the sampled departures, as a list of
-each leg and its [`LegTrace`](@ref), with hours priced at the ship's time cost.
+Routed round trips from `departures` [h] of the ship of a case of [`flight_data`](@ref), as
+a list of each leg and its [`LegTrace`](@ref), with hours priced at the ship's time cost.
 """
-function traced_legs(ship, name)
+function traced_legs(case, departures)
+    ship = Ship(ShipDesign(case.drive, case.length; rig_size(case.rig, case.area)...),
+        assumptions; case.route)
+    name = case.route
     tables = leg_tables(ship)
     hourly = WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions)
     legs = []
-    for departure in sampled_departures()
+    for departure in departures
         trip = traced_round_trip(tables, name, departure, hourly)
         isnothing(trip) && continue
         push!(legs, (trip.out, trip.out_trace), (trip.back, trip.back_trace))
@@ -2967,16 +2993,14 @@ function add_flight_hours!(bins, trace)
 end
 
 """
-    flight_bins(case)
+    flight_bins(legs)
 
-Hours of a case of [`flight_data`](@ref) by band of true wind angle and ship speed (see
-[`add_flight_hours!`](@ref)).
+Hours of the [`traced_legs`](@ref) `legs` of a case of [`flight_data`](@ref) by band of
+true wind angle and ship speed (see [`add_flight_hours!`](@ref)).
 """
-function flight_bins(case)
-    ship = Ship(ShipDesign(case.drive, case.length; rig_size(case.rig, case.area)...),
-        assumptions; case.route)
+function flight_bins(legs)
     bins = Dict{Tuple{Int, Int}, typeof(empty_flight_bin)}()
-    for (_, trace) in traced_legs(ship, case.route)
+    for (_, trace) in legs
         add_flight_hours!(bins, trace)
     end
     return bins
@@ -3000,10 +3024,8 @@ function flight_data()
         isnothing(best) || push!(cases, (; route, drive, length=ship_length, rig,
             area=table["area"][best]))
     end
-    results = Vector{Any}(undef, length(cases))
-    Threads.@threads :greedy for k in eachindex(cases)
-        results[k] = flight_bins(cases[k])
-    end
+    results = flight_bins.(stored_results(traced_legs,
+        [(case, sampled_departures()) for case in cases], (; assumptions)))
     open(run_file("flight.csv"), "w") do io
         println(io, "route,drive,length,rig,area,angle,speed,hours,flying,available,",
             "pulling,thrust_hours,distance,lowest_angle")
