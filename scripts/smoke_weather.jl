@@ -49,7 +49,7 @@ their significant height [m] and peak period [s].
 """
 function sea_state(east, north)
     speed = hypot(east, north)
-    return (direction=mod(rad2deg(atan(-east, -north)), 360.0), height=0.5 + 0.02speed^2,
+    return (direction=mod(rad2deg(atan(-east, -north)), 360.0), height=0.5 + 0.01speed^2,
         period=4.0 + 0.4speed)
 end
 

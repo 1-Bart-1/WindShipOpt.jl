@@ -72,8 +72,9 @@ run_log(id) = joinpath(mkpath(joinpath(root, "output", "slurm")), "run-$id.log")
 Run `paper(steps...; fidelity, resume=true)` in this Slurm job, handing round trips to jobs
 of its own where the `jobs` of cluster.toml are more than one ([`case_jobs_of`](@ref)),
 with a successor job queued that resumes the run should this job be ended at its wall
-time, and cancelled once the run finishes or fails. Stops before loading the paper's scripts once more run jobs in a row
-than the `retries` of cluster.toml found the run with nothing new kept by the job before.
+time, and cancelled once the run finishes or fails. Stops before loading the paper's
+scripts once more run jobs in a row than the `retries` of cluster.toml found the run with
+nothing new kept by the job before.
 """
 function run_job(fidelity, steps)
     settings = cluster_settings(Symbol(fidelity))
@@ -153,7 +154,7 @@ end
     compute_shard(path, shard, shards)
 
 Route into the case store the missing departures of shard `shard` of `shards` of the
-batch file `path`, as the run that wrote it would.
+batch file `path`, as the run that wrote it would, with its router settings.
 """
 function compute_shard(path, shard, shards)
     model = checkout_trip_model()
@@ -161,7 +162,7 @@ function compute_shard(path, shard, shards)
         " was written by other round-trip code than this checkout's ", model)
     heartbeat(5)
     global paper_run = batch_run(deserialize(path))
-    shard_trips(path, shard, shards)
+    fidelity_routing(() -> shard_trips(path, shard, shards), paper_run.fidelity)
 end
 
 if command == "submit"

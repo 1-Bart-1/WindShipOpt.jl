@@ -16,13 +16,15 @@ design_aspect_ratio = assumptions[:kite_aspect_ratio]
     trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
-corridor `scale`, with perfect foresight where `forecast` is false and otherwise re-planned
-daily on what [`forecast_source`](@ref) gives for it, holding `held_knots` [kn] or with
-speed set by cost where `nothing`, tagged with `labels` for the output. With `paths`, the
-outbound and return corridors of the shortest course, in place of those of `route`.
+corridor `scale` ([`corridor_scale`](@ref)), with perfect foresight where `forecast` is
+false and otherwise re-planned daily on what [`forecast_source`](@ref) gives for it,
+holding `held_knots` [kn] or with speed set by cost where `nothing`, tagged with `labels`
+for the output. With `paths`, the outbound and return corridors of the shortest course,
+in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=1.0, forecast=false, held_knots=nothing, paths=nothing, labels...)
+        scale=corridor_scale(), forecast=false, held_knots=nothing, paths=nothing,
+        labels...)
     course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
         corridors=isnothing(paths) ? corridors(route, scale) : paths, forecast, held_knots)
@@ -670,7 +672,7 @@ where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back
 `nothing` if either leg fails.
 """
 function out_and_back(route_tables, name, departure, hourly; searched=false)
-    out_corridor, back_corridor = corridors(name)
+    out_corridor, back_corridor = corridors(name, corridor_scale())
     out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
                               (nothing, nothing)
     out = route(out_corridor, first(route_tables), weather, departure;
@@ -776,7 +778,8 @@ function guadeloupe_passage(rig, area, departure)
     ship = Ship(passage_ship_design(rig, area), assumptions)
     table = PerformanceTable(ship, assumptions)
     hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
-    leg = route(first(corridors(:caribbean)), table, weather, departure; time_cost=hourly)
+    leg = route(first(corridors(:caribbean, corridor_scale())), table, weather, departure;
+        time_cost=hourly)
     isnothing(leg) && return nothing
     return (; leg, trace=LegTrace(table, leg, weather, departure))
 end
@@ -1961,7 +1964,8 @@ table_rows(table, kept) =
 The error of the archived forecasts along the route of the 140 m ship to Guadeloupe:
 forecast_error.csv.
 """
-forecast_data() = write_forecast_error("forecast_error.csv", corridors(:caribbean)...)
+forecast_data() = write_forecast_error("forecast_error.csv",
+    corridors(:caribbean, corridor_scale())...)
 
 """
     forecast_error()
@@ -2966,7 +2970,7 @@ The legs `out` and `back` [`route_round_trip`](@ref) finds on the outbound and r
 [`LegTrace`](@ref) of each leg; `nothing` if either leg fails.
 """
 function traced_round_trip(tables, name, departure, hourly)
-    outbound, inbound = corridors(name)
+    outbound, inbound = corridors(name, corridor_scale())
     route_tables = RouteTable.(tables)
     hours = turnaround(first(route_tables), outbound)
     trip = WindShipOpt.route_round_trip(route_tables, outbound, inbound, weather,
