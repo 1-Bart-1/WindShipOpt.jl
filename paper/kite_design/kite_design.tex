@@ -18,7 +18,7 @@
 \affiliation[1]{organization={\tbd{Affiliation}}}
 
 \begin{abstract}
-\tbd{Draft.} A towing kite on a cargo ship has been built for a force limit of about \SI{0.9}{kN} per projected square metre and is today designed with a projected aspect ratio of about 3. We ask whether these values are the cheapest for a ship. With the routed cost model of our comparison of towing kites, wing sails and Flettner rotors on cargo ships, we fly kites of other aspect ratios at the same price and kites built for other force limits, with cloth in proportion to the limit and the same canopy life, at their best area on three ships. \stale{force_rating_data}{\tbd{What a kite built for a lower or higher force limit than the standard saves.}} \tbd{A higher aspect ratio saves more up to 5 to 8, depending on the ship, if a launch system can handle it at the same cost.}
+\tbd{Draft.} A towing kite on a cargo ship has been built for a force limit of about \SI{0.9}{kN} per projected square metre and is today designed with a projected aspect ratio of about 3. We ask whether these values are the cheapest for a ship. With the routed cost model of our comparison of towing kites, wing sails and Flettner rotors on cargo ships, we fly kites of other aspect ratios at the same price and kites built for other force limits, with the same cloth and canopy life, at their cheapest area on three ships. \stale{force_limit}{\tbd{What a kite built for a lower or higher force limit than the standard saves.}} \tbd{A higher aspect ratio saves more up to 5 to 8, depending on the ship, if a launch system can handle it at the same cost.}
 \end{abstract}
 
 \begin{keyword}
@@ -52,19 +52,19 @@ The main paper's results use the base aspect ratio of 3, span squared over area.
 \section{Force limit of the kite}
 \label{sec:force}
 
-Every kite of the main paper's results is built for \SI{0.9}{kN/m^2} from cloth of \SI{100}{g/m^2}, as SkySails flew, with the canopy life goal of \num{3000} flight hours. A kite built for more force has a thicker tether and bridle, a more expensive winch and heavier seams and reinforcements, and it depowers in stronger winds only.
+SkySails built its ship kite for \SI{0.9}{kN/m^2} from cloth of \SI{100}{g/m^2} \citep{paulig2013}. The main paper builds every kite for the one force limit its run chooses for the highest saving, with the canopy life goal of \num{3000} flight hours. A kite built for more force has a thicker tether and bridle, a more expensive winch and heavier seams and reinforcements, and it depowers in stronger winds only.
 
-\paragraph{Cloth and life} UV light, flexing and flogging wear a canopy out, not the tension in its cloth \citep{northsails_durability,maslanka2023}, and UV takes a like share of the strength of woven polyester sailcloth of every weight \citep[Table~3]{ceylan2023}. Every kite here is therefore sewn from the main paper's cloth of \SI{100}{g/m^2} and keeps its life goal at every force limit. At \SI{1.3}{kN/m^2} new cloth still holds 14 times its peak tension near the leading edge, against 4 to 6 times for new paraglider cloth at 5.6 times the pressure of normal flight \citep{maslanka2023}; at \SI{0.3}{kN/m^2} it holds about 60 times, so a lighter cloth could serve there, but no source says how long it would last.
+\paragraph{Cloth and life} UV light, flexing and flogging wear a canopy out, not the tension in its cloth \citep{northsails_durability,maslanka2023}, and UV takes a like share of the strength of woven polyester sailcloth of every weight \citep[Table~3]{ceylan2023}. Every kite here is therefore sewn from the main paper's cloth of \SI{100}{g/m^2} and keeps its life goal at every force limit. At \SI{1.0}{kN/m^2} new cloth still holds 18 times its peak tension near the leading edge, against 4 to 6 times for new paraglider cloth at 5.6 times the pressure of normal flight \citep{maslanka2023}; at \SI{0.45}{kN/m^2} it holds about 40 times, so a lighter cloth could serve there, but no source says how long it would last.
 
-\paragraph{The study} \Cref{fig:force_rating} routes the three ships of \cref{fig:aspect} with kites built for \SIrange{0.3}{1.3}{kN/m^2}, on three areas around the ship's own kite, a factor $\sqrt2$ apart.
+\paragraph{The study} \Cref{fig:force_limit} shows the main paper's choice of the force limit ship by ship: it routes the three ships of \cref{fig:aspect} with kites built for four limits over \SIrange{0.45}{1.0}{kN/m^2}, the loads kites have been built for, and finds each ship's cheapest kite area at each limit. It goes no further either way, since how a canopy holds its shape at loads never flown is not modelled.
 
-\paragraph{Results} \stale{force_rating_data}{\tbd{Which force limit is cheapest on each ship, and by how much against the standard kite.}}
+\paragraph{Results} \stale{force_limit}{\tbd{Which force limit is cheapest on each ship, and by how much against the standard kite.}}
 
 \begin{figure}[tbp]
 \centering
-\plot[\columnwidth]{force_rating}
-\caption{\stale{force_rating_data}{} Cost saving of the kite at its best area against the force limit it is built for, with the same cloth at every limit, on the ships of \cref{fig:aspect}, over three areas around the ship's own kite, fewer where these pass the largest area searched.}
-\label{fig:force_rating}
+\plot[\columnwidth]{force_limit}
+\caption{\stale{force_limit}{} Cost saving of the kite at its cheapest area against the force limit it is built for, with the same cloth at every limit, on the ships of \cref{fig:aspect}.}
+\label{fig:force_limit}
 \end{figure}
 
 \bibliographystyle{elsarticle-harv}
