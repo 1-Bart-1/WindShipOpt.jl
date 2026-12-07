@@ -2811,19 +2811,29 @@ end
 abatement_ships = (("140 m", :caribbean), ("Kamsarmax bulk carrier", :tubarao))
 
 """
+    abatement_sizes(hull)
+
+Areas [m^2] of each of `all_rigs` the abatement study sails on `hull`: the ram-air kite
+from 400 to 12,800 m^2, every other rig from 100 to 3,200 m^2 up to its
+[`largest_rig_area`](@ref), each step a factor of √2.
+"""
+function abatement_sizes(hull)
+    steps = [2^(k / 2) for k in 0:10]
+    return Dict("none" => [0.0], "kite" => 400.0 .* steps,
+        (rig => filter(<=(largest_rig_area(rig, hull)), 100.0 .* steps)
+         for rig in all_rigs if rig ∉ ("none", "kite"))...)
+end
+
+"""
     abatement_data()
 
 Each ship of `abatement_ships` on each drive without a rig and with every rig over its
-range of sizes, kites from 400 to 12,800 m^2 and deck rigs from 100 to 3,200 m^2 as far as
-they fit on deck: abatement.csv.
+[`abatement_sizes`](@ref): abatement.csv.
 """
 function abatement_data()
     cases = []
     for (ship, route) in smoke_cut(abatement_ships), drive in smoke_cut(study_drives)
-        hull = Ship(ShipDesign(drive, study_hull(ship)), assumptions).hull
-        sizes = Dict("none" => [0.0], "kite" => [400.0 * 2^(k / 2) for k in 0:10],
-            (rig => filter(<=(largest_area(rig, hull)), [100.0 * 2^(k / 2) for k in 0:10])
-             for rig in deck_rig_names)...)
+        sizes = abatement_sizes(Ship(ShipDesign(drive, study_hull(ship)), assumptions).hull)
         for rig in all_rigs, area in smoke_cut(sizes[rig])
             design = ShipDesign(drive, study_hull(ship); rig_size(rig, area)...)
             push!(cases, trip_case(design; route, ship, drive, rig, area))

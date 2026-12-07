@@ -5849,6 +5849,16 @@ end
     @test PaperData.check_levels([flown], Float64[]) == [4]
 end
 
+@testset "the abatement study sails every rig, each up to its largest size" begin
+    hull = Hull(ship_classes()["Kamsarmax bulk carrier"], assumptions)
+    sizes = PaperData.abatement_sizes(hull)
+    @test issetequal(keys(sizes), PaperData.all_rigs)
+    for rig in PaperData.rig_names
+        @test !isempty(sizes[rig])
+        @test maximum(sizes[rig]) <= PaperData.largest_rig_area(rig, hull)
+    end
+end
+
 @testset "the development table shows every input of the development study" begin
     @test all(entry -> entry.rig in first.(PaperData.development_groups),
         PaperData.development_inputs)
