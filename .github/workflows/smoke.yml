@@ -62,6 +62,10 @@ jobs:
       - name: Smoke run
         run: bin/smoke
 
+      - name: Print each step's time
+        if: always()
+        run: grep -hE 'step |^  [0-9.]+ s$' output/slurm/run-*.log || true
+
       - name: Print the end of every run job's log
         if: failure()
         run: tail -n 300 output/slurm/*.log
