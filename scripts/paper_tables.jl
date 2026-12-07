@@ -1917,32 +1917,6 @@ function rerouting_gains(table, rig)
 end
 
 """
-    wind_height_numbers_file()
-
-Write to paper/sections/wind_height_numbers.tex, from the wind height study, ERA5's mean
-wind at 500 m per unit of the 10 m wind at sea and along the routes, the power-law exponent
-fitted along the routes with its range over the routes and the seasons, and how many
-departures the comparison of the kite's wind took.
-"""
-function wind_height_numbers_file()
-    shear = read_table(study_file(:wind_height, "wind_shear.csv"))
-    at(place) = only(rows(shear, "place" => place))
-    seasons = rows(shear, "place" => in(("winter", "spring", "summer", "autumn")))
-    routes = rows(shear, "place" => in(string.(route_names)))
-    exponent(row) = @sprintf("%.3f", shear["exponent"][row])
-    extreme(chosen, pick) = exponent(chosen[pick(shear["exponent"][chosen])])
-    departures = unique(read_table(study_file(:wind_height, "wind_height.csv"))["departure"])
-    numbers = ["ShearSeaRatio" => @sprintf("%.2f", shear["ratio_500"][at("sea")]),
-        "ShearRouteRatio" => @sprintf("%.2f", shear["ratio_500"][at("routes")]),
-        "ShearExponent" => exponent(at("routes")),
-        "ShearRouteLow" => extreme(routes, argmin), "ShearRouteHigh" => extreme(routes, argmax),
-        "ShearSeasonLow" => extreme(seasons, argmin),
-        "ShearSeasonHigh" => extreme(seasons, argmax),
-        "WindHeightDepartures" => string(length(departures))]
-    write_numbers("wind_height_numbers.tex", numbers, study_draft(:wind_height))
-end
-
-"""
     routing_value_numbers(table, departures)
 
 Name and text of the [`routing_saving`](@ref)s in whole per cent that the paper quotes, all
