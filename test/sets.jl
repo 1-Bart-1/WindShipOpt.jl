@@ -4334,6 +4334,19 @@ end
     @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
 end
 
+@testset "a run submitted to the innovation account stays within its limits" begin
+    research = PaperRuns.cluster_settings()
+    withenv("CLUSTER_ACCOUNT" => "innovation") do
+        settings = PaperRuns.cluster_settings()
+        hours(time) = sum(parse.(Int, split(time, ":")) .* (1, 1 / 60, 1 / 3600))
+        @test settings["account"] == "innovation"
+        @test settings["jobs"] <= 4 && settings["cores"] <= 64
+        @test hours(settings["run_wall_time"]) <= 24 && hours(settings["wall_time"]) <= 24
+        @test settings["partition"] == research["partition"]
+        @test PaperRuns.cluster_settings(:smoke)["account"] == "innovation"
+    end
+end
+
 @testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
     smoke, final = slurm_commands(:smoke), slurm_commands(:final)
     @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
