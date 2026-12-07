@@ -9,7 +9,7 @@ import { figureColours } from "../paper";
 import hull from "../ship/hull.json";
 import { cyclePose, rigColour, type KitePattern, type PassageDesign, type PassageState } from "./passages";
 import { brandColour } from "../brand";
-import { disposeTree, OrbitScene } from "./scene";
+import { disposeTree, OrbitScene, type CameraView } from "./scene";
 
 /** Seconds of animation one recorded kite cycle is shown in. */
 export const CYCLE_SECONDS = 6;
@@ -155,26 +155,22 @@ function patternCentre(pattern: KitePath): THREE.Vector3 {
   return sum.normalize();
 }
 
-/** Share of the half height of a frame below its middle the horizon is put at, and above it the top of what is framed. */
-const HORIZON = 0.75;
-const TOP = 0.9;
+/** Room [kite spans at the kite] the kite view leaves round the kite's cycle, so a kite held still is drawn large but whole. */
+const KITE_ROOM = 1.5;
+
+/** Share of the half height and half width of a frame the framed points and the room round them fill. */
+const FILL = 0.85;
 
 /**
- * Half the vertical field of view and the upward pitch [rad] of a camera on the sea that puts
- * the horizon at `HORIZON` below the middle of the frame and `top` [rad above the horizon] at
- * `TOP` above it, at least `half` [rad] wide.
+ * The direction a camera at the origin looks in and half its vertical field of view [rad] to hold the `points` [m], seen
+ * from it, with `room` [rad] round them within `FILL` of a frame `aspect` wide over high and centred on them.
  */
-export function fitAbove(top: number, half: number): { half: number; pitch: number } {
-  const pitchOf = (half: number) => Math.atan(HORIZON * Math.tan(half));
-  let low = half;
-  let high = Math.PI / 2 - 0.01;
-  if (Math.tan(top - pitchOf(low)) <= TOP * Math.tan(low)) return { half: low, pitch: pitchOf(low) };
-  for (let k = 0; k < 40; k++) {
-    const middle = (low + high) / 2;
-    if (Math.tan(top - pitchOf(middle)) > TOP * Math.tan(middle)) low = middle;
-    else high = middle;
-  }
-  return { half: high, pitch: pitchOf(high) };
+export function framePoints(points: THREE.Vector3[], aspect: number, room: number): { look: THREE.Vector3; half: number } {
+  const look = points.reduce((sum, point) => sum.add(point.clone().normalize()), new THREE.Vector3()).normalize();
+  const right = look.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
+  const up = right.clone().cross(look);
+  const reach = (axis: THREE.Vector3) => Math.max(...points.map((point) => Math.abs(Math.atan2(point.dot(axis), point.dot(look))))) + room;
+  return { look, half: Math.atan(Math.max(Math.tan(reach(up)), Math.tan(reach(right)) / aspect) / FILL) };
 }
 
 /** A stand-in cycle in the middle of the wind window downwind of the ship at `state`, to frame the kite view where no flown cycle is known. */
@@ -214,8 +210,9 @@ export class ShipScene extends OrbitScene {
   private framing?: Framing;
   private framed = false;
 
-  constructor(host: HTMLElement) {
-    super(host, 36, 1, 40000);
+  /** A ship drawn in `host`, at a video's pixels while `recording`. */
+  constructor(host: HTMLElement, recording = false) {
+    super(host, 36, 1, 40000, recording);
     this.controls.addEventListener("start", () => { this.framing = undefined; });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -295,24 +292,14 @@ export class ShipScene extends OrbitScene {
     return { target: new THREE.Vector3(0, top, 0), position: new THREE.Vector3(-reach * 0.72, top + reach * 0.18, reach * 0.68), fov: 36 };
   }
 
-  /**
-   * The kite's cycle `pattern` from low behind the tether's anchor, looking up at it with the
-   * horizon near the foot of the frame and the whole cycle above it.
-   */
+  /** The kite's cycle `pattern` from low behind the tether's anchor, centred and filling the frame. */
   private kiteFraming(design: PassageDesign, pattern: KitePath): Framing {
     const centre = patternCentre(pattern);
     const backward = new THREE.Vector3(centre.x, 0, centre.z).normalize().multiplyScalar(-design.tether_length! * 0.12);
     const position = tetherAnchor(design).add(backward);
     const points = pattern.azimuth.map((azimuth, i) => kitePosition(design, azimuth, pattern.elevation[i]).sub(position));
-    const bearings = points.map((point) => Math.atan2(point.z, point.x));
-    const middle = Math.atan2(Math.sin(Math.max(...bearings)) + Math.sin(Math.min(...bearings)), Math.cos(Math.max(...bearings)) + Math.cos(Math.min(...bearings)));
-    const heading = new THREE.Vector3(Math.cos(middle), 0, Math.sin(middle));
-    const side = new THREE.Vector3(-heading.z, 0, heading.x);
-    const margin = (design.span! / design.tether_length!) * 0.8;
-    const top = Math.max(...points.map((point) => Math.atan2(point.y, point.dot(heading)))) + margin;
-    const across = Math.max(...points.map((point) => Math.abs(Math.atan2(point.dot(side), point.dot(heading))))) + margin;
-    const { half, pitch } = fitAbove(top, Math.atan(Math.tan(across) / TOP / this.camera.aspect));
-    const look = heading.clone().multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch));
+    const room = (KITE_ROOM * design.span!) / points[0].length();
+    const { look, half } = framePoints(points, this.camera.aspect, room);
     return { position, target: position.clone().addScaledVector(look, LOOK_AHEAD), fov: THREE.MathUtils.radToDeg(2 * half) };
   }
 
@@ -486,6 +473,16 @@ export class ShipScene extends OrbitScene {
   /** Ease the camera back to the framing of the view shown, as it was before the viewer moved it. */
   resetView() {
     if (this.design) this.framing = this.shipFraming(this.design);
+  }
+
+  /** The view as the viewer moved it, undefined where they have not. */
+  get cameraView(): CameraView | undefined {
+    return this.framing || !this.design ? undefined : this.currentView();
+  }
+
+  set cameraView(view: CameraView) {
+    this.framing = undefined;
+    this.showView(view);
   }
 
   /** Ease the camera towards its framing, unless the viewer has moved it. */

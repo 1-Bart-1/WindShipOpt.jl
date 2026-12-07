@@ -13,7 +13,7 @@ import { Section } from "./Section";
 export function Expert({ routes }: { routes: { name: string; label: string }[] }) {
   const [route, setRoute] = useState(routes[0]?.name);
   return (
-    <Section id="method" step="For the expert" scrolls title="Every passage and how far to trust a change"
+    <Section id="method" step="For the expert" last title="Every passage and how far to trust a change"
       caption="Every passage of every rig and size, and what recosting a changed input leaves out.">
       <div className="space-y-10">
         {routes.length > 1 && (

@@ -73,6 +73,23 @@ export type Drive = (typeof drives)[number];
 export const pricedDrives = (data: ExplorerData) =>
   drives.filter((drive) => data.designs.some((design) => design.drive === drive));
 
+/** The input holding the price of what each drive of `drives` burns. */
+export const fuelPrice: Record<Drive, string> = { vlsfo: "vlsfo_price", ammonia: "e_ammonia_price" };
+
+/** The cost per tonne-km of a ship without a rig [USD], and the part of it that buys its fuel [USD]. */
+export type FuelBill = { design: Design; cost: number; fuel: number };
+
+/**
+ * The fuel bill of the ship without a rig at the paper's inputs, for each ship and route `data` prices on `drive`:
+ * the cost lost when the fuel is free.
+ */
+export function fuelBills(data: ExplorerData, drive: Drive): FuelBill[] {
+  const bare = data.designs.map((design, k) => [design, k] as const).filter(([design]) => design.rig === "none" && design.drive === drive);
+  const paid = outcomes(data, evaluated(data, {}));
+  const free = outcomes(data, evaluated(data, { [fuelPrice[drive]]: 0 }));
+  return bare.map(([design, k]) => ({ design, cost: paid[k].cost, fuel: paid[k].cost - free[k].cost }));
+}
+
 /** What each drive of `drives` burns, in words. */
 export const driveLabels: Record<string, string> = {
   vlsfo: "fuel oil (VLSFO)",
