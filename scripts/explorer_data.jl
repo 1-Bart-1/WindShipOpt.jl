@@ -9,9 +9,8 @@
 explorer_inputs = (:vlsfo_price, :e_ammonia_price, :carbon_price, :canopy_life,
     :canopy_fabric_cost, :canopy_cloth_price_per_weight, :tether_price, :tether_lifetime,
     :kite_cycle_crew_cost, :kite_launch_loss_probability, :kite_out_of_service,
-    :wing_out_of_service, :rotor_out_of_service, :suction_out_of_service, :wing_loss_rate,
-    :rotor_loss_rate, :market_price_factor, :kite_lifetime, :wing_lifetime, :rotor_lifetime,
-    :suction_lifetime, :discount_rate, :availability)
+    :deck_rig_out_of_service, :wing_loss_rate, :rotor_loss_rate, :market_price_factor,
+    :kite_lifetime, :wing_lifetime, :rotor_lifetime, :discount_rate, :availability)
 
 """
     explorer_data()

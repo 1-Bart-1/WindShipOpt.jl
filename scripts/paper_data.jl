@@ -2177,9 +2177,7 @@ end
 Inputs of the development study that move several assumptions together, each with the
 end of every assumption's range that its high bound takes.
 """
-joint_inputs = (rig_out_of_service=(wing_out_of_service=:high, rotor_out_of_service=:high,
-        suction_out_of_service=:high),
-    fuel_price=(e_ammonia_price=:high, vlsfo_price=:high))
+joint_inputs = (fuel_price=(e_ammonia_price=:high, vlsfo_price=:high),)
 
 "the assumptions an input `name` of the development study moves together, else itself"
 input_members(name) = haskey(joint_inputs, name) ? keys(joint_inputs[name]) : (name,)
@@ -2426,7 +2424,8 @@ end
 
 The inputs of the development study as (input, label, rig, lever, reason): the input,
 its name in the paper, the rig whose developer can change it (`"soft kites"` for both
-soft kites, `"every rig"` for all, `"condition"` for a condition it is judged against),
+soft kites, `"deck rigs"` for wing sails, rotors and suction sails, `"every rig"` for
+all, `"condition"` for a condition it is judged against),
 what kind of lever it is, and the reason it is in the study.
 """
 development_inputs = [
@@ -2466,10 +2465,10 @@ development_inputs = [
     (input=:production_unit, label="unit of production", rig="every rig", lever="price",
         reason="How far series production has come: every rig's made parts are priced " *
                "at this unit, so it says what growing a market is worth."),
-    (input=:rig_out_of_service, label="out of service", rig="every rig",
+    (input=:deck_rig_out_of_service, label="out of service", rig="deck rigs",
         lever="availability",
-        reason="What a maker's reliability work is worth: one goal for every rig, moved " *
-               "for all at once from what operators record to what makers state."),
+        reason="What a maker's reliability work is worth: from what an operator records " *
+               "to what its maker states."),
     (input=:fuel_price, label="fuel price", rig="condition", lever="condition",
         reason="Not for a developer to change: the fuel bill a rig cuts, with the prices " *
                "of e-ammonia and fuel oil moved together."),
@@ -2512,7 +2511,7 @@ cost_only_inputs = Set([canopy_price_inputs...; :canopy_cloth_series_ratio;
     :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
     :converter_cost_per_power; :rotor_cost_per_area; :rigid_structure_cost;
     :kite_avionics_cost; :market_price_factor; :kite_lifetime;
-    :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
+    :wing_lifetime; :rotor_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"
 off_base_inputs(inputs) =
@@ -2652,8 +2651,8 @@ end
 
 "input of each rig holding the share of its units' round trips out of service"
 out_of_service_inputs = Dict("kite" => "kite_out_of_service",
-    "wings" => "wing_out_of_service", "rotors" => "rotor_out_of_service",
-    "suction" => "suction_out_of_service", "vtol" => "kite_out_of_service",
+    "wings" => "deck_rig_out_of_service", "rotors" => "deck_rig_out_of_service",
+    "suction" => "deck_rig_out_of_service", "vtol" => "kite_out_of_service",
     "lei" => "kite_out_of_service")
 
 """
@@ -3585,7 +3584,7 @@ end
 Each change the paper recosts rather than routes anew, at the end of its range where its
 recosting bias is measured, as (name, relative change [-], assumptions): each of the
 [`development_inputs`](@ref) moving only [`cost_only_inputs`](@ref) at the bound farther
-from its base, the kite's share out of service at the top of its range, and the highest
+from its base, the kite's share out of service at its value known today, and the highest
 of the [`canopy_prices`](@ref) the canopy price sweep recosts.
 """
 function recosting_changes()
@@ -3597,8 +3596,8 @@ function recosting_changes()
         push!(changes, (string(entry.input), argmax(abs ∘ first, bounds)...))
     end
     service = assumptions.entries[:kite_out_of_service]
-    push!(changes, ("kite_out_of_service", service.high / service.value - 1,
-        with_value(assumptions, :kite_out_of_service, service.high)))
+    push!(changes, ("kite_out_of_service", service.today / service.value - 1,
+        with_value(assumptions, :kite_out_of_service, service.today)))
     price = maximum(canopy_prices())
     push!(changes, ("canopy_price", price / reference_canopy_price(assumptions) - 1,
         at_canopy_price(price)))

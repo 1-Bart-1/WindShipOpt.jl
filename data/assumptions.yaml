@@ -553,8 +553,8 @@ wing_lifetime:
   low: 20.0
   high: 30.0
   unit: years
-  source: "@oceanbird2026wing560; @bar2026windwings: makers' design life"
-  reason: "Oceanbird designs the Wing 560 for 25 years [@oceanbird2026wing560] and BAR states a 25-year operational life for WindWings [@bar2026windwings]; @emsa2023 takes more than 20 years for wind-propulsion assets."
+  source: "@oceanbird2026wing560; @bar2026windwings: makers' design life, suction sails too"
+  reason: "Oceanbird designs the Wing 560 for 25 years [@oceanbird2026wing560] and BAR states a 25-year operational life for WindWings [@bar2026windwings]; @emsa2023 takes more than 20 years for wind-propulsion assets. A suction sail's structure is a wing sail's, and no maker of suction sails states a life."
 # --- suction sail ---
 suction_max_lift_coefficient:
   value: 4.9
@@ -613,13 +613,6 @@ suction_mass_per_area:
   unit: t/m^2
   source: "@conoship2022econowind: eConowind unit in its container"
   reason: "Suction sail with its foundation per m^2: the eConowind unit, two aluminium VentiFoils of 32 m^2 in all in a steel 40 ft container, weighs 9.6 t [@conoship2022econowind]. The range is that of suction sails of 17-26 m by 3-6 m weighing 15-55 t, 0.29-0.35 [@emsa2023, Table 4], which holds the 35 m VentiFoil of 58 t, 0.33 [@econowind2026vf5]."
-suction_lifetime:
-  value: 25.0
-  low: 20.0
-  high: 30.0
-  unit: years
-  source: "Development goal: a wing sail's design life"
-  reason: "Goal: the design life of a wing sail, whose structure a suction sail shares, as no maker of suction sails states one; the range is the wing sail's."
 rotor_aspect_ratio:
   value: 6.0
   low: 5.0
@@ -1456,38 +1449,21 @@ fuel_reserve_factor:
   source: "Authors' estimate: tank over the largest leg's consumption"
   reason: "Authors' estimate: tank capacity over the largest leg consumption in the weather sample."
 
-wing_out_of_service:
-  value: 0.03
-  low: 0.004
-  high: 0.03
-  unit: "-"
-  today: 0.03
-  source: "Development goal; @spliethoff2021: the Estraden's rotors"
-  reason: "Goal, the same for all rigs: share of round trips with a wing out of service though the wind would allow it; units fail independently. Base: the rotors of the Estraden could be used 97 % of the time, a measure its operator does not define [@spliethoff2021]. Low: 99.6 % operational availability on the Canopee, stated by maker and owner without a definition [@oceanwings2025]. Today: the rotors' record, the base, as no wing sail has one but its maker's statement."
-suction_out_of_service:
-  value: 0.03
-  low: 0.004
-  high: 0.03
-  unit: "-"
-  today: 0.03
-  source: "Development goal; @spliethoff2021: the Estraden's rotors"
-  reason: "Goal, the same for all rigs: share of round trips with a suction sail out of service though the wind would allow it; units fail independently. Base and low as for wing sails; today the rotors' record, as no suction sail has one."
-
-rotor_out_of_service:
+deck_rig_out_of_service:
   value: 0.03
   low: 0.01
   high: 0.03
   unit: "-"
   today: 0.03
   source: "Development goal; @spliethoff2021: the Estraden's rotors over six years"
-  reason: "Goal, the same for all rigs: share of round trips with a rotor out of service though the wind would allow it; units fail independently. Base: the Estraden's rotors could be used 97 % of the time over about six years, a measure its operator does not define [@spliethoff2021]. Low: above 99 % on the Estraden, stated by the maker [@kuuskoski2018]. Today: the Estraden's 97 %, the base."
+  reason: "Goal, the same for all rigs: share of round trips with a wing sail, rotor or suction sail out of service though the wind would allow it; units fail independently. Base: the Estraden's rotors could be used 97 % of the time over about six years, a measure its operator does not define [@spliethoff2021]. Low: above 99 % on the Estraden, stated by the maker [@kuuskoski2018]. Today: the Estraden's 97 %, the base, as no other deck rig has a record."
 
 kite_out_of_service:
   value: 0.03
   unit: "-"
   today: 0.15
-  source: "Development goal: the same as for the rotors"
-  reason: "Goal, the same for all rigs: share of round trips with the kite out of service though the wind and sea would allow it, the rotors' record. Today: no ship kite has a record, so the authors' estimate of 15 %."
+  source: "Development goal: the same as for the deck rigs"
+  reason: "Goal, the same for all rigs: share of round trips with the kite out of service though the wind and sea would allow it, the deck rigs' goal. Today: no ship kite has a record, so the authors' estimate of 15 %."
 
 wing_loss_rate:
   value: 0.0
