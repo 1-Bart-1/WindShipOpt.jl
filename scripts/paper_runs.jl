@@ -893,9 +893,9 @@ end
 """
     result_directory(compute, arguments)
 
-Case-store directory of `compute(arguments...)` for the run in use ([`stored_results`]
-(@ref)): by the name of `compute`, its arguments and the weather, and apart in a smoke run,
-which routes coarsely ([`corridor_scale`](@ref)).
+Case-store directory of `compute(arguments...)` for the run in use, as
+[`stored_results`](@ref) keeps it: by the name of `compute`, its arguments and the weather,
+and apart in a smoke run, which routes coarsely ([`corridor_scale`](@ref)).
 """
 function result_directory(compute, arguments)
     smoke = paper_run.fidelity == :smoke ? (:smoke,) : ()
