@@ -23,24 +23,40 @@ the corridor of the run in use, recording its search, and save in the run's dire
 Errors where no passage is found.
 """
 function router_search_data()
-    ship = Ship(ShipDesign(:ammonia, 140.0; kite_area=3200.0), assumptions)
-    table = PerformanceTable(ship, assumptions)
-    hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
     corridor, departure = first(corridors(:caribbean)), departures[1]
-    record = SearchRecord()
-    leg = route(corridor, table, weather, departure; time_cost=hourly, record)
-    isnothing(leg) && error("no passage to Guadeloupe from $departure h")
+    search = only(stored_results(searched_passage, [(departure,)], (; assumptions)))
+    isnothing(search) && error("no passage to Guadeloupe from $departure h")
+    (; leg, trace) = search
     nodes = vec(CartesianIndices(corridor.water))
     write_table("router_nodes.csv"; stage=getindex.(nodes, 1),
         lateral=getindex.(nodes, 2), lat=corridor.lat[nodes], lon=corridor.lon[nodes],
-        level=node_map(record)[nodes], excess=node_excess(record)[nodes])
+        level=search.level[nodes], excess=search.excess[nodes])
     write_table("router_search.csv"; departure=[departure],
-        limit_excess=[limit_excess(record)])
+        limit_excess=[search.limit_excess])
     write_table("router_path.csv"; lat=getindex.(leg.path, 1), lon=getindex.(leg.path, 2),
         hour=getindex.(leg.path, 3), flying=getindex.(leg.path, 5) .== WindShipOpt.FLYING)
-    trace = LegTrace(table, leg, weather, departure)
     write_table("router_trace.csv"; hour=trace.time, trace.speed, trace.wind_east,
         trace.wind_north, trace.flying)
+end
+
+"""
+    searched_passage(departure)
+
+The passage of [`router_search_data`](@ref) from `departure` [h], recording its search: the
+`leg`, its [`LegTrace`](@ref) `trace`, the [`node_map`](@ref) `level`, the
+[`node_excess`](@ref) `excess` and the [`limit_excess`](@ref); `nothing` where no passage
+is found.
+"""
+function searched_passage(departure)
+    ship = Ship(ShipDesign(:ammonia, 140.0; kite_area=3200.0), assumptions)
+    table = PerformanceTable(ship, assumptions)
+    hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
+    record = SearchRecord()
+    leg = route(first(corridors(:caribbean)), table, weather, departure; time_cost=hourly,
+        record)
+    isnothing(leg) && return nothing
+    return (; leg, trace=LegTrace(table, leg, weather, departure), level=node_map(record),
+        excess=node_excess(record), limit_excess=limit_excess(record))
 end
 
 """
