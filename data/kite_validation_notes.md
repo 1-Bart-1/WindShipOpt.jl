@@ -131,7 +131,7 @@ With Kitepower's 4,000 h rating and SkySails' claimed yield the LCOE falls to
 m² is consistent with AWE practice (§2), and our 2,000 h canopy life is, if
 anything, pessimistic against what AWE developers assume. The check cannot
 validate the ship-specific hardware (winch, mast, docking head), which
-`cost_basis_notes.md` §4.1 prices from masses of built systems.
+`cost_basis_notes.md` §2.4 prices from masses of built systems.
 
 ## 2. Cross-industry check of the canopy and tether
 
@@ -177,7 +177,7 @@ Every observed ship-kite price is 2.4–6× ours:
 | SkySails 160 m², EUR 0.5 M (2007), 580 kUSD                           | 241 kUSD                          | 2.4                                | 3.6                                                            |
 | SkySails 320 m², ~EUR 1 M "estimated selling price" (2009), 1.16 MUSD | 297 kUSD                          | 3.9                                | 5.9                                                            |
 | AFP 2011: "Retailing at half a million and one million euros"         | —                                 | —                                  | —                                                              |
-| EMSA 2023 Table 7, EUR 340–2,345 k asset                              | —                                 | 1.8–5.5 (`cost_basis_notes.md` §6) | —                                                              |
+| EMSA 2023 Table 7, EUR 340–2,345 k asset                              | —                                 | 1.8–5.5 (`rig_prices_notes.md` §3) | —                                                              |
 
 These rows compare at the sizes as sold, which are flat (section 5). At their projected areas, 125 and 250 m², our price is 10 and 15 % lower, from the hardware and today's canopy, so the ratios rise by about that.
 
