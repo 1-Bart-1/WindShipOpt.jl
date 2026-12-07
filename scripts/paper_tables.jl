@@ -324,7 +324,8 @@ end
 The rigs whose saving an entry of [`development_inputs`](@ref) moves.
 """
 lever_rigs(entry) = entry.rig in rig_names ? (entry.rig,) :
-                    entry.rig == "soft kites" ? ("kite", "lei") : rig_names
+                    entry.rig == "soft kites" ? ("kite", "lei") :
+                    entry.rig == "deck rigs" ? deck_rig_names : rig_names
 
 """
     lever_gain_loss(table, ship, entry; column="cost")
@@ -362,7 +363,8 @@ end
 "heading of each group of the development table, by the rig of its inputs"
 development_groups = ["soft kites" => "Both soft kites", "kite" => "Kite",
     "lei" => "LEI kite", "wings" => "Wing sails", "rotors" => "Rotors",
-    "suction" => "Suction sails", "vtol" => "VTOL kite", "every rig" => "Every rig",
+    "suction" => "Suction sails", "vtol" => "VTOL kite", "deck rigs" => "Deck rigs",
+    "every rig" => "Every rig",
     "condition" => "Conditions"]
 
 """
@@ -414,7 +416,7 @@ end
 
 "the inputs of the development study that are development goals"
 goal_inputs = (:canopy_life, :kite_launch_loss_probability, :kite_out_of_service,
-    :wing_out_of_service, :rotor_out_of_service, :suction_out_of_service)
+    :deck_rig_out_of_service)
 
 """
     write_lever_row(io, table, ships, entry, moved)
@@ -480,9 +482,6 @@ years(name) = string(@sprintf("%.0f years", assumptions[name]), " ", input_range
 "the range from `low` to `high` as estimates, in brackets"
 range_text(low, high) = string("(", estimate_text(low), " to ", estimate_text(high), ")")
 
-"whether the input `name` has a range"
-ranged_input(name) = assumptions.entries[name].low != assumptions.entries[name].high
-
 "the range of the input `name`, `scale` times its bounds as estimates, in brackets"
 input_range(name; scale=1) = range_text(scale * assumptions.entries[name].low,
     scale * assumptions.entries[name].high)
@@ -490,21 +489,6 @@ input_range(name; scale=1) = range_text(scale * assumptions.entries[name].low,
 "the chance of a kite lost per launch at `bound` as one in so many launches, in LaTeX"
 one_in_text(bound) = @sprintf("1 in \\num{%s}",
     estimate_text(1 / getfield(assumptions.entries[:kite_launch_loss_probability], bound)))
-
-"""
-    service_range()
-
-The ranges [%] of the out of service inputs of [`rig_names`](@ref) that have one: one for
-the rigs that share it, then each other rig's with its name.
-"""
-function service_range()
-    ranged = filter(rig -> ranged_input(Symbol(out_of_service_inputs[rig])), rig_names)
-    ranges = [rig => input_range(Symbol(out_of_service_inputs[rig]); scale=100)[2:(end - 1)]
-              for rig in ranged]
-    common = argmax(range -> count(==(range), last.(ranges)), last.(ranges))
-    others = ["$(rig_label(rig)) $range" for (rig, range) in ranges if range != common]
-    return "(" * join([common; others], "; ") * ")"
-end
 
 "share of time each rig is out of service at its goal, the same for all [-]"
 out_of_service_goal() = only(unique(assumptions[Symbol(out_of_service_inputs[rig])]
@@ -520,7 +504,8 @@ function goal_rows()
     life = assumptions.entries[:canopy_life]
     canopy = @sprintf("\\num{%.0f} h (\\numrange{%.0f}{%.0f}) at %.0f g/m\$^2\$",
         life.value, life.low, life.high, assumptions[:canopy_cloth_weight])
-    service = @sprintf("%.0f\\,\\%% %s", 100out_of_service_goal(), service_range())
+    service = @sprintf("%.0f\\,\\%% (deck rigs %s)", 100out_of_service_goal(),
+        input_range(:deck_rig_out_of_service; scale=100)[2:(end - 1)])
     loss = one_in_text(:value)
     crew = string("USD~", estimate_text(assumptions[:kite_cycle_crew_cost]), " per cycle")
     life_today = string("\\num{", estimate_text(life.today), "} h, our estimate: none ",
@@ -529,14 +514,12 @@ function goal_rows()
     service_today = @sprintf("kite %.0f\\,\\%%, our estimate, as none has a record; %s",
         100assumptions.entries[:kite_out_of_service].today,
         @sprintf("deck rigs %.0f\\,\\%%, one rotor operator's record",
-            100assumptions.entries[:rotor_out_of_service].today))
+            100assumptions.entries[:deck_rig_out_of_service].today))
     return [("Canopy life", "kite", canopy, life_today),
-        ("Rig life", "wings", years(:wing_lifetime),
-            "stated design life; about 2 years on record"),
+        ("Rig life", "wings, suction sails", years(:wing_lifetime),
+            "wing sails' stated design life; about 2 years on record"),
         ("Rig life", "rotors", years(:rotor_lifetime),
             "stated design life; about 8 years on record"),
-        ("Rig life", "suction sails", years(:suction_lifetime),
-            "none stated, and no service record"),
         ("Out of service", "all", service, service_today),
         ("Unit lost", "wings, rotors, suction sails", "none",
             "none reported, and no duty to report one"),
@@ -1298,7 +1281,7 @@ end
 
 "input of each rig holding its life [years], the kite's for the kite over rotors"
 lifetime_inputs = Dict("kite" => :kite_lifetime, "wings" => :wing_lifetime,
-    "rotors" => :rotor_lifetime, "suction" => :suction_lifetime, "vtol" => :kite_lifetime,
+    "rotors" => :rotor_lifetime, "suction" => :wing_lifetime, "vtol" => :kite_lifetime,
     "lei" => :kite_lifetime, pair_rig => :kite_lifetime)
 
 """
@@ -1913,32 +1896,6 @@ function rerouting_gains(table, rig)
     end
     recosted, rerouted = saving("recosted"), saving("rerouted")
     return [rerouted[day] - recosted[day] for day in sort(collect(keys(rerouted)))]
-end
-
-"""
-    wind_height_numbers_file()
-
-Write to paper/sections/wind_height_numbers.tex, from the wind height study, ERA5's mean
-wind at 500 m per unit of the 10 m wind at sea and along the routes, the power-law exponent
-fitted along the routes with its range over the routes and the seasons, and how many
-departures the comparison of the kite's wind took.
-"""
-function wind_height_numbers_file()
-    shear = read_table(study_file(:wind_height, "wind_shear.csv"))
-    at(place) = only(rows(shear, "place" => place))
-    seasons = rows(shear, "place" => in(("winter", "spring", "summer", "autumn")))
-    routes = rows(shear, "place" => in(string.(route_names)))
-    exponent(row) = @sprintf("%.3f", shear["exponent"][row])
-    extreme(chosen, pick) = exponent(chosen[pick(shear["exponent"][chosen])])
-    departures = unique(read_table(study_file(:wind_height, "wind_height.csv"))["departure"])
-    numbers = ["ShearSeaRatio" => @sprintf("%.2f", shear["ratio_500"][at("sea")]),
-        "ShearRouteRatio" => @sprintf("%.2f", shear["ratio_500"][at("routes")]),
-        "ShearExponent" => exponent(at("routes")),
-        "ShearRouteLow" => extreme(routes, argmin), "ShearRouteHigh" => extreme(routes, argmax),
-        "ShearSeasonLow" => extreme(seasons, argmin),
-        "ShearSeasonHigh" => extreme(seasons, argmax),
-        "WindHeightDepartures" => string(length(departures))]
-    write_numbers("wind_height_numbers.tex", numbers, study_draft(:wind_height))
 end
 
 """

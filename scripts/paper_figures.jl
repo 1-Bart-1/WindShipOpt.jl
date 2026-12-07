@@ -958,12 +958,12 @@ legend_covers(scene, plot, box) = covers_data(scene, plot, box) ||
 """
     clear_axislegend(figure, axes, contents...; kwargs...)
 
-An `axislegend` of `contents` and `kwargs` in the first corner, top right first, of the
-first of `axes` where it covers no data and no other legend, or in the top right of the
-first where none is clear.
+An `axislegend` of `contents` and `kwargs` in the first corner, top right first, or else
+the middle of the right or left side, of the first of `axes` where it covers no data and no
+other legend, or in the top right of the first where none is clear.
 """
 function clear_axislegend(figure, axes, contents...; kwargs...)
-    for position in (:rt, :lt, :rb, :lb), axis in axes
+    for position in (:rt, :lt, :rb, :lb, :rc, :lc), axis in axes
         others = axis_legends(figure, axis)
         legend = axislegend(axis, contents...; position, kwargs...)
         Makie.update_state_before_display!(figure)
@@ -1015,11 +1015,13 @@ in_axis(box, inside) = all(minimum(box) .>= minimum(inside) .- pt(0.5)) &&
     covers_data(scene, plot, box)
 
 Whether `box` [pixels of `scene`] covers a vertex or crosses a segment of `plot`, when it
-is a line, scatter, range or error bar plot of data.
+is a line, scatter, scatter line, range or error bar plot of data.
 """
 function covers_data(scene, plot, box)
     plot isa Union{Makie.Rangebars, Makie.Errorbars} &&
         return any(bar -> bar.space[] == :data && covers_data(scene, bar, box), plot.plots)
+    plot isa Makie.ScatterLines &&
+        return any(child -> covers_data(scene, child, box), plot.plots)
     plot isa Union{Makie.Lines, Makie.Scatter, Makie.LineSegments, Makie.Arrows2D} ||
         return false
     data = plot isa Makie.Arrows2D ?

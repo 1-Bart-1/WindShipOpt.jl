@@ -2016,8 +2016,8 @@ end
     bare_trip = round_trip(Ship(ShipDesign(:methanol, 85.0), assumptions), corridors...,
         SyntheticWeather(), [24.0 * 31, 24.0 * 200], assumptions)
     for (design, name) in ((ShipDesign(:methanol, 85.0; wing_area=400.0),
-            :wing_out_of_service),
-        (ShipDesign(:methanol, 85.0; rotor_area=200.0), :rotor_out_of_service),
+            :deck_rig_out_of_service),
+        (ShipDesign(:methanol, 85.0; rotor_area=200.0), :deck_rig_out_of_service),
         (ShipDesign(:methanol, 85.0; kite_area=800.0), :kite_out_of_service))
         low, high, down = fetch.([Threads.@spawn trip_with_share(design, name, share)
                                   for share in (0.1, 0.5, 1.0)])
@@ -2122,7 +2122,7 @@ end
 
 @testset "a rig with one unit down keeps its mean capacity and half the force" begin
     ship = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
-    changed = with_value(assumptions, :rotor_out_of_service, 0.1)
+    changed = with_value(assumptions, :deck_rig_out_of_service, 0.1)
     units = ship.rig.count
     states = WindShipOpt.service_states(ship.rig, changed)
     @test first(first(states)) ≈ 0.9^units
@@ -2140,12 +2140,23 @@ end
     @test first(kite_down) ≈ 0.1
 end
 
+@testset "wing sails, rotors and suction sails share one goal out of service, and a \
+          suction sail lives as long as a wing sail" begin
+    changed = with_value(assumptions, :deck_rig_out_of_service, 0.1)
+    rigs = [Ship(ShipDesign(:methanol, 140.0; area...), assumptions).rig
+            for area in ((; wing_area=400.0), (; rotor_area=400.0), (; suction_area=400.0))]
+    @test all(WindShipOpt.out_of_service_share(rig, changed) == 0.1 for rig in rigs)
+    longer = with_value(assumptions, :wing_lifetime, 40.0)
+    @test last(WindShipOpt.rig_costs(rigs[3], longer)) <
+          last(WindShipOpt.rig_costs(rigs[3], assumptions))
+end
+
 @testset "a kite and the rotors beside it fail independently of each other" begin
     hull = Hull(140.0, assumptions)
     rotors = WindShipOpt.RotorRig(800.0, hull, assumptions)
     rig = WindShipOpt.CombinedRig(uniform_kite(hull, assumptions), rotors)
     changed = with_value(with_value(assumptions, :kite_out_of_service, 0.5),
-        :rotor_out_of_service, 0.03)
+        :deck_rig_out_of_service, 0.03)
     states = WindShipOpt.service_states(rig, changed)
     both_up = 0.97^rotors.count
     @test length(states) == 4
@@ -2159,7 +2170,7 @@ end
 
 @testset "the store holds the working leg with its reserve, a leg rig-down without" begin
     design = ShipDesign(:methanol, 85.0; rotor_area=200.0)
-    cargo(share, reserve) = trip_with_share(design, :rotor_out_of_service, share,
+    cargo(share, reserve) = trip_with_share(design, :deck_rig_out_of_service, share,
         with_value(assumptions, :fuel_reserve_factor, reserve)).cargo
     @test cargo(0.0, 2.0) < cargo(0.0, 1.1)
     @test cargo(1.0, 2.0) ≈ cargo(1.0, 1.1)
@@ -3962,7 +3973,8 @@ computing only the cases matching `only`, set as the run in use of the script mo
 """
 store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns) =
     runs.paper_run = runs.PaperRun(mktempdir(), fidelity,
-        Dict{String, Any}("git_commit" => commit, "git_dirty" => false), only,
+        Dict{String, Any}("git_commit" => commit, "git_dirty" => false,
+            "processor" => runs.processor()), only,
         Dict{Symbol, Vector{Any}}(), trip_model, runs.StepTally())
 
 @testset "a rig's stored trip serves an input it never reads, and no other" begin
@@ -4173,19 +4185,39 @@ end
     @test PaperRuns.shard_missing(batch, 1, 4) == [2]
 end
 
-@testset "a final run takes only round trips computed on its own processor" begin
+@testset "a final run takes its round trips from the one processor it records" begin
     directory = mktempdir()
     case = (; assumptions)
     store_run(:final, "code")
     PaperRuns.stored_trip(() -> 1.0, directory, case)
     file = only(readdir(directory; join=true))
     entry = PaperRuns.deserialize(file)
-    PaperRuns.serialize(file, merge(entry, (; processor="another processor")))
+    PaperRuns.serialize(file, merge(entry, (; processor="cluster processor")))
     @test ismissing(PaperRuns.stored_entry(directory, case))
+    PaperRuns.paper_run.record["processor"] = "cluster processor"
+    @test PaperRuns.stored_entry(directory, case).trip == 1.0
+    @test_throws "route it on that processor" PaperRuns.stored_trip(() -> 2.0, mktempdir(),
+        case)
     store_run(:draft, "code")
     @test PaperRuns.stored_entry(directory, case).trip == 1.0
     @test PaperRuns.entry_file(directory, entry) !=
-          PaperRuns.entry_file(directory, merge(entry, (; processor="another processor")))
+          PaperRuns.entry_file(directory, merge(entry, (; processor="cluster processor")))
+end
+
+@testset "a final run records the processor of its commit's earlier final run" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    earlier = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
+    mkpath(earlier)
+    steps = [Dict("name" => "data", "case_processors" => Dict("cluster processor" => 3))]
+    open(joinpath(earlier, "run.toml"), "w") do io
+        PaperRuns.TOML.print(io, Dict("fidelity" => "final", "git_commit" => "a",
+            "finished" => "2026-01-02T00:00:00", "steps" => steps))
+    end
+    record = Dict{String, Any}("git_commit" => "a", "steps" => [])
+    @test PaperRuns.final_processor(record) == "cluster processor"
+    @test PaperRuns.final_processor(merge(record, Dict("processor" => "own"))) == "own"
+    @test PaperRuns.final_processor(merge(record, Dict("git_commit" => "b"))) ==
+          PaperRuns.processor()
 end
 
 @testset "a Slurm job is submitted only with the account and partition set" begin
@@ -5694,7 +5726,7 @@ end
     @test PaperData.off_base_inputs(longer) == [:canopy_life]
     @test PaperData.cost_only(longer)
     @test !PaperData.cost_only(with_value(assumptions, :kite_max_force_per_area, 1.0))
-    @test !PaperData.cost_only(with_value(assumptions, :rotor_out_of_service, 0.1))
+    @test !PaperData.cost_only(with_value(assumptions, :deck_rig_out_of_service, 0.1))
     case = (; design=kite_design, assumptions=longer, route=:caribbean, corridors)
     recosted = PaperData.recosted_trip(case, kite_trip)
     @test recosted.cost_per_tonne_km ≈ PaperData.changed_cost(case, kite_trip)
@@ -5764,7 +5796,7 @@ end
 end
 
 @testset "the development study keeps 5 to 20 inputs ranged by data or goals, each with a \
-          reason" begin
+          reason, a force for every rig and every ranged share out of service" begin
     inputs = PaperData.development_inputs
     @test 5 <= length(inputs) <= 20
     @test allunique(entry.input for entry in inputs)
@@ -5777,8 +5809,13 @@ end
         @test !isempty(entry.reason)
     end
     for rig in PaperData.rig_names
-        levers = [entry.lever for entry in inputs if rig in PaperData.lever_rigs(entry)]
-        @test "force" in levers && "availability" in levers
+        @test "force" in [entry.lever for entry in inputs
+                          if rig in PaperData.lever_rigs(entry)]
+    end
+    studied = [name for entry in inputs for name in PaperData.input_members(entry.input)]
+    for name in Symbol.(values(PaperData.out_of_service_inputs))
+        entry = assumptions.entries[name]
+        @test (entry.low == entry.high) || name in studied
     end
 end
 

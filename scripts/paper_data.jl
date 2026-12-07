@@ -2152,9 +2152,7 @@ end
 Inputs of the development study that move several assumptions together, each with the
 end of every assumption's range that its high bound takes.
 """
-joint_inputs = (rig_out_of_service=(wing_out_of_service=:high, rotor_out_of_service=:high,
-        suction_out_of_service=:high),
-    fuel_price=(e_ammonia_price=:high, vlsfo_price=:high))
+joint_inputs = (fuel_price=(e_ammonia_price=:high, vlsfo_price=:high),)
 
 "the assumptions an input `name` of the development study moves together, else itself"
 input_members(name) = haskey(joint_inputs, name) ? keys(joint_inputs[name]) : (name,)
@@ -2400,7 +2398,8 @@ end
 
 The inputs of the development study as (input, label, rig, lever, reason): the input,
 its name in the paper, the rig whose developer can change it (`"soft kites"` for both
-soft kites, `"every rig"` for all, `"condition"` for a condition it is judged against),
+soft kites, `"deck rigs"` for wing sails, rotors and suction sails, `"every rig"` for
+all, `"condition"` for a condition it is judged against),
 what kind of lever it is, and the reason it is in the study.
 """
 development_inputs = [
@@ -2440,10 +2439,10 @@ development_inputs = [
     (input=:production_unit, label="unit of production", rig="every rig", lever="price",
         reason="How far series production has come: every rig's made parts are priced " *
                "at this unit, so it says what growing a market is worth."),
-    (input=:rig_out_of_service, label="out of service", rig="every rig",
+    (input=:deck_rig_out_of_service, label="out of service", rig="deck rigs",
         lever="availability",
-        reason="What a maker's reliability work is worth: one goal for every rig, moved " *
-               "for all at once from what operators record to what makers state."),
+        reason="What a maker's reliability work is worth: from what an operator records " *
+               "to what its maker states."),
     (input=:fuel_price, label="fuel price", rig="condition", lever="condition",
         reason="Not for a developer to change: the fuel bill a rig cuts, with the prices " *
                "of e-ammonia and fuel oil moved together."),
@@ -2469,11 +2468,15 @@ function rig_cases(ship, bare, route, areas; labels...)
     return cases
 end
 
+"inputs that together make the canopy's cost"
+canopy_price_inputs = (:canopy_fabric_cost, :webbing_price, :canopy_cloth_base_price,
+    :canopy_cloth_price_per_weight)
+
 """
 inputs that change only what a route costs, not what the ship or rig can do: a case moving
 only these is recosted on the routes of its design at the base inputs
 """
-cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series_ratio;
+cost_only_inputs = Set([canopy_price_inputs...; :canopy_cloth_series_ratio;
     :production_unit; :learning_rate; :survey_series_units; :rotor_built_units;
     :canopy_sewing_wage_ratio;
     :canopy_survey_area; :canopy_line_share;
@@ -2482,7 +2485,7 @@ cost_only_inputs = Set([WindShipOpt.canopy_price_inputs...; :canopy_cloth_series
     :rotor_loss_rate; :wing_cost_per_mass; :motor_cost_per_power;
     :converter_cost_per_power; :rotor_cost_per_area; :rigid_structure_cost;
     :kite_avionics_cost; :market_price_factor; :kite_lifetime;
-    :wing_lifetime; :rotor_lifetime; :suction_lifetime; :discount_rate; :cargo_value])
+    :wing_lifetime; :rotor_lifetime; :discount_rate; :cargo_value])
 
 "names of the inputs `inputs` holds at another value than the base assumptions"
 off_base_inputs(inputs) =
@@ -2622,8 +2625,8 @@ end
 
 "input of each rig holding the share of its units' round trips out of service"
 out_of_service_inputs = Dict("kite" => "kite_out_of_service",
-    "wings" => "wing_out_of_service", "rotors" => "rotor_out_of_service",
-    "suction" => "suction_out_of_service", "vtol" => "kite_out_of_service",
+    "wings" => "deck_rig_out_of_service", "rotors" => "deck_rig_out_of_service",
+    "suction" => "deck_rig_out_of_service", "vtol" => "kite_out_of_service",
     "lei" => "kite_out_of_service")
 
 """
@@ -2761,10 +2764,10 @@ function at_canopy_price(price)
     low, high = 0.0, 20.0
     for _ in 1:60
         middle = (low + high) / 2
-        cost = reference_canopy_price(scaled(WindShipOpt.canopy_price_inputs, middle))
+        cost = reference_canopy_price(scaled(canopy_price_inputs, middle))
         cost < price ? (low = middle) : (high = middle)
     end
-    return scaled(WindShipOpt.canopy_price_inputs, high)
+    return scaled(canopy_price_inputs, high)
 end
 
 """
@@ -3128,42 +3131,6 @@ function speed_choice_data()
             end
         end
     end
-end
-
-"""
-    fixed_speed_sums(tables, knots, name, hourly)
-
-[`speed_term_sums`](@ref) of a ship that holds `knots` [kn] by
-[`held_speed_table`](@ref WindShipOpt.held_speed_table) on the fastest track, with `hourly`
-the cost [USD/h] of each leg on its outbound and return [`PerformanceTable`](@ref)s
-`tables`.
-"""
-fixed_speed_sums(tables, knots, name, hourly) = speed_term_sums(
-    WindShipOpt.held_speed_table.(tables, knots), name,
-    WindShipOpt.HELD_SPEED_TIME_FACTOR .* hourly, nothing)
-
-"""
-    speed_term_sums(tables, name, hourly, durations)
-
-Fuel energy [GJ], hours, kite flight hours and the leg durations of round trips on route
-`name` over the sampled departures on the outbound and return [`RouteTable`](@ref)s
-`tables`, each leg arriving by its time in `durations` where given; `nothing` if a passage
-fails.
-"""
-function speed_term_sums(tables, name, hourly, durations)
-    corridors_of_route = corridors(name)
-    legs = []
-    for (k, departure) in enumerate(sampled_departures())
-        schedule = isnothing(durations) ? (Inf, Inf) :
-                   (durations[2k - 1], durations[2k])
-        pair = WindShipOpt.route_round_trip(tables, corridors_of_route..., weather,
-            departure, turnaround(first(tables), first(corridors_of_route)), hourly,
-            nothing; schedule)
-        isnothing(pair) && return nothing
-        append!(legs, pair)
-    end
-    return sum(leg.fuel_energy for leg in legs) / 1e9, sum(leg.duration for leg in legs),
-    sum(leg.flight_hours for leg in legs), [leg.duration for leg in legs]
 end
 
 """
@@ -3576,8 +3543,8 @@ end
 Each change the paper recosts rather than routes anew, at the end of its range where its
 recosting bias is measured, as (name, relative change [-], assumptions): each of the
 [`development_inputs`](@ref) moving only [`cost_only_inputs`](@ref) at the bound farther
-from its base, and the kite's share out of service and the canopy price at the top of
-their ranges.
+from its base, the kite's share out of service at its value known today and the canopy price
+at the top of its range.
 """
 function recosting_changes()
     changes = []
@@ -3588,8 +3555,8 @@ function recosting_changes()
         push!(changes, (string(entry.input), argmax(abs ∘ first, bounds)...))
     end
     service = assumptions.entries[:kite_out_of_service]
-    push!(changes, ("kite_out_of_service", service.high / service.value - 1,
-        with_value(assumptions, :kite_out_of_service, service.high)))
+    push!(changes, ("kite_out_of_service", service.today / service.value - 1,
+        with_value(assumptions, :kite_out_of_service, service.today)))
     price = canopy_price_at(:high)
     push!(changes, ("canopy_price", price / reference_canopy_price(assumptions) - 1,
         at_canopy_price(price)))
