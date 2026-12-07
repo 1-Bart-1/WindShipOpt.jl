@@ -34,11 +34,13 @@ poll_seconds(::SlurmJobs) = 60.0
     cluster_settings(fidelity=:final)
 
 The Slurm settings of a paper run at `fidelity` on a cluster, from scripts/cluster.toml:
-those of its `smoke` table in place of the others for a smoke run.
+those of its `innovation` table in place of the others where the environment variable
+`CLUSTER_ACCOUNT` is `innovation`, and then those of its `smoke` table for a smoke run.
 """
 function cluster_settings(fidelity=:final)
     settings = TOML.parsefile(joinpath(@__DIR__, "cluster.toml"))
-    smoke = pop!(settings, "smoke")
+    smoke, innovation = pop!(settings, "smoke"), pop!(settings, "innovation")
+    get(ENV, "CLUSTER_ACCOUNT", "") == "innovation" && merge!(settings, innovation)
     return fidelity == :smoke ? merge(settings, smoke) : settings
 end
 
@@ -70,8 +72,8 @@ function write_batch(cases, directories, departures)
     path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
         content_hash((directories, run.record["git_commit"])), ".bin"))
     isfile(path) && return path
-    record = Dict("git_commit" => run.record["git_commit"],
-        "git_dirty" => run.record["git_dirty"])
+    record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
+        run.record)
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
         directories, departures))
     return path

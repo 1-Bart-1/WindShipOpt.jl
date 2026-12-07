@@ -12,6 +12,13 @@ wall_time = "01:00:00" # wall time of each job computing round trips, hours:minu
 jobs = 256 # [-] jobs running at once, the run's own included
 retries = 2 # [-] launches in a row of a job that kept nothing new, before the run stops
 
+[innovation] # settings that take the place of those above where CLUSTER_ACCOUNT=innovation
+account = "innovation"
+run_wall_time = "24:00:00"
+cores = 64
+wall_time = "04:00:00"
+jobs = 4
+
 [smoke] # settings a smoke run takes in place of those above
 run_wall_time = "00:05:00"
 cores = 2
