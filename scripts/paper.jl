@@ -86,7 +86,6 @@ study_table_steps() = unique(reduce(vcat, values(study_tables)))
 "steps packing the run's results into the companion website's data, after the others"
 site_steps = [:explorer => explorer_data, :grids => grids_data]
 
-
 "figure and table steps, each reading the data files and writing one output"
 output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
     :capital => capital_figure, :patterns_figure => pattern_figure,
@@ -142,9 +141,9 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
 Run the named steps, or every data step of the results, every figure and table step and
 then every site step when no name is given, at `fidelity` (:draft, :final, or :smoke,
 which runs no figure or table step); `:data`, `:figures` and `:site` run all steps of that
-kind. Any step but figures and tables alone
-runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
-this git branch, false none, and nothing asks on stdin. Every step but the force limit step
+kind. Any step but figures and tables alone runs in a new or resumed run: `resume` true
+takes the latest unfinished run at `fidelity` on this git branch, false none, and nothing
+asks on stdin. Every step but the force limit step
 runs on the kite force limit that step chose ([`step_assumptions`](@ref)).
 Steps that run has done are skipped, and it counts as finished once every data and site
 step asked of it is done. A figure or table step that fails leaves the others to run, and

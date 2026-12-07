@@ -3891,7 +3891,7 @@ end
     @test routed(:draft) == final[1:2:end]
 end
 
-@testset "a smoke run sweeps the first of each list a step loops over, others all of it" begin
+@testset "a smoke run sweeps the first of each list a step loops over, others all" begin
     lengths = (85.0, 140.0, 200.0)
     PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
     @test PaperRuns.smoke_cut(lengths) == [85.0]

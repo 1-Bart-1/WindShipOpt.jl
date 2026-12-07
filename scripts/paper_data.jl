@@ -927,8 +927,8 @@ function designs_data()
     rigid = with_value(assumptions, :kite_flight_drag, 0.0)
     cases = []
     for length in smoke_cut((85.0, 110.0, 140.0, 170.0, 200.0)),
-        drive in smoke_cut(study_drives), area in smoke_cut((0.0, 400.0, 800.0, 1600.0,
-            3200.0, 6400.0))
+        drive in smoke_cut(study_drives),
+        area in smoke_cut((0.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0))
 
         push!(cases, trip_case(ShipDesign(drive, length; kite_area=area); scenario="base"))
     end
@@ -2086,8 +2086,9 @@ function write_forecast_error(name, corridors...)
     points = unique(vcat([vec(collect(zip(corridor.lat, corridor.lon)))
                           for corridor in corridors]...))
     leads = 6.0:6.0:384.0
+    issued = smoke_cut(1:WindShipOpt.issue_count(forecast_archive.wind))
     issues = [Threads.@spawn issue_forecast_errors(weather, forecast_archive, issue, points,
-                  leads) for issue in smoke_cut(1:WindShipOpt.issue_count(forecast_archive.wind))]
+                  leads) for issue in issued]
     totals, counts = reduce(.+, fetch.(issues))
     open(run_file(name), "w") do io
         println(io, join(("lead_days", forecast_error_columns...), ","))
