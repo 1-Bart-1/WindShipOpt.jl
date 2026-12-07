@@ -18,6 +18,10 @@ smoke_weather_days = 300
 "days of daily forecasts from the last day of 2016"
 smoke_forecast_days = 75
 
+"share [-] of the synthetic weather's wind the stand-in blows, short of the gales in which a
+rotor ship cannot hold its lowest speed"
+smoke_wind_scale = 0.8
+
 "latitudes and longitudes [deg] of every field, ERA5's wind grid"
 smoke_grid = (lats=collect(-34.5:1.5:55.5), lons=collect(-99.0:1.5:9.0))
 
@@ -75,12 +79,13 @@ end
     synthetic_field(weather, name, time; error=0.0)
 
 Matrix over the (lon, lat) cells of `smoke_grid` of the variable `name` of `weather` at
-`time` [h], with `error` [m/s] added to the east wind; waves are NaN on land.
+`time` [h], its wind scaled by `smoke_wind_scale`, with `error` [m/s] added to the east
+wind; waves are NaN on land.
 """
 function synthetic_field(weather, name, time; error=0.0)
     mask = north_atlantic_mask()
     return [begin
-                east, north = wind(weather, lat, lon, time)
+                east, north = smoke_wind_scale .* wind(weather, lat, lon, time)
                 wave = name in ("direction", "height", "period") ||
                        startswith(name, "direction_")
                 wave && WindShipOpt.is_land(mask, lat, lon) ? NaN :
