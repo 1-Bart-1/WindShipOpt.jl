@@ -3910,17 +3910,6 @@ end
     @test PaperRuns.smoke_cut(lengths) == lengths
 end
 
-@testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
-    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
-    @test PaperRuns.corridor_scale() == 4.0
-    in_force(fidelity) =
-        PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
-    @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()
-    @test in_force(:final) == WindShipOpt.RouterSettings()
-    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
-    @test PaperRuns.corridor_scale() == 1.0
-end
-
 @testset "a smoke run's results are stored apart from a draft or final run's" begin
     arguments = (:caribbean, "kite", 800.0)
     PaperRuns.paper_run = PaperRuns.PaperRun(:final)
@@ -3929,6 +3918,7 @@ end
         PaperRuns.content_hash((:sum, arguments, PaperRuns.weather_name)))
     PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
     @test PaperRuns.result_directory(sum, arguments) != final
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
 end
 
 @testset "a smoke run sails the first departure alone, in the sensitivity study too" begin
@@ -3937,6 +3927,7 @@ end
     PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
     @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() == [0.0]
     @eval PaperRuns paper_departures = $departures
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
 end
 
 """
@@ -5460,6 +5451,17 @@ include(joinpath(pkgdir(WindShipOpt), "scripts", "size_search.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_tables.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "passages_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "explorer_data.jl"))
+end
+
+@testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    @test PaperData.corridor_scale() == 4.0
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test PaperData.corridor_scale() == 1.0
+    in_force(fidelity) =
+        PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
+    @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()
+    @test in_force(:final) == WindShipOpt.ROUTER_SETTINGS[]
 end
 
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin

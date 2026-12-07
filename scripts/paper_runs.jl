@@ -174,14 +174,6 @@ The `values` a step loops over: all of them, or in a smoke run the first alone.
 """
 smoke_cut(values) = paper_run.fidelity == :smoke ? first(values, 1) : values
 
-"""
-    corridor_scale()
-
-Scale of the corridors the run in use routes its passages on: four times coarser in a
-smoke run, which tries code rather than computing results.
-"""
-corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
-
 "router settings of a smoke run: coarser time bins, weather samples and speeds"
 smoke_router = RouterSettings(; time_step=6.0, edge_sample_hours=6.0,
     routing_speeds=13, search_speed_stride=4, final_time_step=1.0,

@@ -13,6 +13,14 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
+    corridor_scale()
+
+Scale of the corridors the run in use routes its passages on: four times coarser in a
+smoke run, which tries code rather than computing results.
+"""
+corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
+
+"""
     trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
