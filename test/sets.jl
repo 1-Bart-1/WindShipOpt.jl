@@ -3910,6 +3910,16 @@ end
     @test PaperRuns.corridor_scale() == 1.0
 end
 
+@testset "a smoke run's results are stored apart from a draft or final run's" begin
+    arguments = (:caribbean, "kite", 800.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+    final = PaperRuns.result_directory(sum, arguments)
+    @test final == joinpath(PaperRuns.cases_directory,
+        PaperRuns.content_hash((:sum, arguments, PaperRuns.weather_name)))
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.result_directory(sum, arguments) != final
+end
+
 @testset "a smoke run sails the first departure alone, in the sensitivity study too" begin
     departures = PaperRuns.paper_departures
     @eval PaperRuns paper_departures = collect(0.0:24.0:(71 * 24.0))
@@ -6652,6 +6662,15 @@ end
     azimuths = [first(PaperData.ship_frame_position(radial, deg2rad(90.0), 1))
                 for radial in cycle.radials]
     @test all(azimuth < 0 for azimuth in azimuths)
+end
+
+@testset "a smoke run's site draws the kite's patterns at one wind and side weight" begin
+    rig = (; wind_speeds=[6.0, 9.0, 12.0], courses=[0.5, 1.5], side_weights=[0.0, 0.5])
+    @test PaperData.pattern_grid(rig) == (rig.wind_speeds, rig.courses, rig.side_weights)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    grid = PaperData.pattern_grid(rig)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test grid == ([9.0], rig.courses, [0.0])
 end
 
 @testset "a kite held still upwind is exported as one sample, its nose into the wind" begin

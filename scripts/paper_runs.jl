@@ -899,6 +899,19 @@ function check_final_processor()
 end
 
 """
+    result_directory(compute, arguments)
+
+Case-store directory of `compute(arguments...)` for the run in use ([`stored_results`]
+(@ref)): by the name of `compute`, its arguments and the weather, and apart in a smoke run,
+which routes coarsely ([`corridor_scale`](@ref)).
+"""
+function result_directory(compute, arguments)
+    smoke = paper_run.fidelity == :smoke ? (:smoke,) : ()
+    return joinpath(cases_directory,
+        content_hash((nameof(compute), arguments, weather_name, smoke...)))
+end
+
+"""
     stored_results(compute, cases, reading)
 
 `compute(arguments...)` for the `arguments` of each of `cases`, taken from the case store
@@ -909,9 +922,7 @@ read, which the step in progress then reads.
 """
 function stored_results(compute, cases, reading)
     model = stored_model(paper_run.definitions, [nameof(compute)])
-    directories = [joinpath(cases_directory,
-                       content_hash((nameof(compute), arguments, weather_name)))
-                   for arguments in cases]
+    directories = [result_directory(compute, arguments) for arguments in cases]
     note_stores(paper_run, directories, model)
     entries = Any[own_entry(directory, reading, model) for directory in directories]
     computed = findall(ismissing, entries)
