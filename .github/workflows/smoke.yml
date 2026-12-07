@@ -8,7 +8,7 @@
 name: Smoke run
 on:
   push:
-    branches: [main]
+    branches: [main, agent/777-smoke-test-the-cluster-run-on-current-ma]
     paths:
       - 'src/**'
       - 'scripts/**'
