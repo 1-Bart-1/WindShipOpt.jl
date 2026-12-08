@@ -44,6 +44,7 @@
 
 ### Fixed
 
+- Two processes computing the same kite pattern table at once, as when one takes over a lock it judges stale on a busy machine or a cluster, both end with the table: one no longer fails because the other, finishing first, removed the columns it was writing.
 - A smoke run keeps the results of the steps it computes in its own process (the site's passages and wind-angle sums among them) apart from a draft or final run's, which it would otherwise feed its coarse routing.
 - The flight table leaves the kite's mean thrust blank in a band of true wind angle where it was never up, rather than failing to draw.
 - A paper run no longer stops at the abatement study, which sails the VTOL and LEI kites from 100 m² up to their largest size; at the wind-angle study where a rig's every round trip fails, whose cost per hour is then NaN; at the recosting bias, which measured the canopy price at the top of a range it no longer has and now takes the highest price the canopy price sweep recosts; or at the site's explorer, which in a smoke run takes the fleet to be the one class its class study sails.

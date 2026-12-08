@@ -736,6 +736,18 @@ end
     @test readdir(dirname(path)) == ["table.bin"]
 end
 
+@testset "a process whose columns go as another finishes the table keeps that table" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    path = joinpath(mktempdir(), "table.bin")
+    computing = Threads.@spawn WindShipOpt.load_pattern_table(model, max_force,
+        assumptions, [7.3], deg2rad.([60.0, 90.0]), [0.0], path)
+    timedwait(() -> isdir("$path.columns"), 60.0; pollint=0.01)
+    stored = fill(WindShipOpt.PatternForce((1.0, 2.0, 3.0), 4.0, 5.0), 1, 2, 1)
+    WindShipOpt.write_pattern_table(path, stored)
+    rm("$path.columns"; recursive=true)
+    @test fetch(computing) == stored
+end
+
 @testset "a pattern table cut off mid-way keeps its solved columns and goes on" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     columns = joinpath(mktempdir(), "table.bin.columns")
