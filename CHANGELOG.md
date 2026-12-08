@@ -42,6 +42,7 @@
 
 ### Fixed
 
+- Two processes computing the same kite pattern table at once, as when one takes over a lock it judges stale on a busy machine or a cluster, both end with the table: one no longer fails because the other, finishing first, removed the columns it was writing.
 - The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.
 - `WindShipOpt.csv_fields` keeps an empty last field of a CSV line instead of dropping it.
