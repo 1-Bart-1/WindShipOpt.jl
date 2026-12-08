@@ -4,6 +4,7 @@
 
 ### Added
 
+- A smoke run (`bin/smoke`, `bin/cluster submit smoke`) runs every data step of a final run, each once at its smallest size: one departure, the first of each list a step loops over with every rig kept, and each size search at the one size nearest its guess. It was the class study on one ship alone. It routes on coarse corridors and router settings. `bin/smoke` starts Julia once: the run job is no longer cut every five minutes, and it routes its round trips in its own process rather than in computing jobs that each start Julia and compile the routing again. CI runs it on every push to main that changes `src/` or `scripts/`, as a check on the commit a final run is submitted on only once it passed, on a stand-in weather `scripts/smoke_weather.jl` writes in ERA5's format.
 - The companion site's kite view shows the wind the kite flies in: streaks drift past the kite with its own apparent wind, the wind the ship feels less the kite's own velocity, so the kite is seen to face into them as it flies its pattern. Both 3D views draw their streaks the same way, now thicker and in a mid tone that reads on the sky and the sea.
 - The paper maps what each part of the model rests on, rig by rig: full-scale data, a towing tank or wind tunnel, CFD or first principles alone, with goals and estimates marked, the sizes each check measured beside the sizes the results use, and how far each part's inputs move the saving. `data/checks.csv` holds every check with its level and the sizes it covers, and both the evidence figure and the validation table are written from it, which now gives each check's sizes and level and lists the parts with no check.
 - The companion site's passage page saves the passage it shows as a video for sharing: a 1920 by 1080 MP4 at 30 frames per second from departure to arrival, at the reader's rig, route, departure, direction and 3D views, with its title, caption, legends and the fuel energy the rig saves, drawn one frame at a time in the browser. The passage files record each leg's fuel energy and the ship's fuel.
@@ -43,6 +44,10 @@
 
 ### Fixed
 
+- A smoke run keeps the results of the steps it computes in its own process (the site's passages and wind-angle sums among them) apart from a draft or final run's, which it would otherwise feed its coarse routing.
+- The flight table leaves the kite's mean thrust blank in a band of true wind angle where it was never up, rather than failing to draw.
+- A paper run no longer stops at the abatement study, which sails the VTOL and LEI kites from 100 m² up to their largest size; at the wind-angle study where a rig's every round trip fails, whose cost per hour is then NaN; at the recosting bias, which measured the canopy price at the top of a range it no longer has and now takes the highest price the canopy price sweep recosts; or at the site's explorer, which in a smoke run takes the fleet to be the one class its class study sails.
+- `bin/weather` fetches the NOAA buoy records the paper checks ERA5 against into `output/ndbc/`, so a cluster run, whose jobs have no internet, draws the ERA5-against-buoys numbers and figure; drawing them downloaded the records.
 - The paper's forecast figure scores and draws the wave height's error and weight only at the leads where both the wave forecast and ERA5 store a wave field, every 12 hours, instead of also at the leads between, where both were interpolated in time and the error came out lower, so every wave line zig-zagged; forecast_error.csv gives NaN for the wave columns at those leads.
 - `WindShipOpt.delivered_thrust` gives no thrust for no delivered power, instead of NaN.
 - `WindShipOpt.csv_fields` keeps an empty last field of a CSV line instead of dropping it.

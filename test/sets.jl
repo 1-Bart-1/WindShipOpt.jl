@@ -3047,22 +3047,7 @@ end
     @test WindShipOpt.near_land(mask, 15.0, -26.0, clearance)
 end
 
-"""
-    write_fields(directory, values, steps, grid)
-
-Fields `values(name)` of `steps` stored times each, a (lon, lat) matrix per time, written to
-`directory` with `grid` as its `grid.toml`, in the type of the first matrix.
-"""
-function write_fields(directory, values, steps, grid)
-    mkpath(directory)
-    open(io -> WindShipOpt.TOML.print(io, grid), joinpath(directory, "grid.toml"), "w")
-    for name in grid["variables"]
-        extension = eltype(values(name, 1)) == Float16 ? "f16" : "f32"
-        open(joinpath(directory, "$name.$extension"), "w") do io
-            foreach(step -> write(io, values(name, step)), 1:steps)
-        end
-    end
-end
+include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
 
 """
 ERA5 of steady wind and waves on a 2 by 2 grid from 2017-12-29, the east wind rising, the
@@ -3916,6 +3901,34 @@ end
     @test routed(:draft) == final[1:2:end]
 end
 
+@testset "a smoke run sweeps the first of each list a step loops over, others all" begin
+    lengths = (85.0, 140.0, 200.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.smoke_cut(lengths) == [85.0]
+    PaperRuns.paper_run = PaperRuns.PaperRun(:draft)
+    @test PaperRuns.smoke_cut(lengths) == lengths
+end
+
+@testset "a smoke run's results are stored apart from a draft or final run's" begin
+    arguments = (:caribbean, "kite", 800.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+    final = PaperRuns.result_directory(sum, arguments)
+    @test final == joinpath(PaperRuns.cases_directory,
+        PaperRuns.content_hash((:sum, arguments, PaperRuns.weather_name)))
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.result_directory(sum, arguments) != final
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+end
+
+@testset "a smoke run sails the first departure alone, in the sensitivity study too" begin
+    departures = PaperRuns.paper_departures
+    @eval PaperRuns paper_departures = collect(0.0:24.0:(71 * 24.0))
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() == [0.0]
+    @eval PaperRuns paper_departures = $departures
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+end
+
 """
     written_run(name; fidelity=:draft, finished="", commit="c", branch=<this branch>,
         steps=String[], fields...)
@@ -4169,6 +4182,22 @@ end
     @test !haskey(jobs.launches, 3) && left.computed[] == 2
 end
 
+@testset "a run beside bin/local_slurm routes its jobs in tasks of its own process" begin
+    settings = Dict{String, Any}("jobs" => 4, "cores" => 2, "retries" => 0)
+    withenv("LOCAL_SLURM" => mktempdir()) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.LocalJobs
+    end
+    withenv("LOCAL_SLURM" => nothing) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.SlurmJobs
+        @test isnothing(PaperRuns.case_jobs_of(merge(settings, Dict("jobs" => 1))))
+    end
+    jobs = PaperRuns.LocalJobs(settings)
+    @test isnothing(PaperRuns.left_running(jobs, "batch.bin", 1))
+    failed = Threads.@spawn error("routing failed")
+    timedwait(() -> istaskdone(failed), 60)
+    @test_throws TaskFailedException PaperRuns.running(jobs, [failed])
+end
+
 @testset "a shard holds the departures of a few cases, each departure in one shard" begin
     batch = (; cases=handed_cases, departures=[24.0, 48.0, 72.0])
     shards = [PaperRuns.shard_departures(batch, shard, 4) for shard in 1:4]
@@ -4378,9 +4407,9 @@ end
     end
 end
 
-@testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
+@testset "a smoke run's jobs are cut within half an hour, a final run's within hours" begin
     smoke, final = slurm_commands(:smoke), slurm_commands(:final)
-    @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
+    @test all(sbatch_seconds.(values(smoke)) .<= 30 * 60)
     @test all(sbatch_seconds.(values(final)) .>= 3600)
 end
 
@@ -5406,11 +5435,23 @@ end
 module PaperData
 using Printf, Statistics, WindShipOpt
 assumptions = Main.assumptions
+paper_run = (; fidelity=:final)
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "size_search.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_tables.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "passages_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "explorer_data.jl"))
+end
+
+@testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    @test PaperData.corridor_scale() == 4.0
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test PaperData.corridor_scale() == 1.0
+    in_force(fidelity) =
+        PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
+    @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()
+    @test in_force(:final) == WindShipOpt.ROUTER_SETTINGS[]
 end
 
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
@@ -5835,6 +5876,28 @@ end
     @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
     @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
     @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
+@testset "the recosting bias is measured at the top canopy price the sweep recosts" begin
+    changes = Dict(name => change for (name, change, _) in PaperData.recosting_changes())
+    base = PaperData.reference_canopy_price(assumptions)
+    @test changes["canopy_price"] ≈ maximum(PaperData.canopy_prices()) / base - 1
+end
+
+@testset "a rig whose every round trip fails has no cost per hour at sea" begin
+    ship = Ship(ShipDesign(:ammonia, 140.0; rotor_area=400.0), assumptions)
+    bare = Ship(ShipDesign(:ammonia, 140.0), assumptions)
+    @test isnan(PaperData.rig_cost_per_hour(ship, bare, [], assumptions))
+end
+
+@testset "the abatement study sails every rig, each up to its largest size" begin
+    hull = Hull(ship_classes()["Kamsarmax bulk carrier"], assumptions)
+    sizes = PaperData.abatement_sizes(hull)
+    @test issetequal(keys(sizes), PaperData.all_rigs)
+    for rig in PaperData.rig_names
+        @test !isempty(sizes[rig])
+        @test maximum(sizes[rig]) <= PaperData.largest_rig_area(rig, hull)
+    end
 end
 
 @testset "the development table shows every input of the development study" begin
@@ -6388,6 +6451,23 @@ end
     @test count(==("none"), bands) == length(bands) - 2
 end
 
+@testset "the flight table's thrust is blank where the kite was never up" begin
+    table = Dict{String, Vector}("flying" => [0.0, 2.0], "thrust_hours" => [0.0, 300.0])
+    @test PaperData.mean_thrust(table, [1]) == "--"
+    @test PaperData.mean_thrust(table, [1, 2]) == "\\(150\\)"
+end
+
+@testset "a smoke run's fleet is the one class its class study sails" begin
+    (; table, class, drive) = market_class_table()
+    held = findall(==(class), table["class"])
+    alone = Dict{String, Vector}(name => column[held] for (name, column) in table)
+    @test_throws ArgumentError PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test !isempty(cells) && all(cell -> cell.class == class, cells)
+end
+
 @testset "a run of three rigs leads and sums over those three alone" begin
     (; table, class, drive) = market_class_table()
     held = findall(in(("none", "kite", "wings", "rotors")), table["rig"])
@@ -6598,6 +6678,15 @@ end
     @test all(azimuth < 0 for azimuth in azimuths)
 end
 
+@testset "a smoke run's site draws the kite's patterns at one wind and side weight" begin
+    rig = (; wind_speeds=[6.0, 9.0, 12.0], courses=[0.5, 1.5], side_weights=[0.0, 0.5])
+    @test PaperData.pattern_grid(rig) == (rig.wind_speeds, rig.courses, rig.side_weights)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    grid = PaperData.pattern_grid(rig)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test grid == ([9.0], rig.courses, [0.0])
+end
+
 @testset "a kite held still upwind is exported as one sample, its nose into the wind" begin
     model, max_force, _ = WindShipOpt.kite_model(500.0, assumptions[:kite_aspect_ratio],
         assumptions)
@@ -6696,6 +6785,28 @@ fake_search(key, grid, guess) =
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
     @test any(isnothing, trips) == any(case -> case.area < 700, cases)
+end
+
+@testset "a smoke run's size search tries only the size nearest its guess" begin
+    grid = PaperData.size_grid(500.0, 64000.0)
+    @test PaperData.searched_grid((500.0, 64000.0), 3000.0) == grid
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    smoke = PaperData.searched_grid((500.0, 64000.0), 3000.0)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test smoke == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    found = PaperData.search_sizes!([], [], Dict(:kite => fake_search(:kite, smoke, 3000.0));
+        routed=costed((key, area) -> area))
+    @test found[:kite] == only(smoke)
+end
+
+@testset "a smoke run pairs the kite and rotors on its class study's one ship" begin
+    table = Dict("class" => ["general cargo coaster", "general cargo coaster"],
+        "route" => ["bilbao", "bilbao"], "drive" => ["ammonia", "ammonia"],
+        "rig" => ["none", "kite"])
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.pair_cells(table)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test cells == [("general cargo coaster", "bilbao", "ammonia")]
 end
 
 @testset "a kite over rotors is sized area by area until neither area alone gains" begin

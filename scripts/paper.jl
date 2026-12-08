@@ -27,7 +27,6 @@
 # pack the run's results into the companion website's data in the run directory, routing
 # nothing of their own. The LaTeX build is separate.
 using CairoMakie
-using Downloads
 
 include("trips.jl")
 include("map_plotting.jl")
@@ -42,6 +41,7 @@ include("paper_figures.jl")
 include("paper_drawings.jl")
 include("hull_drawing.jl")
 include("router_figures.jl")
+include("download_buoys.jl")
 include("paper_tables.jl")
 include("run_releases.jl")
 include("github_releases.jl")
@@ -84,9 +84,6 @@ study_table_steps() = unique(reduce(vcat, values(study_tables)))
 
 "steps packing the run's results into the companion website's data, after the others"
 site_steps = [:explorer => explorer_data, :grids => grids_data]
-
-"steps of a smoke run: the class study on its one ship, then the site steps"
-smoke_steps = [:classes => classes_data; site_steps]
 
 "figure and table steps, each reading the data files and writing one output"
 output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
@@ -140,26 +137,25 @@ output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,
 """
     paper(names...; fidelity, resume=nothing, only=nothing, source=nothing)
 
-Run the named steps, or every data step of the results, every figure and table step and
-then every site step when no name is given, at `fidelity` (:draft, :final, or :smoke,
-whose steps are [`smoke_steps`](@ref)); `:data`,
+Run the named steps, or every data step of the results, every figure and table step and then
+every site step when no name is given, at `fidelity` (:draft, :final, or :smoke, which runs
+no figure or table step and routes coarsely, [`fidelity_routing`](@ref)); `:data`,
 `:figures` and `:site` run all steps of that kind. Any step but figures and tables alone
 runs in a new or resumed run: `resume` true takes the latest unfinished run at `fidelity` on
 this git branch, false none, and nothing asks on stdin. Every step but the force limit step
-runs on the kite force limit that step chose ([`step_assumptions`](@ref)).
-Steps that run has done are skipped, and it counts as finished once every data and site
-step asked of it is done. A figure or table step that fails leaves the others to run, and
-the call ends with an error naming each that failed and why. Round trips the case store
-holds for the code and inputs are reused. A draft with `only`, labels and their values such
-as `(class="handysize", route=:caribbean)`, computes only the cases carrying them and keeps
-the latest stored round trip of the others, of any code. A final run errors on a dirty tree
-or unpushed commit. Figure and table steps alone read the run named `source`, such as
-"2026-11-20T2000", before any other. A draft or final run outside a Slurm job goes to its
-commit's GitHub release every hour while it runs and once it ends ([`keep_paper_run`]
-(@ref)).
+runs on the kite force limit that step chose ([`step_assumptions`](@ref)). Steps that run
+has done are skipped, and it counts as finished once every data and site step asked of it is
+done. A figure or table step that fails leaves the others to run, and the call ends with an
+error naming each that failed and why. Round trips the case store holds for the code and
+inputs are reused. A draft with `only`, labels and their values such as `(class="handysize",
+route=:caribbean)`, computes only the cases carrying them and keeps the latest stored round
+trip of the others, of any code. A final run errors on a dirty tree or unpushed commit.
+Figure and table steps alone read the run named `source`, such as "2026-11-20T2000", before
+any other. A draft or final run outside a Slurm job goes to its commit's GitHub release
+every hour while it runs and once it ends ([`keep_paper_run`](@ref)).
 """
 function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=nothing)
-    steps = isempty(names) ? fidelity == :smoke ? smoke_steps :
+    steps = isempty(names) ? fidelity == :smoke ? [data_steps; site_steps] :
                              [data_steps; output_steps; site_steps] :
             [step for name in names for step in selected_steps(name)]
     # a cluster's jobs reach no internet; bin/runs keep pushes their runs from outside
@@ -167,8 +163,10 @@ function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=
     hourly = Timer(_ -> kept && keep_paper_run(), 3600; interval=3600)
     base = assumptions
     failed = try
-        run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
-            only, source, assumptions_of=step_assumptions)
+        fidelity_routing(fidelity) do
+            run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
+                only, source, assumptions_of=step_assumptions)
+        end
     finally
         close(hourly)
         global assumptions = base

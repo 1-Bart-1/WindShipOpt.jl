@@ -20,7 +20,7 @@ wall_time = "04:00:00"
 jobs = 4
 
 [smoke] # settings a smoke run takes in place of those above
-run_wall_time = "00:05:00"
+run_wall_time = "00:20:00"
 cores = 2
 wall_time = "00:03:00"
 jobs = 4

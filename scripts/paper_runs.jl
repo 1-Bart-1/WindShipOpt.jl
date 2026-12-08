@@ -10,7 +10,7 @@ using Dates
 using Serialization
 using TOML
 using YAML
-using WindShipOpt: inputs_read, tables_used
+using WindShipOpt: RouterSettings, inputs_read, tables_used, with_router_settings
 
 include("step_code.jl")
 include("case_jobs.jl")
@@ -18,12 +18,13 @@ include("case_jobs.jl")
 """
 Settings of each fidelity of the paper: the step through `paper_departures` of the
 departures sampled, that step in the sensitivity study, and the labels of the ships the
-class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
+class study sails, nothing for all; a smoke run tries a cluster's path on every data step
+at its smallest size ([`smoke_cut`](@ref)), on the first departure alone.
 """
 fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
     :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
-    :smoke => (departure_step=12, sensitivity_departure_step=12,
-        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
+    :smoke => (departure_step=typemax(Int), sensitivity_departure_step=typemax(Int),
+        ships=(class="general cargo coaster", drive=:ammonia, route=:bilbao)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -165,6 +166,27 @@ The departures the studies average over: every `departure_step`-th one of
 """
 sampled_departures(fidelity=paper_run.fidelity) =
     paper_departures[1:fidelities[fidelity].departure_step:end]
+
+"""
+    smoke_cut(values)
+
+The `values` a step loops over: all of them, or in a smoke run the first alone.
+"""
+smoke_cut(values) = paper_run.fidelity == :smoke ? first(values, 1) : values
+
+"router settings of a smoke run: coarser time bins, weather samples and speeds"
+smoke_router = RouterSettings(; time_step=6.0, edge_sample_hours=6.0,
+    routing_speeds=13, search_speed_stride=4, final_time_step=1.0,
+    weighed_final_time_step=1.0)
+
+"""
+    fidelity_routing(call, fidelity)
+
+The result of `call()` with the router settings of a run at `fidelity` in force: a smoke
+run's [`smoke_router`](@ref), else those in force already.
+"""
+fidelity_routing(call, fidelity) =
+    fidelity == :smoke ? with_router_settings(call, smoke_router) : call()
 
 """
     sensitivity_departures()
@@ -869,6 +891,19 @@ function check_final_processor()
 end
 
 """
+    result_directory(compute, arguments)
+
+Case-store directory of `compute(arguments...)` for the run in use, as
+[`stored_results`](@ref) keeps it: by the name of `compute`, its arguments and the weather,
+and apart in a smoke run, which routes coarsely ([`corridor_scale`](@ref)).
+"""
+function result_directory(compute, arguments)
+    smoke = paper_run.fidelity == :smoke ? (:smoke,) : ()
+    return joinpath(cases_directory,
+        content_hash((nameof(compute), arguments, weather_name, smoke...)))
+end
+
+"""
     stored_results(compute, cases, reading)
 
 `compute(arguments...)` for the `arguments` of each of `cases`, taken from the case store
@@ -879,9 +914,7 @@ read, which the step in progress then reads.
 """
 function stored_results(compute, cases, reading)
     model = stored_model(paper_run.definitions, [nameof(compute)])
-    directories = [joinpath(cases_directory,
-                       content_hash((nameof(compute), arguments, weather_name)))
-                   for arguments in cases]
+    directories = [result_directory(compute, arguments) for arguments in cases]
     note_stores(paper_run, directories, model)
     entries = Any[own_entry(directory, reading, model) for directory in directories]
     computed = findall(ismissing, entries)

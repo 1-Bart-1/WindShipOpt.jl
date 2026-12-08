@@ -13,16 +13,26 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
+    corridor_scale()
+
+Scale of the corridors the run in use routes its passages on: four times coarser in a
+smoke run, which tries code rather than computing results.
+"""
+corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
+
+"""
     trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
-corridor `scale`, with perfect foresight where `forecast` is false and otherwise re-planned
-daily on what [`forecast_source`](@ref) gives for it, holding `held_knots` [kn] or with
-speed set by cost where `nothing`, tagged with `labels` for the output. With `paths`, the
-outbound and return corridors of the shortest course, in place of those of `route`.
+corridor `scale` ([`corridor_scale`](@ref)), with perfect foresight where `forecast` is
+false and otherwise re-planned daily on what [`forecast_source`](@ref) gives for it,
+holding `held_knots` [kn] or with speed set by cost where `nothing`, tagged with `labels`
+for the output. With `paths`, the outbound and return corridors of the shortest course,
+in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=1.0, forecast=false, held_knots=nothing, paths=nothing, labels...)
+        scale=corridor_scale(), forecast=false, held_knots=nothing, paths=nothing,
+        labels...)
     course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
         corridors=isnothing(paths) ? corridors(route, scale) : paths, forecast, held_knots)
@@ -448,8 +458,8 @@ function situation_cases(ship, route, drive, input)
     values, rigs = input == :base ? ((0.0,), all_rigs) : situation_inputs[input]
     hull = study_hull(ship)
     cases = []
-    for value in values, rig in rigs
-        for area in (rig == "none" ? (0.0,) : situation_sizes[ship][rig])
+    for value in smoke_cut(values), rig in rigs
+        for area in (rig == "none" ? (0.0,) : smoke_cut(situation_sizes[ship][rig]))
             push!(cases, trip_case(ShipDesign(drive, hull; rig_size(rig, area)...);
                 assumptions=situation_assumptions(input, value), route, ship, drive, input,
                 value, rig, area))
@@ -467,7 +477,7 @@ situations.csv.
 """
 function situations_data()
     inputs = Dict{Tuple, Vector{Symbol}}()
-    for (ship, route, drive, names) in situation_studies
+    for (ship, route, drive, names) in smoke_cut(situation_studies)
         append!(get!(inputs, (ship, route, drive), [:base]), names)
     end
     cases = [case for ((ship, route, drive), names) in inputs for input in names
@@ -558,7 +568,8 @@ function fuel_cases(classes, class, route)
     areas = fuel_sizes(classes, class.name, route)
     return [class_case(class, drive, rig, areas[rig], route;
                 assumptions=situation_assumptions(input, value), input, value)
-            for (input, drive) in fuel_drives for value in swept_values(input)
+            for (input, drive) in smoke_cut(fuel_drives)
+            for value in smoke_cut(swept_values(input))
             for rig in all_rigs]
 end
 
@@ -570,7 +581,7 @@ The fuel study: the cost of every case of [`fuel_cases`](@ref) on each ship of
 """
 function fuels_data()
     classes = read_classes(data_file("classes.csv"))
-    cases = [case for (name, route) in fuel_ships
+    cases = [case for (name, route) in smoke_cut(fuel_ships)
              for case in fuel_cases(classes, ship_classes()[name], route)]
     write_trips("fuels.csv", cases, round_trips(cases, sampled_departures()), :class,
         :route, :drive, :input, :value, :rig, :area)
@@ -612,9 +623,11 @@ end
 
 Cost of the rig of `ship` per hour at sea [USD/h] over the round trips `legs`: the fixed
 annual cost it adds to the `bare` ship, spread over the round trips with their port
-calls, plus kite wear and launches; cargo lost to the rig's mass is left out.
+calls, plus kite wear and launches; cargo lost to the rig's mass is left out. NaN
+without a round trip.
 """
 function rig_cost_per_hour(ship, bare, legs, case_assumptions)
+    isempty(legs) && return NaN
     port_hours = 24case_assumptions[:port_time_per_call]
     sea_hours = sum(out.duration + back.duration for (out, back) in legs)
     hours = sea_hours + 2port_hours * length(legs)
@@ -667,7 +680,7 @@ where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back
 `nothing` if either leg fails.
 """
 function out_and_back(route_tables, name, departure, hourly; searched=false)
-    out_corridor, back_corridor = corridors(name)
+    out_corridor, back_corridor = corridors(name, corridor_scale())
     out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
                               (nothing, nothing)
     out = route(out_corridor, first(route_tables), weather, departure;
@@ -695,7 +708,8 @@ sea [USD/h]: wind_angle.csv; and the site's passages of these round trips
 ([`write_passages`](@ref)).
 """
 function wind_angle_data()
-    cases = vec([(name, rig, area) for name in route_names, (rig, area) in passage_rigs()])
+    cases = vec([(name, rig, area)
+                 for name in smoke_cut(route_names), (rig, area) in passage_rigs()])
     results = stored_results(angle_sums,
         [(case..., sampled_departures()) for case in cases], (; assumptions))
     open(run_file("wind_angle.csv"), "w") do io
@@ -739,7 +753,8 @@ each leg, in order: route_tracks.csv. Errors where a leg cannot be routed.
 """
 function route_tracks_data()
     kite_area = Dict(reference_rigs)["kite"]
-    cases = vec([(season, name, area) for season in track_seasons(), name in route_names,
+    cases = vec([(season, name, area)
+                 for season in smoke_cut(track_seasons()), name in smoke_cut(route_names),
                  area in (0.0, kite_area)])
     trips = stored_results(track_trip,
         [(name, area, departure) for ((_, departure), name, area) in cases],
@@ -771,7 +786,8 @@ function guadeloupe_passage(rig, area, departure)
     ship = Ship(passage_ship_design(rig, area), assumptions)
     table = PerformanceTable(ship, assumptions)
     hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
-    leg = route(first(corridors(:caribbean)), table, weather, departure; time_cost=hourly)
+    leg = route(first(corridors(:caribbean, corridor_scale())), table, weather, departure;
+        time_cost=hourly)
     isnothing(leg) && return nothing
     return (; leg, trace=LegTrace(table, leg, weather, departure))
 end
@@ -923,19 +939,21 @@ designs.csv.
 function designs_data()
     rigid = with_value(assumptions, :kite_flight_drag, 0.0)
     cases = []
-    for length in (85.0, 110.0, 140.0, 170.0, 200.0), drive in study_drives,
-        area in (0.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0)
+    for length in smoke_cut((85.0, 110.0, 140.0, 170.0, 200.0)),
+        drive in smoke_cut(study_drives),
+        area in smoke_cut((0.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0))
 
         push!(cases, trip_case(ShipDesign(drive, length; kite_area=area); scenario="base"))
     end
-    for length in (85.0, 140.0, 200.0), drive in study_drives,
+    for length in smoke_cut((85.0, 140.0, 200.0)), drive in smoke_cut(study_drives),
         (rig, areas) in (("wings", (400.0, 800.0, 1500.0, 3000.0)),
-            ("rotors", (200.0, 400.0, 800.0, 1600.0))), area in areas
+            ("rotors", (200.0, 400.0, 800.0, 1600.0))), area in smoke_cut(areas)
 
         push!(cases, trip_case(ShipDesign(drive, length; rig_size(rig, area)...);
             scenario="base"))
     end
-    for length in (140.0, 200.0), drive in (:vlsfo, :ammonia), area in (800.0, 3200.0)
+    for length in smoke_cut((140.0, 200.0)), drive in smoke_cut((:vlsfo, :ammonia)),
+        area in smoke_cut((800.0, 3200.0))
         push!(cases, trip_case(ShipDesign(drive, length; kite_area=area);
             assumptions=rigid, scenario="rigid"))
     end
@@ -980,8 +998,9 @@ function routes_data()
         ("wings", 1500.0), ("rotors", 400.0), ("rotors", 800.0)]
     cases = vec([trip_case(ShipDesign(drive, length; rig_size(rig, area)...); route=name,
                      drive, length, rig, area)
-                 for length in (85.0, 140.0, 200.0), drive in study_drives,
-                     (rig, area) in rigs, name in route_names])
+                 for length in smoke_cut((85.0, 140.0, 200.0)),
+                     drive in smoke_cut(study_drives), (rig, area) in rigs,
+                     name in smoke_cut(route_names)])
     trips = round_trips(cases, sampled_departures())
     labels = (:route, :drive, :length, :rig, :area)
     write_trips("routes.csv", cases, trips, labels...)
@@ -1646,15 +1665,16 @@ equally over the table's routes, the yearly cost `bill` [USD] of that work witho
 the row of the ship without a rig and of the best size of each rig the table holds, the
 [`pair_rig`](@ref) only where it was routed, their cost `savings` [%] and the cost of each
 of their `departures` by rig, `"none"` included, or nothing where the table holds no
-departures.
-Errors naming every class and route of `drive` the table lacks a result of another rig for.
+departures. Errors naming every class and route of `drive` the table lacks a result of
+another rig for; a smoke run, whose class study sails no fleet, takes the classes it holds.
 """
 function fleet_cells(table, drive)
     work, _ = fleet_work()
     ships = fleet_ships()
     routes = unique(table["route"])
+    classes = paper_run.fidelity == :smoke ? unique(table["class"]) : keys(work)
     cells, absent = [], String[]
-    for class in keys(work), route in routes
+    for class in classes, route in routes
         bare = cheapest_row(table, class, route, drive, "none")
         best = Dict(rig => cheapest_row(table, class, route, drive, rig)
                     for (_, rig) in study_rigs(table))
@@ -1814,6 +1834,17 @@ function searched_rigs!(cases, trips, ships, guess)
 end
 
 """
+    searched_grid(bounds, guess)
+
+Areas [m^2] a size search between the smallest and largest area of `bounds` tries: its
+[`size_grid`](@ref), or in a smoke run the one of them nearest `guess` [m^2].
+"""
+function searched_grid(bounds, guess)
+    grid = size_grid(bounds...)
+    return paper_run.fidelity == :smoke ? [grid[nearest_step(grid, guess)]] : grid
+end
+
+"""
     rig_search(key, bounds, guess)
 
 Size search of [`search_sizes!`](@ref) for the rig of `key`, a (class, drive, rig, route),
@@ -1821,7 +1852,7 @@ between the smallest and largest area [m^2] of `bounds` about `guess` [m^2].
 """
 function rig_search((class, drive, rig, route), bounds, guess)
     sized(area, round) = class_case(class, drive, rig, area, route; round)
-    return (; grid=size_grid(bounds...), guess, sized)
+    return (; grid=searched_grid(bounds, guess), guess, sized)
 end
 
 """
@@ -1891,7 +1922,7 @@ function pair_search(ship, sizes, varied)
         kite_area, rotor_area = Base.setindex(sizes, area, varied)
         return class_case(class, drive, pair_rig, kite_area, route; rotor_area, round)
     end
-    return (; grid=size_grid(bounds...), guess=sizes[varied], sized)
+    return (; grid=searched_grid(bounds, sizes[varied]), guess=sizes[varied], sized)
 end
 
 """
@@ -1942,7 +1973,8 @@ table_rows(table, kept) =
 The error of the archived forecasts along the route of the 140 m ship to Guadeloupe:
 forecast_error.csv.
 """
-forecast_data() = write_forecast_error("forecast_error.csv", corridors(:caribbean)...)
+forecast_data() = write_forecast_error("forecast_error.csv",
+    corridors(:caribbean, corridor_scale())...)
 
 """
     forecast_error()
@@ -1974,7 +2006,7 @@ the departures: forecast_result_kept.csv.
 function forecast_result_data()
     rigs = reference_rigs_and_none
     cases, trips = [], []
-    for departure in paper_departures
+    for departure in smoke_cut(paper_departures)
         step_cases = vec([trip_case(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...);
                               forecast=plan, rig, plan=string(plan), departure)
                           for (rig, area) in rigs, plan in forecast_result_plans])
@@ -1996,7 +2028,7 @@ function write_kept_shares(name, cases, trips)
     open(run_file(name), "w") do io
         println(io, "rig,plan,kept,kept_error")
         for (rig, _) in reference_rigs
-            all_saved = [plan_savings(cases, trips, rig, plan, paper_departures)
+            all_saved = [plan_savings(cases, trips, rig, plan, smoke_cut(paper_departures))
                          for plan in (:live, false)]
             usable = complete_departures(all_saved)
             saved, perfect = [saved[usable] for saved in all_saved]
@@ -2069,8 +2101,9 @@ function write_forecast_error(name, corridors...)
     points = unique(vcat([vec(collect(zip(corridor.lat, corridor.lon)))
                           for corridor in corridors]...))
     leads = 6.0:6.0:384.0
+    issued = smoke_cut(1:WindShipOpt.issue_count(forecast_archive.wind))
     issues = [Threads.@spawn issue_forecast_errors(weather, forecast_archive, issue, points,
-                  leads) for issue in 1:WindShipOpt.issue_count(forecast_archive.wind)]
+                  leads) for issue in issued]
     totals, counts = reduce(.+, fetch.(issues))
     open(run_file(name), "w") do io
         println(io, join(("lead_days", forecast_error_columns...), ","))
@@ -2198,9 +2231,9 @@ ship on e-ammonia to New York.
 """
 function study_ships()
     classes = ship_classes()
-    return [("140 m", ShipDesign(:ammonia, 140.0), :caribbean);
-            [(name, ShipDesign(drive, classes[name]), route)
-             for (name, drive, route) in study_classes]]
+    return smoke_cut([("140 m", ShipDesign(:ammonia, 140.0), :caribbean);
+                      [(name, ShipDesign(drive, classes[name]), route)
+                       for (name, drive, route) in study_classes]])
 end
 
 """
@@ -2211,18 +2244,18 @@ ship, and on each class the best sizes the class study's search ([`searched_size
 finds for it, on the headline drive too where the class sails another.
 """
 function sensitivity_ships()
-    classes = ship_classes()
+    classes, ships = ship_classes(), study_ships()
     headline = last(study_drives)
     searched = unique([(classes[name], drive, route)
-                       for (name, class_drive, route) in study_classes
-                       for drive in (headline, class_drive)])
+                       for (name, design, route) in ships if name != "140 m"
+                       for drive in (headline, design.drive)])
     sizes = size_table(searched_sizes(searched)...)
     reference = NamedTuple(Symbol(rig) => rig_size(rig, area)
                            for (rig, area) in reference_rigs)
     return [(name, design, route,
                 name == "140 m" ? reference :
                 study_areas(sizes, name, route, design.drive))
-            for (name, design, route) in study_ships()]
+            for (name, design, route) in ships]
 end
 
 """
@@ -2286,10 +2319,11 @@ Each of [`study_ships`](@ref) without a rig, and with the cheapest kite the size
 ([`search_sizes!`](@ref)) finds at each of [`force_limits`](@ref), from the reference kite
 on the 140 m ship and the class study's guess on a class: force_limit.csv, and each
 departure of them: force_limit_departures.csv, over a draft run's departures at any
-fidelity.
+fidelity but a smoke run's.
 """
 function force_limit_data()
-    ships, departures = study_ships(), sampled_departures(:draft)
+    ships = study_ships()
+    departures = sampled_departures(paper_run.fidelity == :smoke ? :smoke : :draft)
     cases = Any[trip_case(bare; route, ship, limit=0.0, area=0.0, round=0)
                 for (ship, bare, route) in ships]
     trips = round_trips(cases, departures)
@@ -2297,11 +2331,11 @@ function force_limit_data()
     guesses = Dict(ship => ship == "140 m" ? Dict(reference_rigs)["kite"] :
                            guessed_size(known, classes[ship], bare.drive, "kite", route)
                    for (ship, bare, route) in ships)
-    searches = Dict((ship, limit) => (; grid=size_grid(kite_size_bounds...),
+    searches = Dict((ship, limit) => (; grid=searched_grid(kite_size_bounds, guesses[ship]),
                         guess=guesses[ship],
                         sized=(area, round) -> force_limit_case(bare, limit, area; route,
                             ship, limit, area, round))
-                    for (ship, bare, route) in ships for limit in force_limits())
+                    for (ship, bare, route) in ships for limit in smoke_cut(force_limits()))
     search_sizes!(cases, trips, searches; routed=batch -> round_trips(batch, departures))
     write_trips("force_limit.csv", cases, trips, :ship, :limit, :area)
     write_departures("force_limit_departures.csv", cases, trips, :ship, :limit, :area)
@@ -2553,7 +2587,7 @@ function sensitivity_data()
     cases = []
     for ship in sensitivity_ships()
         append!(cases, rig_cases(ship...; input=:none, bound=:value))
-        for entry in development_inputs, bound in (:low, :high)
+        for entry in smoke_cut(development_inputs), bound in (:low, :high)
             append!(cases, rig_cases(ship...;
                 assumptions=bound_assumptions(entry.input, bound), entry.input, bound))
         end
@@ -2650,7 +2684,7 @@ change what the rest can do, routed anew ([`swept_trips`](@ref)): availability.c
 function availability_data()
     cases = []
     for (ship, bare, route, areas) in goal_limit_ships()
-        for rig in rig_names, share in service_shares(rig)
+        for rig in rig_names, share in smoke_cut(service_shares(rig))
             input = Symbol(out_of_service_inputs[rig])
             design = ShipDesign(; bare.drive, bare.length, bare.class,
                 getproperty(areas, Symbol(rig))...)
@@ -2670,7 +2704,7 @@ Sizes [m^2] of `rig` in the size sweep at the goals: the [`sizes_around`](@ref) 
 """
 function swept_sizes(rig, areas, hull)
     best = only(values(getproperty(areas, Symbol(rig))))
-    return WindShipOpt.sizes_around(rig, best, largest_rig_area(rig, hull))
+    return smoke_cut(WindShipOpt.sizes_around(rig, best, largest_rig_area(rig, hull)))
 end
 
 """
@@ -2740,7 +2774,8 @@ and every other input held, recosted on its routes at the base inputs: canopy_li
 function canopy_life_data()
     cases = [trip_case(ShipDesign(; bare.drive, bare.length, bare.class, areas.kite...);
                  assumptions=with_value(assumptions, :canopy_life, life), route, ship, life)
-             for (ship, bare, route, areas) in goal_limit_ships(), life in canopy_lives]
+             for (ship, bare, route, areas) in goal_limit_ships(),
+                 life in smoke_cut(canopy_lives)]
     write_trips("canopy_life.csv", vec(cases),
         recosted_trips(vec(cases), sampled_departures()), :ship, :life)
 end
@@ -2780,7 +2815,8 @@ canopy_price.csv.
 function canopy_price_data()
     cases = [trip_case(ShipDesign(; bare.drive, bare.length, bare.class, areas.kite...);
                  assumptions=at_canopy_price(price), route, ship, price)
-             for (ship, bare, route, areas) in goal_limit_ships(), price in canopy_prices()]
+             for (ship, bare, route, areas) in goal_limit_ships(),
+                 price in smoke_cut(canopy_prices())]
     write_trips("canopy_price.csv", vec(cases),
         recosted_trips(vec(cases), sampled_departures()), :ship, :price)
 end
@@ -2789,20 +2825,30 @@ end
 abatement_ships = (("140 m", :caribbean), ("Kamsarmax bulk carrier", :tubarao))
 
 """
+    abatement_sizes(hull)
+
+Areas [m^2] of each of `all_rigs` the abatement study sails on `hull`: the ram-air kite
+from 400 to 12,800 m^2, every other rig from 100 to 3,200 m^2 up to its
+[`largest_rig_area`](@ref), each step a factor of √2.
+"""
+function abatement_sizes(hull)
+    steps = [2^(k / 2) for k in 0:10]
+    return Dict("none" => [0.0], "kite" => 400.0 .* steps,
+        (rig => filter(<=(largest_rig_area(rig, hull)), 100.0 .* steps)
+         for rig in all_rigs if rig ∉ ("none", "kite"))...)
+end
+
+"""
     abatement_data()
 
 Each ship of `abatement_ships` on each drive without a rig and with every rig over its
-range of sizes, kites from 400 to 12,800 m^2 and deck rigs from 100 to 3,200 m^2 as far as
-they fit on deck: abatement.csv.
+[`abatement_sizes`](@ref): abatement.csv.
 """
 function abatement_data()
     cases = []
-    for (ship, route) in abatement_ships, drive in study_drives
-        hull = Ship(ShipDesign(drive, study_hull(ship)), assumptions).hull
-        sizes = Dict("none" => [0.0], "kite" => [400.0 * 2^(k / 2) for k in 0:10],
-            (rig => filter(<=(largest_area(rig, hull)), [100.0 * 2^(k / 2) for k in 0:10])
-             for rig in deck_rig_names)...)
-        for rig in all_rigs, area in sizes[rig]
+    for (ship, route) in smoke_cut(abatement_ships), drive in smoke_cut(study_drives)
+        sizes = abatement_sizes(Ship(ShipDesign(drive, study_hull(ship)), assumptions).hull)
+        for rig in all_rigs, area in smoke_cut(sizes[rig])
             design = ShipDesign(drive, study_hull(ship); rig_size(rig, area)...)
             push!(cases, trip_case(design; route, ship, drive, rig, area))
         end
@@ -2817,9 +2863,11 @@ end
 Class, route and drive names of the kite-and-rotors study on the class table `table`: for
 each class with containers on deck and each drive, the route where the kite is among the
 [`fleet_leaders`](@ref) of the rigs alone and the weaker of the kite and the rotors saves
-most.
+most; in a smoke run, whose class study sails no fleet, its first ship, route and drive.
 """
 function pair_cells(table)
+    paper_run.fidelity == :smoke &&
+        return [Tuple(first(table[name]) for name in ("class", "route", "drive"))]
     classes = ship_classes()
     cells = []
     alone(cell) = filter(((rig, _),) -> rig != pair_rig, cell.savings)
@@ -2930,7 +2978,7 @@ The legs `out` and `back` [`route_round_trip`](@ref) finds on the outbound and r
 [`LegTrace`](@ref) of each leg; `nothing` if either leg fails.
 """
 function traced_round_trip(tables, name, departure, hourly)
-    outbound, inbound = corridors(name)
+    outbound, inbound = corridors(name, corridor_scale())
     route_tables = RouteTable.(tables)
     hours = turnaround(first(route_tables), outbound)
     trip = WindShipOpt.route_round_trip(route_tables, outbound, inbound, weather,
@@ -3019,7 +3067,8 @@ ship speed.
 function flight_data()
     table = read_table(data_file("routes.csv"))
     cases = []
-    for route in route_names, drive in study_drives, ship_length in (85.0, 140.0, 200.0),
+    for route in smoke_cut(route_names), drive in smoke_cut(study_drives),
+        ship_length in smoke_cut((85.0, 140.0, 200.0)),
         rig in ("none", "kite", "wings", "rotors")
 
         best = cheapest_row(table, "route" => string(route), "drive" => string(drive),
@@ -3543,8 +3592,8 @@ end
 Each change the paper recosts rather than routes anew, at the end of its range where its
 recosting bias is measured, as (name, relative change [-], assumptions): each of the
 [`development_inputs`](@ref) moving only [`cost_only_inputs`](@ref) at the bound farther
-from its base, the kite's share out of service at its value known today and the canopy price
-at the top of its range.
+from its base, the kite's share out of service at its value known today, and the highest
+of the [`canopy_prices`](@ref) the canopy price sweep recosts.
 """
 function recosting_changes()
     changes = []
@@ -3557,7 +3606,7 @@ function recosting_changes()
     service = assumptions.entries[:kite_out_of_service]
     push!(changes, ("kite_out_of_service", service.today / service.value - 1,
         with_value(assumptions, :kite_out_of_service, service.today)))
-    price = canopy_price_at(:high)
+    price = maximum(canopy_prices())
     push!(changes, ("canopy_price", price / reference_canopy_price(assumptions) - 1,
         at_canopy_price(price)))
     return changes
@@ -3586,10 +3635,10 @@ function recosting_bias_data()
     base = [trip_case(design; rig, change="base", relative=0.0)
             for (design, rig) in designs]
     changed = [trip_case(design; assumptions=inputs, rig, change=name, relative)
-               for (name, relative, inputs) in recosting_changes()
+               for (name, relative, inputs) in smoke_cut(recosting_changes())
                for (design, rig) in designs]
     cases = [base; changed]
-    chosen = recosting_departures()
+    chosen = smoke_cut(recosting_departures())
     routed = fetch.([Threads.@spawn (round_trips(cases, [departure]),
                          recosted_trips(changed, [departure])) for departure in chosen])
     open(run_file("recosting_bias.csv"), "w") do io
