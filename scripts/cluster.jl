@@ -70,10 +70,11 @@ run_log(id) = joinpath(mkpath(joinpath(root, "output", "slurm")), "run-$id.log")
     run_job(fidelity, steps)
 
 Run `paper(steps...; fidelity, resume=true)` in this Slurm job, handing round trips to jobs
-of its own where the `jobs` of cluster.toml are more than one, with a successor job queued
-that resumes the run should this job be ended at its wall time, and cancelled once the run
-finishes or fails. Stops before loading the paper's scripts once more run jobs in a row
-than the `retries` of cluster.toml found the run with nothing new kept by the job before.
+of its own where the `jobs` of cluster.toml are more than one ([`case_jobs_of`](@ref)),
+with a successor job queued that resumes the run should this job be ended at its wall
+time, and cancelled once the run finishes or fails. Stops before loading the paper's
+scripts once more run jobs in a row than the `retries` of cluster.toml found the run with
+nothing new kept by the job before.
 """
 function run_job(fidelity, steps)
     settings = cluster_settings(Symbol(fidelity))
@@ -87,7 +88,7 @@ function run_job(fidelity, steps)
     successor = submit_run_job(fidelity, steps; after=ENV["SLURM_JOB_ID"])
     heartbeat(5)
     include(joinpath(@__DIR__, "paper.jl"))
-    global case_jobs = settings["jobs"] > 1 ? SlurmJobs(settings) : nothing
+    global case_jobs = case_jobs_of(settings)
     try
         @invokelatest paper(Symbol.(steps)...; fidelity=Symbol(fidelity), resume=true)
     finally
@@ -153,7 +154,7 @@ end
     compute_shard(path, shard, shards)
 
 Route into the case store the missing departures of shard `shard` of `shards` of the
-batch file `path`, as the run that wrote it would.
+batch file `path`, as the run that wrote it would, with its router settings.
 """
 function compute_shard(path, shard, shards)
     model = checkout_trip_model()
@@ -161,7 +162,7 @@ function compute_shard(path, shard, shards)
         " was written by other round-trip code than this checkout's ", model)
     heartbeat(5)
     global paper_run = batch_run(deserialize(path))
-    shard_trips(path, shard, shards)
+    fidelity_routing(() -> shard_trips(path, shard, shards), paper_run.fidelity)
 end
 
 if command == "submit"

@@ -19,16 +19,40 @@ struct SlurmJobs
     settings::Dict{String, Any}
 end
 
+"""
+    LocalJobs
+
+Round trips computed as Slurm jobs would, with the settings of cluster.toml, by tasks of
+the run's own process: where `bin/local_slurm` stands in for Slurm, so that each job
+neither starts Julia nor compiles the routing again.
+"""
+struct LocalJobs
+    "settings read from cluster.toml"
+    settings::Dict{String, Any}
+end
+
+"""
+    case_jobs_of(settings)
+
+Where a run job with the cluster.toml `settings` hands its round trips: nothing where its
+`jobs` are one, the tasks of [`LocalJobs`](@ref) where the environment variable
+`LOCAL_SLURM` names `bin/local_slurm`'s jobs, else [`SlurmJobs`](@ref).
+"""
+case_jobs_of(settings) = settings["jobs"] == 1 ? nothing :
+                         haskey(ENV, "LOCAL_SLURM") ? LocalJobs(settings) :
+                         SlurmJobs(settings)
+
 "where the run in use hands the departures of its missing round trips, or nothing"
 case_jobs = nothing
 
 "Slurm job names of a paper run's own job and of the jobs computing its round trips"
 job_names = (run="windship-run", cases="windship-cases")
 
-cores(jobs::SlurmJobs) = jobs.settings["cores"]
-job_count(jobs::SlurmJobs) = jobs.settings["jobs"]
-retries(jobs::SlurmJobs) = jobs.settings["retries"]
+cores(jobs::Union{SlurmJobs, LocalJobs}) = jobs.settings["cores"]
+job_count(jobs::Union{SlurmJobs, LocalJobs}) = jobs.settings["jobs"]
+retries(jobs::Union{SlurmJobs, LocalJobs}) = jobs.settings["retries"]
 poll_seconds(::SlurmJobs) = 60.0
+poll_seconds(::LocalJobs) = 1.0
 
 """
     cluster_settings(fidelity=:final)
@@ -263,6 +287,15 @@ function launch(jobs::SlurmJobs, batch, shard, shards)
     return id
 end
 
+"""
+    launch(jobs::LocalJobs, batch, shard, shards)
+
+Start a task routing the missing departures of shard `shard` of `shards` of the batch file
+`batch` in the run in use; return it.
+"""
+launch(::LocalJobs, batch, shard, shards) =
+    Threads.@spawn shard_trips(batch, shard, shards)
+
 "file holding the id of the last job launched on shard `shard` of the batch file `batch`"
 job_file(batch, shard) = string(batch, "-", shard, ".job")
 
@@ -278,6 +311,9 @@ function left_running(jobs::SlurmJobs, batch, shard)
     return isempty(running(jobs, [id])) ? nothing : id
 end
 
+"no task of a stopped run outlives its process"
+left_running(::LocalJobs, batch, shard) = nothing
+
 """
     running(jobs, handles)
 
@@ -290,6 +326,16 @@ function running(::SlurmJobs, handles)
         return filter(in(split(String(take!(queue)))), handles)
     println("  squeue failed at ", floor(now(), Second), "; waiting for every job")
     return handles
+end
+
+"""
+    running(jobs::LocalJobs, tasks)
+
+Those of `tasks` not yet done; throws the error of one that failed.
+"""
+function running(::LocalJobs, tasks)
+    foreach(wait, filter(istaskfailed, tasks))
+    return filter(!istaskdone, tasks)
 end
 
 """

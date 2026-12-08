@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# A smoke run of every data step through a cluster's path (bin/smoke), on the stand-in
+# weather scripts/smoke_weather.jl writes, for each push to main that changes what a run
+# runs. Its check on the commit says whether a final run may be submitted on it; no run is
+# cancelled for a later one, so every such commit gets its own.
+name: Smoke run
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: Smoke run
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the Julia version the tracked manifest names
+        id: julia
+        run: echo "version=$(./bin/julia_version)" >> "$GITHUB_OUTPUT"
+
+      # bin/cluster starts Julia as `julia +<version>`, which only juliaup understands.
+      - name: Install Julia through juliaup
+        run: |
+          curl -fsSL https://install.julialang.org | sh -s -- --yes \
+            --default-channel ${{ steps.julia.outputs.version }}
+          echo "$HOME/.juliaup/bin" >> "$GITHUB_PATH"
+
+      # A restored registry is a git clone Pkg refuses to update once it goes dirty.
+      - uses: julia-actions/cache@v3
+        with:
+          cache-registries: 'false'
+
+      - name: Install the tracked manifests
+        run: |
+          version=${{ steps.julia.outputs.version }}
+          cp "Manifest-v$version.toml.default" "Manifest-v$version.toml"
+          cp "scripts/Manifest-v$version.toml.default" "scripts/Manifest-v$version.toml"
+          julia --project=scripts -e 'using Pkg; Pkg.instantiate()'
+
+      # A table's file name hashes its kite and the source of src/pattern.jl, so a kept one
+      # stays valid; the test suite's tables are the fallback.
+      - name: Restore the kite pattern tables of earlier runs
+        uses: actions/cache/restore@v6
+        with:
+          path: output/pattern_tables
+          key: pattern-tables-smoke-${{ hashFiles('src/pattern.jl') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            pattern-tables-smoke-${{ hashFiles('src/pattern.jl') }}-
+            pattern-tables-${{ hashFiles('src/pattern.jl') }}-
+
+      - name: Write the stand-in weather
+        run: julia --project=scripts -t auto scripts/smoke_weather.jl
+
+      - name: Smoke run
+        run: bin/smoke
+
+      - name: Print each step's time
+        if: always()
+        run: grep -hE 'step |^  [0-9.]+ s$' output/slurm/run-*.log || true
+
+      - name: Print the end of every run job's log
+        if: failure()
+        run: tail -n 300 output/slurm/*.log
+
+      - name: Keep the kite pattern tables for later runs, red or green
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: output/pattern_tables
+          key: pattern-tables-smoke-${{ hashFiles('src/pattern.jl') }}-${{ github.run_id }}-${{ github.run_attempt }}

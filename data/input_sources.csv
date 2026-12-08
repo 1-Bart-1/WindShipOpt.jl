@@ -20,5 +20,3 @@ canopy_life,sails keeping their shape,1700.0,2700.0,value,flynn2015,half to two 
 canopy_life,AWE cost model default,5000.0,5000.0,value,joshi2024refeconomic,where no better estimate exists
 tether_lifetime,creep power law,11000.0,11000.0,value,humeau2018,over the routed trips
 tether_lifetime,creep diagram,24000.0,24000.0,value,bosman2013,over the routed trips
-tether_bend_life,coated 20 mm rope,2900000.0,2900000.0,value,bosman2013,Fig. 33.17 carried to 3.3 % of break load
-tether_bend_life,19 mm rope,800000.0,800000.0,value,davies2015,"Eq. 1 at 3.3 % of break load, carried to 30 diameters"

@@ -247,20 +247,34 @@ function resampled_cycle(path)
 end
 
 """
-    kite_patterns(ship, model)
+    pattern_grid(rig)
+
+Wind speeds [m/s], courses [rad] and side weights the site draws the kite patterns of the
+kite rig `rig` at: those of its table, or in a smoke run its middle wind speed and first
+side weight alone.
+"""
+function pattern_grid(rig)
+    paper_run.fidelity == :smoke &&
+        return ([rig.wind_speeds[cld(end, 2)]], rig.courses, rig.side_weights[1:1])
+    return (rig.wind_speeds, rig.courses, rig.side_weights)
+end
+
+"""
+    kite_patterns(ship, model, grid=pattern_grid(ship.rig))
 
 For the kite rig of `ship` flown as `model`: the [`resampled_cycle`](@ref) of each pattern
-of its table, by index (wind speed, course, side weight); `nothing` where
-the kite neither flies a pattern nor holds still.
+at the wind speeds, courses and side weights of `grid`, by index (wind speed, course, side
+weight); `nothing` where the kite neither flies a pattern nor holds still.
 """
-function kite_patterns(ship, model)
+function kite_patterns(ship, model, grid=pattern_grid(ship.rig))
     rig = ship.rig
+    wind_speeds, courses, side_weights = grid
     forces, states = WindShipOpt.solved_patterns(model, rig.max_force, assumptions,
-        rig.wind_speeds, rig.courses, rig.side_weights)
+        wind_speeds, courses, side_weights)
     return map(CartesianIndices(forces)) do index
         isfinite(forces[index].force[1]) || return nothing
         path = WindShipOpt.PatternStep[]
-        WindShipOpt.PatternForce(model, states[index], rig.wind_speeds[index[1]],
+        WindShipOpt.PatternForce(model, states[index], wind_speeds[index[1]],
             rig.max_force; path)
         return isempty(path) ? nothing : resampled_cycle(path)
     end
@@ -276,10 +290,10 @@ is down.
 """
 function recorded_pattern(case, trace, i)
     trace.flying[i] || return nothing
-    rig = case.ship.rig
-    pattern = case.patterns[argmin(abs.(rig.wind_speeds .- trace.apparent_wind[i])),
-        argmin(abs.(rig.courses .- (π - trace.apparent_angle[i]))),
-        argmin(abs.(rig.side_weights .- trace.trim[i]))]
+    wind_speeds, courses, side_weights = case.pattern_grid
+    pattern = case.patterns[argmin(abs.(wind_speeds .- trace.apparent_wind[i])),
+        argmin(abs.(courses .- (π - trace.apparent_angle[i]))),
+        argmin(abs.(side_weights .- trace.trim[i]))]
     isnothing(pattern) && return nothing
     side = wind_side(trace.wind_east[i], trace.wind_north[i], trace.course[i])
     angle = trace.apparent_angle[i]
@@ -358,16 +372,18 @@ end
     passage_case(index, rig, area)
 
 The passage ship carrying `area` [m²] of `rig`, numbered `index` from zero, with its
-[`Ship`](@ref) and, for a kite, its [`kite_patterns`](@ref).
+[`Ship`](@ref) and, for a kite, its [`kite_patterns`](@ref) over their `pattern_grid`
+([`pattern_grid`](@ref)).
 """
 function passage_case(index, rig, area)
     design = passage_ship_design(rig, area)
     ship = Ship(design, assumptions)
-    patterns = rig == "kite" ?
-               kite_patterns(ship, first(WindShipOpt.kite_model(area,
-                   assumptions[:kite_aspect_ratio], assumptions))) :
-               nothing
-    return (; index, rig, area, design, ship, patterns)
+    rig == "kite" || return (; index, rig, area, design, ship, patterns=nothing,
+        pattern_grid=nothing)
+    grid = pattern_grid(ship.rig)
+    patterns = kite_patterns(ship, first(WindShipOpt.kite_model(area,
+            assumptions[:kite_aspect_ratio], assumptions)), grid)
+    return (; index, rig, area, design, ship, patterns, pattern_grid=grid)
 end
 
 """
