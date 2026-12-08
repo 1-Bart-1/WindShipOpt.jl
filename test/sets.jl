@@ -862,14 +862,13 @@ WindShipOpt.waves(::SteadyWind, lat, lon, time) = (0.0, 0.0, 0.0)
     @test leg.launches == 0
 end
 
-@testset "cycle cost sums crew, flogging, the kite lost, turn and tether bends" begin
+@testset "cycle cost sums crew, flogging, the kite lost and turn" begin
     rig = uniform_kite(Hull(140.0, assumptions), assumptions)
     canopy, tether = WindShipOpt.consumable_costs(rig, assumptions)
     control_unit = assumptions[:market_price_factor] *
                    WindShipOpt.rig_price_parts(rig, assumptions).control_unit
     @test WindShipOpt.cycle_cost(rig, assumptions) ≈
-          85 + 3.3 / 3000 * canopy + 0.0001 * (control_unit + (canopy + tether) / 2) + 130 +
-          8 / 1_500_000 * tether
+          85 + 3.3 / 3000 * canopy + 0.0001 * (control_unit + (canopy + tether) / 2) + 130
     @test WindShipOpt.cycle_cost(nothing, assumptions) == 0
 end
 
@@ -5240,15 +5239,6 @@ end
     recovery = WindShipOpt.capital_recovery(assumptions[:discount_rate],
         assumptions[:kite_lifetime])
     @test annuity ≈ recovery * (price(assumptions) - tether)
-end
-
-@testset "each launch wears the tether by its bends over drum and sheaves" begin
-    kite = uniform_kite(Hull(140.0, assumptions), assumptions)
-    halved = with_value(assumptions, :tether_bend_life, assumptions[:tether_bend_life] / 2)
-    _, tether = WindShipOpt.consumable_costs(kite, assumptions)
-    added = WindShipOpt.cycle_cost(kite, halved) - WindShipOpt.cycle_cost(kite, assumptions)
-    @test added ≈
-          tether * assumptions[:tether_bends_per_launch] / assumptions[:tether_bend_life]
 end
 
 @testset "a rigid kite hovers within its own limits and stays up beyond them" begin

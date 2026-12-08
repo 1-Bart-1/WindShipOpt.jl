@@ -262,7 +262,6 @@ input_derivations = Dict(
     :kite_aspect_ratio => "app:kite_aspect",
     :kite_launch_min_wind => "sec:det_min_wind",
     :kite_launch_loss_probability => "app:launch_loss",
-    :tether_bend_life => "app:tether_bending",
     :tether_lifetime => "app:tether_life",
     :cargo_per_teu => "app:cargo_units", :teu_tare_mass => "app:cargo_units",
     :empty_container_share => "app:cargo_units", :teu_volume => "app:cargo_units",

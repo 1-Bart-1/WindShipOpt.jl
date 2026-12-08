@@ -12,6 +12,7 @@
 
 ### Changed
 
+- BREAKING: a kite launch no longer charges the tether's bending over the drum and sheaves, which was under 1 % of a launch's cost; the inputs `tether_bend_life` and `tether_bends_per_launch` are gone.
 - BREAKING: wing sails, rotors and suction sails share one goal out of service, `deck_rig_out_of_service` (3 %, 1 to 3 %), replacing `wing_out_of_service`, `rotor_out_of_service` and `suction_out_of_service`; the wing sails' and suction sails' low bound rises from 0.4 to 1 %, which moves only the low end of the development study. A suction sail lives `wing_lifetime`, replacing `suction_lifetime`. Results at the base inputs are unchanged.
 - The kite design paper's force limit figure reads the main paper's force limit step, at its four limits over 0.45 to 1.0 kN/m^2 and each ship's cheapest kite area, instead of routing its own five limits over 0.3 to 1.3 kN/m^2 on three fixed areas; `kite_design(:force_rating_data)` and `force_rating.csv` are gone, and the figure step is `:force_limit_figure`. A figure legend placed clear of the data also tries the middle of the right and left sides, and counts the lines of a scatter-line plot as data.
 - A final run takes its commit's round trips from the one processor its record names, the one that routed its commit's earlier final run, rather than from the processor it runs on, so a final run pulled onto another machine reruns its data steps without routing; it stops where it would have to route on another processor.

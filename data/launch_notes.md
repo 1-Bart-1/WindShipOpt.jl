@@ -67,7 +67,7 @@ Night. Kites launch by night as by day. Charterers said the kite "could only be 
 
 ## Launch cost
 
-Per launch and landing, in `cycle_cost`: `crew + loss * (control unit + (canopy + tether) / 2) + course + tether bends`. A lost canopy and tether are on average halfway through their lives, whose wear is charged per flight hour, so a loss costs half their price on top. During the launch and landing time the ship burns stowed fuel.
+Per launch and landing, in `cycle_cost`: `crew + loss * (control unit + (canopy + tether) / 2) + course`. A lost canopy and tether are on average halfway through their lives, whose wear is charged per flight hour, so a loss costs half their price on top. During the launch and landing time the ship burns stowed fuel.
 
 | Input | Low | Base | High | Basis |
 | --- | --- | --- | --- | --- |
