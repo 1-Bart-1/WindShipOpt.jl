@@ -4720,6 +4720,16 @@ end
               getfield(routed, name) for name in fieldnames(RoundTrip))
 end
 
+@testset "round trips that all routed still take in one that could not be routed" begin
+    store_run(:draft, "code"; runs=JobTrips)
+    @eval JobTrips cases_directory = mktempdir()
+    case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
+    trips = redirect_stdout(() -> JobTrips.round_trips([case], JobTrips.departures[1:1]),
+        devnull)
+    @test only(trips) isa RoundTrip
+    @test isnothing(last(push!(trips, nothing)))
+end
+
 @testset "a job computing round trips combines each of its cases once all departures are in" begin
     @eval JobTrips runs_directory = joinpath(mktempdir(), "runs")
     store_run(:draft, "code"; runs=JobTrips)

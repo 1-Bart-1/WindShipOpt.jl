@@ -109,11 +109,11 @@ expected_forecast() = ExpectedForecast(forecast_archive, forecast_error())
 """
     round_trips(cases, departures)
 
-Round trips of all `cases`, taking those the case store holds for the run in use
-([`stored_entry`](@ref)) and combining the others from their departures, which the jobs of
-`case_jobs` route where [`handed_out`](@ref) says so, else this process
-([`compute_trips`](@ref)); the stores they come from are noted in the run first
-([`note_stores`](@ref)).
+Round trips of all `cases`, `nothing` for one that could not be routed, taking those the
+case store holds for the run in use ([`stored_entry`](@ref)) and combining the others from
+their departures, which the jobs of `case_jobs` route where [`handed_out`](@ref) says so,
+else this process ([`compute_trips`](@ref)); the stores they come from are noted in the run
+first ([`note_stores`](@ref)).
 """
 function round_trips(cases, departures)
     directories = [case_directory(case, departures) for case in cases]
@@ -125,7 +125,7 @@ function round_trips(cases, departures)
         job_trips(case_jobs, cases, directories, departures)
     entries[computed] = compute_trips(cases[computed], directories[computed], departures)
     foreach(tally_case!, cases, directories, entries)
-    trips = [entry.trip for entry in entries]
+    trips = Union{RoundTrip, Nothing}[entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
     progress("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
         length(cases) - length(computed), " stored",
