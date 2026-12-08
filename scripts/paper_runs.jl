@@ -10,7 +10,7 @@ using Dates
 using Serialization
 using TOML
 using YAML
-using WindShipOpt: inputs_read
+using WindShipOpt: RouterSettings, inputs_read, tables_used, with_router_settings
 
 include("step_code.jl")
 include("case_jobs.jl")
@@ -18,12 +18,13 @@ include("case_jobs.jl")
 """
 Settings of each fidelity of the paper: the step through `paper_departures` of the
 departures sampled, that step in the sensitivity study, and the labels of the ships the
-class study sails, nothing for all; a smoke run tries a cluster's path on one ship.
+class study sails, nothing for all; a smoke run tries a cluster's path on every data step
+at its smallest size ([`smoke_cut`](@ref)), on the first departure alone.
 """
 fidelities = Dict(:draft => (departure_step=6, sensitivity_departure_step=2, ships=nothing),
     :final => (departure_step=1, sensitivity_departure_step=1, ships=nothing),
-    :smoke => (departure_step=12, sensitivity_departure_step=12,
-        ships=(class="general cargo coaster", drive=:ammonia, route=:caribbean)))
+    :smoke => (departure_step=typemax(Int), sensitivity_departure_step=typemax(Int),
+        ships=(class="general cargo coaster", drive=:ammonia, route=:bilbao)))
 
 """
 Spread of a draft result about the final run's on the 140 m e-ammonia ship to Guadeloupe,
@@ -165,6 +166,27 @@ The departures the studies average over: every `departure_step`-th one of
 """
 sampled_departures(fidelity=paper_run.fidelity) =
     paper_departures[1:fidelities[fidelity].departure_step:end]
+
+"""
+    smoke_cut(values)
+
+The `values` a step loops over: all of them, or in a smoke run the first alone.
+"""
+smoke_cut(values) = paper_run.fidelity == :smoke ? first(values, 1) : values
+
+"router settings of a smoke run: coarser time bins, weather samples and speeds"
+smoke_router = RouterSettings(; time_step=6.0, edge_sample_hours=6.0,
+    routing_speeds=13, search_speed_stride=4, final_time_step=1.0,
+    weighed_final_time_step=1.0)
+
+"""
+    fidelity_routing(call, fidelity)
+
+The result of `call()` with the router settings of a run at `fidelity` in force: a smoke
+run's [`smoke_router`](@ref), else those in force already.
+"""
+fidelity_routing(call, fidelity) =
+    fidelity == :smoke ? with_router_settings(call, smoke_router) : call()
 
 """
     sensitivity_departures()
@@ -544,7 +566,8 @@ end
 
 The run to make steps `names` in: the latest of the [`resumable_runs`](@ref) at `fidelity`
 if `resume` is true, or nothing and confirmed on stdin; otherwise, or without one, a new
-run. A final run needs a clean tree on a pushed commit and computes every case; a draft
+run. A final run needs a clean tree on a pushed commit, computes every case and records the
+processor of its round trips ([`final_processor`](@ref)); a draft
 computes with its code only the cases whose labels match `only`, where given.
 """
 function open_run(fidelity, names, resume; only=nothing)
@@ -563,6 +586,7 @@ function open_run(fidelity, names, resume; only=nothing)
     record["git_branch"] = git_output("rev-parse", "--abbrev-ref", "HEAD")
     record["git_dirty"] = !isempty(changed_files())
     record["requested"] = union(record["requested"], string.(names))
+    fidelity == :final && (record["processor"] = final_processor(record))
     definitions = script_definitions(script_files())
     run = PaperRun(directory, fidelity, record, only, definitions,
         trip_model(definitions), StepTally())
@@ -584,6 +608,25 @@ function resumable_runs(fidelity)
         !is_finished(record) && record["git_branch"] == branch &&
             (fidelity != :final || record["git_commit"] == commit)
     end
+end
+
+"""
+    final_processor(record)
+
+Processor whose round trips the final run of `record` takes: the one it records, else the
+one its round trips or those of the latest other final run of its commit came from, else
+this one.
+"""
+function final_processor(record)
+    commit_runs = [earlier for (_, earlier) in fidelity_runs(:final)
+                   if earlier["git_commit"] == record["git_commit"]]
+    for run in [record; commit_runs]
+        haskey(run, "processor") && return run["processor"]
+        routed = reduce(union, (keys(get(step, "case_processors", Dict()))
+                                for step in run["steps"]); init=Set{String}())
+        isempty(routed) || return only(routed)
+    end
+    return processor()
 end
 
 """
@@ -656,16 +699,19 @@ the commit, the Julia version and the code it ran ([`step_code`](@ref)), the bas
 every input it read and the data files it read; and, where it computed round trips, their
 number, the feasible ones, the code of a round trip, the commits and processors that
 computed them, how many are kept from older code and the list of them
-([`write_cases`](@ref)). Raise an error where the run has an `only` that none of the step's
+([`write_cases`](@ref)); and add the pattern tables it used to the run's
+([`note_tables`](@ref)). Raise an error where the run has an `only` that none of the step's
 round trips carries.
 """
 function run_step!(run, name, step)
     progress("step ", name)
     run.tally = StepTally()
     started, before = floor(now(), Second), file_times(run)
-    seconds = round(@elapsed((_, names) = inputs_read(step)); digits=1)
+    elapsed = @elapsed ((_, names), tables) = tables_used(() -> inputs_read(step))
+    seconds = round(elapsed; digits=1)
     println("  ", seconds, " s")
     isnothing(run.directory) && return
+    note_tables(run, tables)
     tally = run.tally
     cases = length(tally.made)
     isnothing(run.only) || cases == 0 || tally.sliced > 0 ||
@@ -774,9 +820,10 @@ end
 
 Entry of the case store `directory` the run in use takes for `case`, or `missing`: one code
 `model` computed under the values of `case.assumptions` in every input it read and from the
-data files it read as they are now, and of its commit, a clean tree and this processor in a
-final run. In a draft, a case outside its `only` takes the latest such entry of any code
-where none is; only then are entries of other code read.
+data files it read as they are now, and in a final run of its commit, a clean tree and the
+processor it records ([`final_processor`](@ref)). In a draft, a case outside its `only`
+takes the latest such entry of any code where none is; only then are entries of other code
+read.
 """
 function stored_entry(directory, case, model=paper_run.trip_model)
     isdir(directory) || return missing
@@ -784,7 +831,7 @@ function stored_entry(directory, case, model=paper_run.trip_model)
     current = filter(entry -> reads_unchanged(entry, case), deserialize.(own))
     if paper_run.fidelity == :final
         filter!(entry -> entry.commit == paper_run.record["git_commit"] && !entry.dirty &&
-                         entry.processor == processor(), current)
+                         entry.processor == paper_run.record["processor"], current)
     end
     isempty(current) || return first(current)
     (paper_run.fidelity == :final || in_slice(case, paper_run.only)) && return missing
@@ -811,9 +858,10 @@ reads_unchanged(entry, case) =
 Round trip `compute()` returns for `case`, stored in the case store `directory` through a
 temporary file with the inputs and data files it read ([`with_reads`](@ref)), the seconds it
 took plus `seconds` spent on the departures it combines, the code `model` that computed it,
-its commit and processor.
+its commit and processor. Raise an error in a final run that records another processor.
 """
 function stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip_model)
+    check_final_processor()
     elapsed = @elapsed (trip, reads) = with_reads(compute, case)
     record = paper_run.record
     entry = (; reads.inputs, reads.files, trip, seconds=elapsed + seconds, model,
@@ -827,6 +875,35 @@ function stored_trip(compute, directory, case; seconds=0.0, model=paper_run.trip
 end
 
 """
+    check_final_processor()
+
+Raise an error where the run in use is a final run whose round trips come from a processor
+other than this one, which would mix two processors' round trips in it.
+"""
+function check_final_processor()
+    paper_run.fidelity == :final || return
+    recorded = paper_run.record["processor"]
+    recorded == processor() && return
+    error("the final run of commit ", paper_run.record["git_commit"], " takes its round ",
+        "trips from the processor ", recorded, " and found one missing; route it on that ",
+        "processor, not on ", processor(), ", or move this commit's final runs out of ",
+        runs_directory, " to start one here")
+end
+
+"""
+    result_directory(compute, arguments)
+
+Case-store directory of `compute(arguments...)` for the run in use, as
+[`stored_results`](@ref) keeps it: by the name of `compute`, its arguments and the weather,
+and apart in a smoke run, which routes coarsely ([`corridor_scale`](@ref)).
+"""
+function result_directory(compute, arguments)
+    smoke = paper_run.fidelity == :smoke ? (:smoke,) : ()
+    return joinpath(cases_directory,
+        content_hash((nameof(compute), arguments, weather_name, smoke...)))
+end
+
+"""
     stored_results(compute, cases, reading)
 
 `compute(arguments...)` for the `arguments` of each of `cases`, taken from the case store
@@ -837,9 +914,7 @@ read, which the step in progress then reads.
 """
 function stored_results(compute, cases, reading)
     model = stored_model(paper_run.definitions, [nameof(compute)])
-    directories = [joinpath(cases_directory,
-                       content_hash((nameof(compute), arguments, weather_name)))
-                   for arguments in cases]
+    directories = [result_directory(compute, arguments) for arguments in cases]
     note_stores(paper_run, directories, model)
     entries = Any[own_entry(directory, reading, model) for directory in directories]
     computed = findall(ismissing, entries)
@@ -992,6 +1067,31 @@ function note_stores(run, directories, model=run.trip_model)
             println(io, csv_field(basename(directory)), ",", csv_field(model))
         end
     end
+end
+
+"""
+    note_tables(run, paths)
+
+Add the pattern tables' files at `paths` to those listed in cases/pattern_tables.txt in
+the directory of `run` ([`run_tables`](@ref)).
+"""
+function note_tables(run, paths)
+    isempty(paths) && return
+    path = joinpath(mkpath(joinpath(run.directory, "cases")), "pattern_tables.txt")
+    names = sort(union(run_tables(run.directory), basename.(paths)))
+    write(path * ".tmp", join(names .* "\n"))
+    mv(path * ".tmp", path; force=true)
+end
+
+"""
+    run_tables(directory)
+
+File names in output/pattern_tables/ of the pattern tables the run in `directory` used
+([`note_tables`](@ref)).
+"""
+function run_tables(directory)
+    path = joinpath(directory, "cases", "pattern_tables.txt")
+    return isfile(path) ? readlines(path) : String[]
 end
 
 """

@@ -1,6 +1,6 @@
 # Rig availability: what the record says and what the model does
 
-Evidence on how often wing sails, Flettner rotors and towing kites are out of service, compiled November 2026, on one brief for all three rigs. The inputs are `wing_out_of_service`, `rotor_out_of_service` and `kite_out_of_service` in `data/assumptions.yaml`.
+Evidence on how often wing sails, Flettner rotors and towing kites are out of service, compiled November 2026, on one brief for all three rigs. The inputs are `deck_rig_out_of_service`, for wing sails, rotors and suction sails, and `kite_out_of_service` in `data/assumptions.yaml`.
 
 **Grades.** M: measured independently or by an operator with a stated method. O: operator statement without a method. C: maker claim or press release. E: someone's estimate or model. "Ours" marks our own arithmetic or judgement. Only sources read in full and listed in `paper/sources.csv` support a number below; class rules and project reports read in part give no number and are marked "part".
 
@@ -58,7 +58,7 @@ Kites flew about 1-2.5 % of sea hours over the fleet's life (ours, with 250 sea 
 
 **Base case.** All three rigs share one goal of 3 % of round trips out of service per unit, from Estraden's operator ("could be used 97% of the time"), the one long statement not made by a maker. That the 97 % holds per unit, per round trip and only while the wind would allow use is our reading: the source gives no denominator and speaks of the two rotors together, so the table below also shows all units failing together. For the kite, which has no figure, the 3 % is our assumption, so that a missing record neither credits nor penalises it.
 
-**Range.** The low bound is the best figure stated for each rig, and for the kite our assumption equal to the rotors'. The high bound is one estimate of ours for all three: 15 %, from two long outages a year of 20 days each in 250 sea days. The inputs of that sum are unsourced for every rig, and at 1-4 outages of 10-30 days it runs from 4 to 48 %, so the break-even shares below say more than the bound. The worst stated figure is Afros at 5 %.
+**Range.** The deck rigs' goal runs down to the Estraden maker's statement of above 99 %, the best figure stated for the ship whose operator sets the base, and no higher: the goal is what development can reach, and the high end is today's record. The kite has no range, as no ship kite has a figure; what it saves at today's estimate of 15 % is shown apart.
 
 **Form.** Each unit of a rig is out for its share of round trips, independently of the others. Every rig is routed in two states over the same departures and the two are averaged: all units working, and a state with a unit down that holds the mean of the units still working. Units out stand as drag, wings feathered at no lift and rotors stopped; a kite is stowed. Capital, rig mass and maintenance are charged in both states. The fuel store also holds the largest leg with a unit down, without its reserve, so the ship can still make its route.
 

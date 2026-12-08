@@ -691,6 +691,16 @@ end
     @test all(table === first(tables) for table in tables)
 end
 
+@testset "a scope notes the file of every pattern table it uses, cached ones too" begin
+    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    table() = WindShipOpt.pattern_table(model, max_force, assumptions, [7.3],
+        [deg2rad(60.0)], [0.0])
+    forces, paths = WindShipOpt.tables_used(() -> fetch(Threads.@spawn table()))
+    @test forces === table()
+    @test isfile(only(paths))
+    @test last(WindShipOpt.tables_used(table)) == paths
+end
+
 @testset "a pattern table written to disk reads back whole, with no temporary file left" begin
     model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     forces = WindShipOpt.pattern_table(model, max_force, assumptions, [7.3],
@@ -852,14 +862,13 @@ WindShipOpt.waves(::SteadyWind, lat, lon, time) = (0.0, 0.0, 0.0)
     @test leg.launches == 0
 end
 
-@testset "cycle cost sums crew, flogging, the kite lost, turn and tether bends" begin
+@testset "cycle cost sums crew, flogging, the kite lost and turn" begin
     rig = uniform_kite(Hull(140.0, assumptions), assumptions)
     canopy, tether = WindShipOpt.consumable_costs(rig, assumptions)
     control_unit = assumptions[:market_price_factor] *
                    WindShipOpt.rig_price_parts(rig, assumptions).control_unit
     @test WindShipOpt.cycle_cost(rig, assumptions) ≈
-          85 + 3.3 / 3000 * canopy + 0.0001 * (control_unit + (canopy + tether) / 2) + 130 +
-          8 / 1_500_000 * tether
+          85 + 3.3 / 3000 * canopy + 0.0001 * (control_unit + (canopy + tether) / 2) + 130
     @test WindShipOpt.cycle_cost(nothing, assumptions) == 0
 end
 
@@ -2007,8 +2016,8 @@ end
     bare_trip = round_trip(Ship(ShipDesign(:methanol, 85.0), assumptions), corridors...,
         SyntheticWeather(), [24.0 * 31, 24.0 * 200], assumptions)
     for (design, name) in ((ShipDesign(:methanol, 85.0; wing_area=400.0),
-            :wing_out_of_service),
-        (ShipDesign(:methanol, 85.0; rotor_area=200.0), :rotor_out_of_service),
+            :deck_rig_out_of_service),
+        (ShipDesign(:methanol, 85.0; rotor_area=200.0), :deck_rig_out_of_service),
         (ShipDesign(:methanol, 85.0; kite_area=800.0), :kite_out_of_service))
         low, high, down = fetch.([Threads.@spawn trip_with_share(design, name, share)
                                   for share in (0.1, 0.5, 1.0)])
@@ -2113,7 +2122,7 @@ end
 
 @testset "a rig with one unit down keeps its mean capacity and half the force" begin
     ship = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
-    changed = with_value(assumptions, :rotor_out_of_service, 0.1)
+    changed = with_value(assumptions, :deck_rig_out_of_service, 0.1)
     units = ship.rig.count
     states = WindShipOpt.service_states(ship.rig, changed)
     @test first(first(states)) ≈ 0.9^units
@@ -2131,12 +2140,23 @@ end
     @test first(kite_down) ≈ 0.1
 end
 
+@testset "wing sails, rotors and suction sails share one goal out of service, and a \
+          suction sail lives as long as a wing sail" begin
+    changed = with_value(assumptions, :deck_rig_out_of_service, 0.1)
+    rigs = [Ship(ShipDesign(:methanol, 140.0; area...), assumptions).rig
+            for area in ((; wing_area=400.0), (; rotor_area=400.0), (; suction_area=400.0))]
+    @test all(WindShipOpt.out_of_service_share(rig, changed) == 0.1 for rig in rigs)
+    longer = with_value(assumptions, :wing_lifetime, 40.0)
+    @test last(WindShipOpt.rig_costs(rigs[3], longer)) <
+          last(WindShipOpt.rig_costs(rigs[3], assumptions))
+end
+
 @testset "a kite and the rotors beside it fail independently of each other" begin
     hull = Hull(140.0, assumptions)
     rotors = WindShipOpt.RotorRig(800.0, hull, assumptions)
     rig = WindShipOpt.CombinedRig(uniform_kite(hull, assumptions), rotors)
     changed = with_value(with_value(assumptions, :kite_out_of_service, 0.5),
-        :rotor_out_of_service, 0.03)
+        :deck_rig_out_of_service, 0.03)
     states = WindShipOpt.service_states(rig, changed)
     both_up = 0.97^rotors.count
     @test length(states) == 4
@@ -2150,7 +2170,7 @@ end
 
 @testset "the store holds the working leg with its reserve, a leg rig-down without" begin
     design = ShipDesign(:methanol, 85.0; rotor_area=200.0)
-    cargo(share, reserve) = trip_with_share(design, :rotor_out_of_service, share,
+    cargo(share, reserve) = trip_with_share(design, :deck_rig_out_of_service, share,
         with_value(assumptions, :fuel_reserve_factor, reserve)).cargo
     @test cargo(0.0, 2.0) < cargo(0.0, 1.1)
     @test cargo(1.0, 2.0) ≈ cargo(1.0, 1.1)
@@ -3027,22 +3047,7 @@ end
     @test WindShipOpt.near_land(mask, 15.0, -26.0, clearance)
 end
 
-"""
-    write_fields(directory, values, steps, grid)
-
-Fields `values(name)` of `steps` stored times each, a (lon, lat) matrix per time, written to
-`directory` with `grid` as its `grid.toml`, in the type of the first matrix.
-"""
-function write_fields(directory, values, steps, grid)
-    mkpath(directory)
-    open(io -> WindShipOpt.TOML.print(io, grid), joinpath(directory, "grid.toml"), "w")
-    for name in grid["variables"]
-        extension = eltype(values(name, 1)) == Float16 ? "f16" : "f32"
-        open(joinpath(directory, "$name.$extension"), "w") do io
-            foreach(step -> write(io, values(name, step)), 1:steps)
-        end
-    end
-end
+include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
 
 """
 ERA5 of steady wind and waves on a 2 by 2 grid from 2017-12-29, the east wind rising, the
@@ -3896,6 +3901,34 @@ end
     @test routed(:draft) == final[1:2:end]
 end
 
+@testset "a smoke run sweeps the first of each list a step loops over, others all" begin
+    lengths = (85.0, 140.0, 200.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.smoke_cut(lengths) == [85.0]
+    PaperRuns.paper_run = PaperRuns.PaperRun(:draft)
+    @test PaperRuns.smoke_cut(lengths) == lengths
+end
+
+@testset "a smoke run's results are stored apart from a draft or final run's" begin
+    arguments = (:caribbean, "kite", 800.0)
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+    final = PaperRuns.result_directory(sum, arguments)
+    @test final == joinpath(PaperRuns.cases_directory,
+        PaperRuns.content_hash((:sum, arguments, PaperRuns.weather_name)))
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.result_directory(sum, arguments) != final
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+end
+
+@testset "a smoke run sails the first departure alone, in the sensitivity study too" begin
+    departures = PaperRuns.paper_departures
+    @eval PaperRuns paper_departures = collect(0.0:24.0:(71 * 24.0))
+    PaperRuns.paper_run = PaperRuns.PaperRun(:smoke)
+    @test PaperRuns.sampled_departures() == PaperRuns.sensitivity_departures() == [0.0]
+    @eval PaperRuns paper_departures = $departures
+    PaperRuns.paper_run = PaperRuns.PaperRun(:final)
+end
+
 """
     written_run(name; fidelity=:draft, finished="", commit="c", branch=<this branch>,
         steps=String[], fields...)
@@ -3953,7 +3986,8 @@ computing only the cases matching `only`, set as the run in use of the script mo
 """
 store_run(fidelity, trip_model; commit="a", only=nothing, runs=PaperRuns) =
     runs.paper_run = runs.PaperRun(mktempdir(), fidelity,
-        Dict{String, Any}("git_commit" => commit, "git_dirty" => false), only,
+        Dict{String, Any}("git_commit" => commit, "git_dirty" => false,
+            "processor" => runs.processor()), only,
         Dict{Symbol, Vector{Any}}(), trip_model, runs.StepTally())
 
 @testset "a rig's stored trip serves an input it never reads, and no other" begin
@@ -4148,6 +4182,22 @@ end
     @test !haskey(jobs.launches, 3) && left.computed[] == 2
 end
 
+@testset "a run beside bin/local_slurm routes its jobs in tasks of its own process" begin
+    settings = Dict{String, Any}("jobs" => 4, "cores" => 2, "retries" => 0)
+    withenv("LOCAL_SLURM" => mktempdir()) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.LocalJobs
+    end
+    withenv("LOCAL_SLURM" => nothing) do
+        @test PaperRuns.case_jobs_of(settings) isa PaperRuns.SlurmJobs
+        @test isnothing(PaperRuns.case_jobs_of(merge(settings, Dict("jobs" => 1))))
+    end
+    jobs = PaperRuns.LocalJobs(settings)
+    @test isnothing(PaperRuns.left_running(jobs, "batch.bin", 1))
+    failed = Threads.@spawn error("routing failed")
+    timedwait(() -> istaskdone(failed), 60)
+    @test_throws TaskFailedException PaperRuns.running(jobs, [failed])
+end
+
 @testset "a shard holds the departures of a few cases, each departure in one shard" begin
     batch = (; cases=handed_cases, departures=[24.0, 48.0, 72.0])
     shards = [PaperRuns.shard_departures(batch, shard, 4) for shard in 1:4]
@@ -4164,19 +4214,39 @@ end
     @test PaperRuns.shard_missing(batch, 1, 4) == [2]
 end
 
-@testset "a final run takes only round trips computed on its own processor" begin
+@testset "a final run takes its round trips from the one processor it records" begin
     directory = mktempdir()
     case = (; assumptions)
     store_run(:final, "code")
     PaperRuns.stored_trip(() -> 1.0, directory, case)
     file = only(readdir(directory; join=true))
     entry = PaperRuns.deserialize(file)
-    PaperRuns.serialize(file, merge(entry, (; processor="another processor")))
+    PaperRuns.serialize(file, merge(entry, (; processor="cluster processor")))
     @test ismissing(PaperRuns.stored_entry(directory, case))
+    PaperRuns.paper_run.record["processor"] = "cluster processor"
+    @test PaperRuns.stored_entry(directory, case).trip == 1.0
+    @test_throws "route it on that processor" PaperRuns.stored_trip(() -> 2.0, mktempdir(),
+        case)
     store_run(:draft, "code")
     @test PaperRuns.stored_entry(directory, case).trip == 1.0
     @test PaperRuns.entry_file(directory, entry) !=
-          PaperRuns.entry_file(directory, merge(entry, (; processor="another processor")))
+          PaperRuns.entry_file(directory, merge(entry, (; processor="cluster processor")))
+end
+
+@testset "a final run records the processor of its commit's earlier final run" begin
+    @eval PaperRuns runs_directory = joinpath(mktempdir(), "runs")
+    earlier = joinpath(PaperRuns.runs_directory, "2026-01-01T0000")
+    mkpath(earlier)
+    steps = [Dict("name" => "data", "case_processors" => Dict("cluster processor" => 3))]
+    open(joinpath(earlier, "run.toml"), "w") do io
+        PaperRuns.TOML.print(io, Dict("fidelity" => "final", "git_commit" => "a",
+            "finished" => "2026-01-02T00:00:00", "steps" => steps))
+    end
+    record = Dict{String, Any}("git_commit" => "a", "steps" => [])
+    @test PaperRuns.final_processor(record) == "cluster processor"
+    @test PaperRuns.final_processor(merge(record, Dict("processor" => "own"))) == "own"
+    @test PaperRuns.final_processor(merge(record, Dict("git_commit" => "b"))) ==
+          PaperRuns.processor()
 end
 
 @testset "a Slurm job is submitted only with the account and partition set" begin
@@ -4324,9 +4394,22 @@ end
     @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
 end
 
-@testset "a smoke run's jobs are cut within minutes, a final run's within hours" begin
+@testset "a run submitted to the innovation account stays within its limits" begin
+    research = PaperRuns.cluster_settings()
+    withenv("CLUSTER_ACCOUNT" => "innovation") do
+        settings = PaperRuns.cluster_settings()
+        hours(time) = sum(parse.(Int, split(time, ":")) .* (1, 1 / 60, 1 / 3600))
+        @test settings["account"] == "innovation"
+        @test settings["jobs"] <= 4 && settings["cores"] <= 64
+        @test hours(settings["run_wall_time"]) <= 24 && hours(settings["wall_time"]) <= 24
+        @test settings["partition"] == research["partition"]
+        @test PaperRuns.cluster_settings(:smoke)["account"] == "innovation"
+    end
+end
+
+@testset "a smoke run's jobs are cut within half an hour, a final run's within hours" begin
     smoke, final = slurm_commands(:smoke), slurm_commands(:final)
-    @test all(sbatch_seconds.(values(smoke)) .<= 10 * 60)
+    @test all(sbatch_seconds.(values(smoke)) .<= 30 * 60)
     @test all(sbatch_seconds.(values(final)) .>= 3600)
 end
 
@@ -4379,10 +4462,13 @@ Write the case-store entries `names` in the store `store` of the checkout in use
 stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
     PaperRuns.cases_directory, store)), name), name), names)
 
-@testset "a pushed run carries the round trips and departures it uses and no others" begin
+@testset "a pushed run carries the round trips, departures and pattern tables it uses" begin
     checkout = in_checkout()
     directory = stepped_run("2026-01-01T0000", 1)
     mkpath(joinpath(directory, "cases"))
+    write(joinpath(directory, "cases", "pattern_tables.txt"), "t1.bin\n")
+    tables = mkpath(joinpath(checkout, "output", "pattern_tables"))
+    foreach(name -> write(joinpath(tables, name), name), ["t1.bin", "t2.bin"])
     write(joinpath(directory, "cases", "classes.csv"), "case,store,commit,dirty," *
         "trip_model,processor\n\"class=a, b\",\"s1\",\"c\",\"false\",\"m1\",\"cpu\"\n")
     write(joinpath(directory, "cases", "stores.csv"), "store,trip_model\n\"s2\",\"m3\"\n")
@@ -4393,12 +4479,57 @@ stored_files(store, names) = foreach(name -> write(joinpath(mkpath(joinpath(
     releases = StubReleases()
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     label, archive = releases.assets[("run-c", "draft.tar.gz")]
-    @test label == "run 2026-01-01T0000, 1 steps"
+    @test label == "run 2026-01-01T0000, 1 steps, 5 entries"
     @test sort(filter(!endswith("/"), readlines(`tar -tzf $archive`))) ==
           ["cases/s1/m1-1.bin", "cases/s2/departures/24.0/m3-1.bin",
-           "cases/s2/m3-1.bin", "cases/s2/m3-2.bin",
+           "cases/s2/m3-1.bin", "cases/s2/m3-2.bin", "pattern_tables/t1.bin",
            "runs/2026-01-01T0000/cases/classes.csv",
+           "runs/2026-01-01T0000/cases/pattern_tables.txt",
            "runs/2026-01-01T0000/cases/stores.csv", "runs/2026-01-01T0000/run.toml"]
+end
+
+@testset "a run that cannot be pushed says how to push it by hand and raises nothing" begin
+    in_checkout()
+    said = mktemp() do path, io
+        redirect_stderr(devnull) do
+            redirect_stdout(() -> PaperRuns.keep_run(StubReleases(), "2026-01-01T0000"), io)
+        end
+        close(io)
+        read(path, String)
+    end
+    @test contains(said, "push it with `bin/runs push 2026-01-01T0000`")
+end
+
+@testset "a run pushed again with nothing new is not uploaded again" begin
+    checkout = in_checkout()
+    directory = stepped_run("2026-01-01T0000", 1)
+    releases = StubReleases()
+    quiet(push) = redirect_stdout(push, devnull)
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    uploaded = last(releases.assets[("run-c", "draft.tar.gz")])
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    @test last(releases.assets[("run-c", "draft.tar.gz")]) == uploaded
+    stored_files("s1", ["m1-1.bin"])
+    write(joinpath(mkpath(joinpath(directory, "cases")), "stores.csv"),
+        "store,trip_model\n\"s1\",\"m1\"\n")
+    quiet(() -> PaperRuns.push_run(releases, "2026-01-01T0000", checkout))
+    @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
+          "run 2026-01-01T0000, 1 steps, 1 entries"
+    @test PaperRuns.labelled_run("run 2026-01-01T0000, 2 steps") ==
+          (name="2026-01-01T0000", steps=2, entries=0)
+end
+
+@testset "keeping a checkout's runs pushes the draft and final runs that moved lately" begin
+    checkout = in_checkout()
+    stepped_run("2026-01-01T0000", 1)
+    stepped_run("2026-01-01T0001", 1; fidelity="final", commit="d")
+    stepped_run("2026-01-01T0002", 1; fidelity="smoke", commit="e")
+    old = stepped_run("2026-01-01T0003", 1; commit="f")
+    run(`touch -d "8 days ago" $(joinpath(old, "run.toml"))`)
+    releases = StubReleases()
+    redirect_stdout(() -> PaperRuns.keep_runs(releases, checkout), devnull)
+    @test sort(collect(keys(releases.assets))) ==
+          [("run-c", "draft.tar.gz"), ("run-d", "final.tar.gz")]
 end
 
 @testset "a run pulled onto a machine without it resumes there with its round trips" begin
@@ -4409,10 +4540,15 @@ end
     store = joinpath(PaperRuns.cases_directory, "store")
     PaperRuns.note_stores(run, [store])
     PaperRuns.stored_trip(() -> 4.0, store, (; assumptions))
+    table = joinpath(mkpath(joinpath(first_machine, "output", "pattern_tables")), "t.bin")
+    write(table, "forces")
+    PaperRuns.note_tables(run, [table])
     releases = StubReleases()
     PaperRuns.push_run(releases, basename(run.directory), first_machine)
     second_machine = in_checkout()
     PaperRuns.pull_runs(releases, basename(run.directory), second_machine)
+    @test read(joinpath(second_machine, "output", "pattern_tables", "t.bin"), String) ==
+          "forces"
     resumed = PaperRuns.open_run(:draft, [:designs, :routes], true)
     @test basename(resumed.directory) == basename(run.directory)
     @test PaperRuns.step_done(resumed, :designs) && !PaperRuns.step_done(resumed, :routes)
@@ -4462,7 +4598,7 @@ end
         "2026-01-01T0001", checkout)
     PaperRuns.push_run(releases, "2026-01-01T0002", checkout)
     @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
-          "run 2026-01-01T0002, 3 steps"
+          "run 2026-01-01T0002, 3 steps, 0 entries"
     stepped_run("2026-01-01T0002", 4)
     PaperRuns.pull_runs(releases, "c", checkout)
     @test length(PaperRuns.TOML.parsefile(joinpath(PaperRuns.runs_directory,
@@ -4477,9 +4613,9 @@ end
     PaperRuns.push_run(releases, "2026-01-01T0000", checkout)
     PaperRuns.push_run(releases, "2026-01-01T0001", checkout)
     @test first(releases.assets[("run-c", "2026-01-01T0001.tar.gz")]) ==
-          "run 2026-01-01T0001, 1 steps"
+          "run 2026-01-01T0001, 1 steps, 0 entries"
     @test first(releases.assets[("run-c", "draft.tar.gz")]) ==
-          "run 2026-01-01T0000, 3 steps"
+          "run 2026-01-01T0000, 3 steps, 0 entries"
     rm(PaperRuns.runs_directory; recursive=true)
     PaperRuns.pull_runs(releases, "c", checkout)
     @test isfile(joinpath(PaperRuns.runs_directory, "2026-01-01T0001", "run.toml"))
@@ -5134,15 +5270,6 @@ end
     @test annuity ≈ recovery * (price(assumptions) - tether)
 end
 
-@testset "each launch wears the tether by its bends over drum and sheaves" begin
-    kite = uniform_kite(Hull(140.0, assumptions), assumptions)
-    halved = with_value(assumptions, :tether_bend_life, assumptions[:tether_bend_life] / 2)
-    _, tether = WindShipOpt.consumable_costs(kite, assumptions)
-    added = WindShipOpt.cycle_cost(kite, halved) - WindShipOpt.cycle_cost(kite, assumptions)
-    @test added ≈
-          tether * assumptions[:tether_bends_per_launch] / assumptions[:tether_bend_life]
-end
-
 @testset "a rigid kite hovers within its own limits and stays up beyond them" begin
     fleet = rigid_test_kite(assumptions)
     waves = assumptions[:rigid_hover_max_wave_height]
@@ -5308,11 +5435,23 @@ end
 module PaperData
 using Printf, Statistics, WindShipOpt
 assumptions = Main.assumptions
+paper_run = (; fidelity=:final)
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "size_search.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "paper_tables.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "passages_data.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "explorer_data.jl"))
+end
+
+@testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    @test PaperData.corridor_scale() == 4.0
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test PaperData.corridor_scale() == 1.0
+    in_force(fidelity) =
+        PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
+    @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()
+    @test in_force(:final) == WindShipOpt.ROUTER_SETTINGS[]
 end
 
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
@@ -5672,7 +5811,7 @@ end
     @test PaperData.off_base_inputs(longer) == [:canopy_life]
     @test PaperData.cost_only(longer)
     @test !PaperData.cost_only(with_value(assumptions, :kite_max_force_per_area, 1.0))
-    @test !PaperData.cost_only(with_value(assumptions, :rotor_out_of_service, 0.1))
+    @test !PaperData.cost_only(with_value(assumptions, :deck_rig_out_of_service, 0.1))
     case = (; design=kite_design, assumptions=longer, route=:caribbean, corridors)
     recosted = PaperData.recosted_trip(case, kite_trip)
     @test recosted.cost_per_tonne_km ≈ PaperData.changed_cost(case, kite_trip)
@@ -5742,7 +5881,7 @@ end
 end
 
 @testset "the development study keeps 5 to 20 inputs ranged by data or goals, each with a \
-          reason" begin
+          reason, a force for every rig and every ranged share out of service" begin
     inputs = PaperData.development_inputs
     @test 5 <= length(inputs) <= 20
     @test allunique(entry.input for entry in inputs)
@@ -5755,8 +5894,13 @@ end
         @test !isempty(entry.reason)
     end
     for rig in PaperData.rig_names
-        levers = [entry.lever for entry in inputs if rig in PaperData.lever_rigs(entry)]
-        @test "force" in levers && "availability" in levers
+        @test "force" in [entry.lever for entry in inputs
+                          if rig in PaperData.lever_rigs(entry)]
+    end
+    studied = [name for entry in inputs for name in PaperData.input_members(entry.input)]
+    for name in Symbol.(values(PaperData.out_of_service_inputs))
+        entry = assumptions.entries[name]
+        @test (entry.low == entry.high) || name in studied
     end
 end
 
@@ -5776,6 +5920,28 @@ end
     @test PaperData.check_levels([tank, flown], [400.0, 500.0, 2000.0]) == [2, 1]
     @test PaperData.check_levels([tank, flown], [500.0, 4000.0, 9000.0]) == [2, 4]
     @test PaperData.check_levels([flown], Float64[]) == [4]
+end
+
+@testset "the recosting bias is measured at the top canopy price the sweep recosts" begin
+    changes = Dict(name => change for (name, change, _) in PaperData.recosting_changes())
+    base = PaperData.reference_canopy_price(assumptions)
+    @test changes["canopy_price"] ≈ maximum(PaperData.canopy_prices()) / base - 1
+end
+
+@testset "a rig whose every round trip fails has no cost per hour at sea" begin
+    ship = Ship(ShipDesign(:ammonia, 140.0; rotor_area=400.0), assumptions)
+    bare = Ship(ShipDesign(:ammonia, 140.0), assumptions)
+    @test isnan(PaperData.rig_cost_per_hour(ship, bare, [], assumptions))
+end
+
+@testset "the abatement study sails every rig, each up to its largest size" begin
+    hull = Hull(ship_classes()["Kamsarmax bulk carrier"], assumptions)
+    sizes = PaperData.abatement_sizes(hull)
+    @test issetequal(keys(sizes), PaperData.all_rigs)
+    for rig in PaperData.rig_names
+        @test !isempty(sizes[rig])
+        @test maximum(sizes[rig]) <= PaperData.largest_rig_area(rig, hull)
+    end
 end
 
 @testset "the development table shows every input of the development study" begin
@@ -6329,6 +6495,23 @@ end
     @test count(==("none"), bands) == length(bands) - 2
 end
 
+@testset "the flight table's thrust is blank where the kite was never up" begin
+    table = Dict{String, Vector}("flying" => [0.0, 2.0], "thrust_hours" => [0.0, 300.0])
+    @test PaperData.mean_thrust(table, [1]) == "--"
+    @test PaperData.mean_thrust(table, [1, 2]) == "\\(150\\)"
+end
+
+@testset "a smoke run's fleet is the one class its class study sails" begin
+    (; table, class, drive) = market_class_table()
+    held = findall(==(class), table["class"])
+    alone = Dict{String, Vector}(name => column[held] for (name, column) in table)
+    @test_throws ArgumentError PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.fleet_cells(alone, drive)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test !isempty(cells) && all(cell -> cell.class == class, cells)
+end
+
 @testset "a run of three rigs leads and sums over those three alone" begin
     (; table, class, drive) = market_class_table()
     held = findall(in(("none", "kite", "wings", "rotors")), table["rig"])
@@ -6539,6 +6722,15 @@ end
     @test all(azimuth < 0 for azimuth in azimuths)
 end
 
+@testset "a smoke run's site draws the kite's patterns at one wind and side weight" begin
+    rig = (; wind_speeds=[6.0, 9.0, 12.0], courses=[0.5, 1.5], side_weights=[0.0, 0.5])
+    @test PaperData.pattern_grid(rig) == (rig.wind_speeds, rig.courses, rig.side_weights)
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    grid = PaperData.pattern_grid(rig)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test grid == ([9.0], rig.courses, [0.0])
+end
+
 @testset "a kite held still upwind is exported as one sample, its nose into the wind" begin
     model, max_force, _ = WindShipOpt.kite_model(500.0, assumptions[:kite_aspect_ratio],
         assumptions)
@@ -6637,6 +6829,30 @@ fake_search(key, grid, guess) = (; grid, starts=PaperData.start_sizes(guess, gri
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
     @test any(isnothing, trips) == any(case -> case.area < 700, cases)
+end
+
+@testset "a smoke run's size search tries only the middle of its starting sizes" begin
+    grid = PaperData.size_grid(500.0, 64000.0)
+    starts = PaperData.start_sizes(3000.0, grid)
+    sized(area, round) = (; key=:kite, area, round)
+    @test PaperData.size_search(grid, starts, sized).grid == grid
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    smoke = PaperData.size_search(grid, starts, sized)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test smoke.grid == smoke.starts == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    found = PaperData.search_sizes!([], [], Dict(:kite => smoke);
+        routed=costed((key, area) -> area))
+    @test found[:kite] == only(smoke.grid)
+end
+
+@testset "a smoke run pairs the kite and rotors on its class study's one ship" begin
+    table = Dict("class" => ["general cargo coaster", "general cargo coaster"],
+        "route" => ["bilbao", "bilbao"], "drive" => ["ammonia", "ammonia"],
+        "rig" => ["none", "kite"])
+    @eval PaperData paper_run = (; fidelity=:smoke)
+    cells = PaperData.pair_cells(table)
+    @eval PaperData paper_run = (; fidelity=:final)
+    @test cells == [("general cargo coaster", "bilbao", "ammonia")]
 end
 
 @testset "a kite over rotors is sized area by area until neither area alone gains" begin

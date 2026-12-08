@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # The releases on GitHub that keep the paper runs (run_releases.jl): written through the
-# GitHub CLI as it is signed in, read from their public address. Included by runs.jl.
+# GitHub CLI with the token in release_token_path, which may only write this repository,
+# read from their public address. Included by runs.jl and paper.jl.
 using Downloads
 
 """
@@ -18,6 +19,21 @@ end
 "the releases of this repository, which keep its paper runs"
 paper_releases = GitHubReleases("1-Bart-1/WindShipOpt.jl")
 
+"file holding the GitHub token the releases are written with"
+release_token_path = joinpath(homedir(), ".config", "windshipopt", "release_token")
+
+"""
+    with_token(command)
+
+`command` run with the GitHub CLI signed in by the token in [`release_token_path`](@ref),
+or an error saying how to make one where it is missing.
+"""
+function with_token(command)
+    isfile(release_token_path) || error("no token at ", release_token_path,
+        "; docs/paper_runs.md says how to make one")
+    return addenv(command, "GH_TOKEN" => strip(read(release_token_path, String)))
+end
+
 """
     gh_api(releases, path, arguments...; jq=".")
 
@@ -26,7 +42,7 @@ the repository of `releases`; nothing where the answer is 404.
 """
 function gh_api(releases::GitHubReleases, path, arguments...; jq=".")
     output, errors = IOBuffer(), IOBuffer()
-    command = `gh api repos/$(releases.repository)/$path $arguments --jq $jq`
+    command = with_token(`gh api repos/$(releases.repository)/$path $arguments --jq $jq`)
     if !success(pipeline(command; stdout=output, stderr=errors))
         message = String(take!(errors))
         contains(message, "HTTP 404") && return nothing
@@ -56,7 +72,8 @@ function replace_asset(releases::GitHubReleases, tag, commit, name, label, path)
     mktempdir() do scratch
         upload = joinpath(scratch, part)
         symlink(abspath(path), upload)
-        run(`gh release upload $tag $(upload * "#" * label) -R $(releases.repository)`)
+        run(with_token(`gh release upload $tag $(upload * "#" * label)
+            -R $(releases.repository)`))
     end
     haskey(earlier, name) && delete_asset(releases, earlier[name])
     uploaded = asset_ids(releases, only(release))[part]

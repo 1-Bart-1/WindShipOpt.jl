@@ -67,6 +67,7 @@ Crew cost exponent & \num{0.15}\textsuperscript{e} &  & -- & Authors' estimate: 
 Deck length fraction & \num{0.75} & \num{0.74}--\num{0.77} & -- & \citet{han2025}; \citet{mboumba2022}: published deck layouts; \cref{sec:det_deck} \\
 Deck mount height & \num{4}\textsuperscript{e} &  & m & Built coasters' freeboard (\citealp{damen2025cf3850}) plus coaming, estimated \\
 Deck rig clearance & \num{1}\textsuperscript{e} &  & m & Authors' estimate: lashing and access \\
+Deck rig out of service & \num{0.03} & \num{0.01}--\num{0.03} & -- & Development goal; \citet{spliethoff2021}: the Estraden's rotors over six years \\
 Depth draft ratio & \num{1.32} & \num{1.26}--\num{1.37} & -- & \citet{damen2025cf3850}; \citet{conoship2023cip3800}: built coasters \\
 Direct shaft efficiency & \num{0.99} & \num{0.98}--\num{0.99} & -- & \citet[p. 24]{man2011}: short shaft of a two-stroke \\
 Discharge port dues & \num{0.1524} & \num{0.1524}--\num{0.6135} & EUR/m\textsuperscript{3} & \citet[Art. 1-1]{gpmg2026droitsdeport}: general cargo ship at Guadeloupe \\
@@ -112,7 +113,7 @@ Kite lifetime & \num{15}\textsuperscript{e} &  & years & Authors' estimate: laun
 Kite max force per area & \num{0.9} & \num{0.45}--\num{1} & kN/m\textsuperscript{2} & \citet[p. 561]{paulig2013}; range: \citet[Table 16.1]{faggiani2018} to \citet{skysails2018} \\
 Kite max wind & \num{25}\textsuperscript{e} &  & m/s & Authors' estimate; \citet{noaa2009}: SkySails design up to Beaufort 8; \cref{sec:det_kite} \\
 Kite min elevation & \num{8}\textsuperscript{e} &  & deg & Authors' estimate: clear of the waves and the superstructure \\
-Kite out of service & \num{0.03} &  & -- & Development goal: the same as for the rotors \\
+Kite out of service & \num{0.03} &  & -- & Development goal: the same as for the deck rigs \\
 Kite stall margin & \num{2}\textsuperscript{e} &  & deg & Authors' estimate: bridle trim margin for gusts \\
 Kite turn loss radius & \num{1.05} & \num{0.95}--\num{1.2} & -- & Authors' simulation of the TU Delft V3 kite's steady circles in \citet{v3kite2026code}; \cref{sec:det_kite} \\
 Launch mast mass per size & \num{0.86} & \num{0.54}--\num{1.41} & t/m & \citet[Annex A.4]{cedelft2016}: SkySails system mass less its winch \\
@@ -192,7 +193,6 @@ Rotor mass exponent & \num{2.5} & \num{2}--\num{3} & -- & \citet[blade and tower
 Rotor mass per area & \num{0.46} & \num{0.32}--\num{0.63} & t/m\textsuperscript{2} & \citet[p. 3]{norsepower2025}: 35 \ensuremath{\times} 5~m rotor with its foundation \\
 Rotor max surface speed & \num{47} & \num{43}--\num{47} & m/s & \citet[p. 3]{norsepower2025}: Norsepower rotors at their top speed \\
 Rotor max wind & \num{20} & \num{20}--\num{25} & m/s & \citet[Table 3]{tillig2020}: wind above which rotors stop \\
-Rotor out of service & \num{0.03} & \num{0.01}--\num{0.03} & -- & Development goal; \citet{spliethoff2021}: the Estraden's rotors over six years \\
 Rotor reference height & \num{35} &  & m & \citet{maritimeexecutive2024sohar}: tallest rotors built; \cref{app:size_laws} \\
 Rotor spacing & \num{3} & \num{2.5}--\num{5} & diameters & \citet{bordogna2020}: closest spacing tested in the wind tunnel \\
 Rotor unit cost & \num{73000}\textsuperscript{e} &  & USD & Authors' build-up of Norsepower rotors (\citealp[p. 3]{norsepower2025}); \cref{sec:val_cost} \\
@@ -212,17 +212,13 @@ Suction aspect ratio & \num{6.6} &  & -- & \citet{conoship2022econowind}: VentiF
 Suction drag coefficient & \num{0.84} & \num{0.81}--\num{2.4} & -- & \citet[Table 5.1]{lagendijk2018}: full-scale CFD of one VentiFoil \\
 Suction fan power per area & \num{400} & \num{300}--\num{470} & W/m\textsuperscript{2} & \citet[Fig. 3.11]{smeets2024ventofoil}: the VentoFoil maker's fan power curve \\
 Suction fan rated wind & \num{14} &  & m/s & \citet[Fig. 3.11]{smeets2024ventofoil}: the VentoFoil maker's fan power curve \\
-Suction lifetime & \num{25} & \num{20}--\num{30} & years & Development goal: a wing sail's design life \\
 Suction mass exponent & \num{3} & \num{2.5}--\num{3.2} & -- & Geometric similarity; \citet{econowind2026vf3}; \citet{econowind2026vf5}: 18 and 35~m units; \cref{app:size_laws} \\
 Suction mass per area & \num{0.3} & \num{0.29}--\num{0.35} & t/m\textsuperscript{2} & \citet{conoship2022econowind}: eConowind unit in its container \\
 Suction max lift coefficient & \num{4.9} & \num{4.8}--\num{5.1} & -- & \citet[Fig. 12]{ghorbani2024suction}: two VentiFoils measured at sea \\
 Suction max wind & \num{22} & \num{17}--\num{22} & m/s & \citet[Fig. 3.11]{smeets2024ventofoil}: cut-out of the VentoFoil maker's fan curve \\
-Suction out of service & \num{0.03} & \num{0.004}--\num{0.03} & -- & Development goal; \citet{spliethoff2021}: the Estraden's rotors \\
 Suction reference height & \num{26} &  & m & \citet{offshoreenergy2025orchard}: tallest suction sails built; \cref{app:size_laws} \\
 Survey series units & \num{50} &  & -- & \citet[p. 2]{joshi2024refeconomic}: costs in a series of 50 or more \\
 Tanker light draft & \num{0.6} &  & -- & \citet[Appendix J]{olmer2017}: AIS draughts of the world fleet in 2015 \\
-Tether bend life & \num{1.5e6} & \num{800000}--\num{2.9e6} & bends & \citet{bosman2013}; \citet{davies2015}: bending tests of HMPE rope; \cref{app:tether_bending} \\
-Tether bends per launch & \num{8} & \num{4}--\num{10} & -- & \citet{skysails_patent_US11578697}: drum, two rollers and tow point disk \\
 Tether drag coefficient & \num{1.1} & \num{1}--\num{1.2} & -- & \citet[Table 1]{vandervlugt2019}: cylinder at tether Reynolds numbers \\
 Tether length ratio & \num{10} & \num{8}--\num{17} & -- & Model trade of pattern against tether; \citet{paulig2013}: 17 spans SkySails flew; \cref{sec:det_kite} \\
 Tether lifetime & \num{16000} & \num{4700}--\num{45000} & flight hours & Creep laws of \citet{humeau2018} and \citet{bosman2013} over the routed trips; \cref{app:tether_life} \\
@@ -254,12 +250,11 @@ Wing design wind & \num{20.6} & \num{17}--\num{20.6} & m/s & \citet{bar2026windw
 Wing endplate factor & \num{1.4}\textsuperscript{e} &  & -- & Authors' calculation: induced drag with a gap at the deck \\
 Wing interference amplitude & \num{0.3}\textsuperscript{e} &  & -- & Authors' estimate: two thirds of the \citet{malmek2024} loss, after \citet{vanreen2026} \\
 Wing interference decay & \num{2.86}\textsuperscript{e} &  & chord lengths & Authors' estimate: loss under 1\,\% at 10 chords, as in \citet{wang2024} \\
-Wing lifetime & \num{25} & \num{20}--\num{30} & years & \citet{oceanbird2026wing560}; \citet{bar2026windwings}: makers' design life \\
+Wing lifetime & \num{25} & \num{20}--\num{30} & years & \citet{oceanbird2026wing560}; \citet{bar2026windwings}: makers' design life, suction sails too \\
 Wing loss rate & \num{0} &  & 1/year & Development goal: no wing lost in service \\
 Wing mass exponent & \num{3} & \num{2.5}--\num{3} & -- & Geometric similarity; \citet[blade mass]{fingersh2006}; built wings; \cref{app:size_laws} \\
 Wing mass per area & \num{0.27} & \num{0.12}--\num{0.36} & t/m\textsuperscript{2} & \citet{riviera2024windwing}; \citet{oceanbird2026wing560}: built wings with foundation \\
 Wing max lift coefficient & \num{2} & \num{1.7}--\num{2.5} & -- & \citet[Fig. 5]{wright2024wingsail}: two-element sail, flap held \\
-Wing out of service & \num{0.03} & \num{0.004}--\num{0.03} & -- & Development goal; \citet{spliethoff2021}: the Estraden's rotors \\
 Wing profile drag coefficient & \num{0.02} & \num{0.015}--\num{0.03} & -- & Thick flapped section, checked against (\citealp[Table 2]{yao2026}) \\
 Wing reference height & \num{40} & \num{37.5}--\num{40} & m & \citet{alfalaval2026oceanbird}: tallest wing sail built; \cref{app:size_laws} \\
 Wing separation drag factor & \num{0.03} & \num{0.023}--\num{0.04} & -- & Fitted to two-element section drag (\citealp[Tables 2 and 6]{yao2026}) \\
