@@ -125,7 +125,7 @@ function round_trips(cases, departures)
         job_trips(case_jobs, cases, directories, departures)
     entries[computed] = compute_trips(cases[computed], directories[computed], departures)
     foreach(tally_case!, cases, directories, entries)
-    trips = [entry.trip for entry in entries]
+    trips = Union{RoundTrip, Nothing}[entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
     progress("  ", count(!isnothing, trips), " of ", length(cases), " round trips, ",
         length(cases) - length(computed), " stored",

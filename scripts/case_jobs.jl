@@ -217,7 +217,7 @@ lacks, routed and combined by `jobs` ([`shard_trips`](@ref)): one shard of the d
 per job, a run of them in turn each, a job that a stopped run left on a shard waited for
 rather than launched again. A job that ends with departures of its shard missing is
 launched again until `retries(jobs)` launches in a row stored none; then this throws an
-error naming the departures still missing.
+error naming the departures still missing and how each job of their shards ended.
 """
 function job_trips(jobs, cases, directories, departures)
     batch = write_batch(cases, directories, departures)
@@ -227,6 +227,7 @@ function job_trips(jobs, cases, directories, departures)
     handles = Any[isempty(todo[shard]) ? nothing : take_over(jobs, batch, shard, shards)
                   for shard in 1:shards]
     fruitless = zeros(Int, shards)
+    ended = [String[] for _ in 1:shards]
     progress("  ", sum(length, todo), " of ", departure_count(handed),
         " departures handed to ", count(!isnothing, handles), " jobs")
     lacking = Int[]
@@ -240,15 +241,18 @@ function job_trips(jobs, cases, directories, departures)
             fruitless[shard] =
                 length(missed) < length(todo[shard]) ? 0 : fruitless[shard] + 1
             todo[shard] = missed
+            isempty(missed) || push!(ended[shard], how_ended(jobs, handle))
             progress("  job of shard ", shard, " ended, ", length(missed), " of its ",
-                "departures missing")
+                "departures missing", isempty(missed) ? "" : ": $(last(ended[shard]))")
             handles[shard] = isempty(missed) || fruitless[shard] > retries(jobs) ? nothing :
                              launch(jobs, batch, shard, shards)
             isnothing(handles[shard]) && append!(lacking, missed)
         end
     end
     isempty(lacking) || error("no entry in the case store for ", length(lacking),
-        " departures of batch ", batch, ":\n",
+        " departures of batch ", batch, ". Jobs that ended with departures missing:\n",
+        join(("shard $shard: " * join(ended[shard], ", ") for shard in 1:shards
+              if !isempty(todo[shard])), "\n"), "\nDepartures missing:\n",
         join(departure_labels.(Ref(handed), sort(lacking)), "\n"))
 end
 
@@ -337,6 +341,22 @@ function running(::LocalJobs, tasks)
     foreach(wait, filter(istaskfailed, tasks))
     return filter(!istaskdone, tasks)
 end
+
+"""
+    how_ended(jobs, id)
+
+The Slurm job `id` with the state `sacct` gives it once ended, such as `OUT_OF_MEMORY` or
+`TIMEOUT`.
+"""
+function how_ended(::SlurmJobs, id)
+    state = IOBuffer()
+    known = success(pipeline(`sacct --jobs=$id --allocations --noheader --parsable2
+        --format=State`; stdout=state))
+    return string("job ", id, " ", known ? strip(String(take!(state))) : "(state unknown)")
+end
+
+"a task of this process, which ends with departures missing only where it stops early"
+how_ended(::LocalJobs, task) = "a task ended"
 
 """
     stalled_run_jobs(fidelity)
