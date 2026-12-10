@@ -44,6 +44,7 @@
 
 ### Fixed
 
+- A run on the `innovation` account gives its 64-core computing jobs a whole node's memory, `3900M` a core, where they were killed out of memory at the default `800M`.
 - The class study's size search no longer crashes when a size it tries cannot be routed after a batch of sizes that all could: that size costs `Inf`, as intended. A run whose computing jobs keep ending with departures missing stops with an error that names, for each share of departures, every job that ended and the state Slurm gives it, such as `OUT_OF_MEMORY` or `TIMEOUT`, beside the departures still missing.
 - Two processes computing the same kite pattern table at once, as when one takes over a lock it judges stale on a busy machine or a cluster, both end with the table: one no longer fails because the other, finishing first, removed the columns it was writing.
 - A smoke run keeps the results of the steps it computes in its own process (the site's passages and wind-angle sums among them) apart from a draft or final run's, which it would otherwise feed its coarse routing.

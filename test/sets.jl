@@ -4106,6 +4106,7 @@ PaperRuns.retries(jobs::StubJobs) = jobs.retries
 PaperRuns.poll_seconds(::StubJobs) = 0.01
 PaperRuns.running(::StubJobs, handles) = filter(!istaskdone, handles)
 PaperRuns.left_running(jobs::StubJobs, batch, shard) = get(jobs.left, shard, nothing)
+PaperRuns.how_ended(::StubJobs, task) = "job $(objectid(task)) OUT_OF_MEMORY"
 
 """
     store_squares(jobs, batch, todo)
@@ -4154,9 +4155,7 @@ handed_directories() = (store_run(:draft, "code"); [mktempdir() for _ in handed_
     @test PaperRuns.stored_count(batch) == 9
 end
 
-PaperRuns.how_ended(::StubJobs, task) = "job $(objectid(task)) OUT_OF_MEMORY"
-
-@testset "a batch whose job stores nothing stops the run naming its jobs and departures" begin
+@testset "a job storing nothing stops the run naming its jobs and departures" begin
     jobs = StubJobs(Dict(2 => 0), 1)
     directories = handed_directories()
     lacking = try
