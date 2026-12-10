@@ -4106,6 +4106,7 @@ PaperRuns.retries(jobs::StubJobs) = jobs.retries
 PaperRuns.poll_seconds(::StubJobs) = 0.01
 PaperRuns.running(::StubJobs, handles) = filter(!istaskdone, handles)
 PaperRuns.left_running(jobs::StubJobs, batch, shard) = get(jobs.left, shard, nothing)
+PaperRuns.how_ended(::StubJobs, task) = "job $(objectid(task)) OUT_OF_MEMORY"
 
 """
     store_squares(jobs, batch, todo)
@@ -4154,7 +4155,7 @@ handed_directories() = (store_run(:draft, "code"); [mktempdir() for _ in handed_
     @test PaperRuns.stored_count(batch) == 9
 end
 
-@testset "a batch whose job stores nothing stops the run naming its departures lacking" begin
+@testset "a job storing nothing stops the run naming its jobs and departures" begin
     jobs = StubJobs(Dict(2 => 0), 1)
     directories = handed_directories()
     lacking = try
@@ -4164,6 +4165,8 @@ end
     end
     @test contains(lacking, "for 3 departures") &&
           contains(lacking, "label=4 departure=24.0\nlabel=5 departure=24.0")
+    @test count("OUT_OF_MEMORY", only(filter(startswith("shard 2:"),
+        split(lacking, "\n")))) == 2
     @test jobs.launches[2] == 2
 end
 
@@ -4666,6 +4669,27 @@ end
     @test isempty(JobTrips.step_reasons(entry, code))
     entry["inputs"]["discount_rate"] += 0.01
     @test JobTrips.step_reasons(entry, code) == ["inputs changed: discount_rate"]
+end
+
+@testset "a size search costs a size it cannot route Inf after sizes that all routed" begin
+    store_run(:draft, "code"; runs=JobTrips)
+    @eval JobTrips cases_directory = mktempdir()
+    trip = round_trip(Ship(ShipDesign(:methanol, 85.0; rotor_area=200.0), assumptions),
+        corridors..., SyntheticWeather(), [24.0 * 31], assumptions)
+    sized(area, round) = (; design=area, route=:caribbean, scale=1.0, course=nothing,
+        forecast=false, held_knots=nothing, assumptions)
+    grid = JobTrips.size_grid(100.0, 400.0)
+    for area in grid
+        case = sized(area, 0)
+        JobTrips.stored_trip(() -> area > 200 ? nothing : trip,
+            JobTrips.case_directory(case, [24.0]), case)
+    end
+    cases = Any[sized(first(grid), 0)]
+    trips = JobTrips.round_trips(cases, [24.0])
+    found = JobTrips.search_sizes!(cases, trips,
+        Dict(:rotors => (; grid, guess=200.0, sized));
+        routed=batch -> JobTrips.round_trips(batch, [24.0]))
+    @test any(isnothing, trips) && found[:rotors] <= 200
 end
 
 "names of the functions script `file` defines at its top level"

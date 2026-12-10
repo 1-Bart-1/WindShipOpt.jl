@@ -16,6 +16,7 @@ retries = 2 # [-] launches in a row of a job that kept nothing new, before the r
 account = "innovation"
 run_wall_time = "24:00:00"
 cores = 64
+memory_per_core = "3900M"
 wall_time = "04:00:00"
 jobs = 4
 
