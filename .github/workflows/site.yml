@@ -8,7 +8,13 @@ on:
     paths:
       - site/**
       - paper/sections/numbers.tex
+      - paper/figure_style.toml
+      - data/assumptions.yaml
+      - scripts/paper_run.py
       - .github/workflows/site.yml
+  # A run's archive reaches its release after the release is published, which no event reports.
+  schedule:
+    - cron: '17 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -62,6 +68,8 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
+        working-directory: site
+      - run: npm test
         working-directory: site
       - run: npm run build
         working-directory: site

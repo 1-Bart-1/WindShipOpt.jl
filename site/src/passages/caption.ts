@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { driveLabels } from "../explorer";
-import { areaText, rigNoun, type Leg, type PassageDesign, type PassageIndex } from "./passages";
-
-/** The rigs a passage can be shown with. */
-export const PASSAGE_RIGS = ["kite", "wings", "rotors"] as const;
+import { areaText, MAIN_RIGS, rigNoun, type Leg, type PassageDesign, type PassageIndex } from "./passages";
 
 /** Hours of passage a replayed passage shows per second. */
 export const PASSAGE_RATE = 24;
@@ -14,7 +11,7 @@ export const PASSAGE_RATE = 24;
 export interface PassageSettings {
   /** name of the route; the first route of the run where it has no such route */
   route?: string;
-  rig: (typeof PASSAGE_RIGS)[number];
+  rig: (typeof MAIN_RIGS)[number];
   /** departure number */
   departure: number;
   direction: Leg["direction"];

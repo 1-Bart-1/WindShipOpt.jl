@@ -6,21 +6,16 @@ import { geoPath, type GeoPermissibleObjects, type GeoProjection } from "d3-geo"
 import { feature } from "topojson-client";
 import { formatCount, kindOf, optionsFrom, position, routesThrough, trackNodes, type Edge, type Grid, type GridData } from "../grid/grid";
 import { EXCESS_CEILING, excessColour, windsAt, type NodeSearch } from "../grid/search";
-import { loadJson } from "../load";
+import { useJson } from "../load";
 import { figureStyle } from "../paper";
 import { stateAt, type Leg, type Timeline } from "./passages";
+import { useTimeline } from "./PassageView";
 import { windowProjection, type WindowExtent } from "./routerView";
 
-const { colours, sizes, labels } = figureStyle;
+const { colours, sizes, labels, router } = figureStyle;
 
 /** Screen pixels of a printed point. */
 const PX = 4 / 3;
-
-/** Wind [m/s] an arrow draws as long as the spacing of the arrows, as in the paper's figure. */
-const ARROW_WIND = 15;
-
-/** Colour-bar ticks [%], as in the paper's figure. */
-const EXCESS_TICKS = [0, 1, 3, 6, 10, 15, 20, 30, 50];
 
 type LandTopology = Parameters<typeof feature>[0] & { objects: { land: never } };
 
@@ -30,14 +25,8 @@ const loadLand = () =>
   (land ??= import("world-atlas/land-50m.json").then(({ default: topology }) =>
     feature(topology as unknown as LandTopology, (topology as unknown as LandTopology).objects.land) as unknown as GeoPermissibleObjects));
 
-/** grids.json once loaded; undefined before and where the run exported none. */
-export function useGridData() {
-  const [data, setData] = useState<GridData>();
-  useEffect(() => {
-    loadJson<GridData>("grids.json").then(setData).catch(() => undefined);
-  }, []);
-  return data;
-}
+/** grids.json: undefined while it loads, null where the run exported none. */
+export const useGridData = () => useJson<GridData>("grids.json");
 
 /** The size [px] of the element `box` refers to, kept up to date. */
 function useSize(box: React.RefObject<HTMLElement | null>) {
@@ -48,18 +37,6 @@ function useSize(box: React.RefObject<HTMLElement | null>) {
     return () => observer.disconnect();
   }, [box]);
   return size;
-}
-
-/** The hours `timeline` stands at, kept up to date. */
-function useHours(timeline: Timeline) {
-  const [hours, setHours] = useState(timeline.hours);
-  useEffect(() => {
-    const follow = () => setHours(timeline.hours);
-    follow();
-    const stop = timeline.subscribe(follow);
-    return () => { stop(); };
-  }, [timeline]);
-  return hours;
 }
 
 interface RouterWindowProps {
@@ -85,7 +62,7 @@ interface RouterWindowProps {
 export function RouterWindow({ grid, leg, search, extent, timeline, playing, onAspect, ends }: RouterWindowProps) {
   const box = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(box);
-  const hours = useHours(timeline);
+  const hours = useTimeline(timeline, () => timeline.hours);
   const [landShape, setLandShape] = useState<GeoPermissibleObjects>();
   const [picked, setPicked] = useState<number>();
   useEffect(() => { loadLand().then(setLandShape); }, []);
@@ -175,7 +152,7 @@ function WindowMap({ grid, leg, search, projection, scale, width, height, path, 
       <path d={picks.map(segment).join("")} stroke={colours.purple} strokeOpacity={0.6} strokeWidth={sizes.dimension * PX} fill="none" />
       {nodes.map(({ node, x, y }) => <NodeMark key={node} level={search?.level[node]} excess={search?.excess[node]} search={search} x={x} y={y} dot={dot} />)}
       <Track leg={leg} projection={projection} />
-      {leg.wind && <WindArrows grid={grid} leg={leg} stages={stages} place={place} length={(leg.wind.rows * grid.lateral_spacing * scale) / ARROW_WIND} inside={inside} />}
+      {leg.wind && <WindArrows grid={grid} leg={leg} stages={stages} place={place} length={(leg.wind.rows * grid.lateral_spacing * scale) / router.arrow_wind} inside={inside} />}
       {picked !== undefined && shown.has(picked) && (
         <circle cx={place(picked)![0]} cy={place(picked)![1]} r={dot + 3} fill="none" stroke={colours.purple} strokeWidth={2 * sizes.line * PX} />
       )}
@@ -274,7 +251,7 @@ function WindowLegend({ search, winds }: { search?: NodeSearch; winds: boolean }
 /** The colour bar of the excess, as in the paper's figure: the theme's map on a square-root scale with round ticks. */
 function ExcessBar({ search }: { search: NodeSearch }) {
   const share = (value: number) => Math.sqrt((value - search.bottom) / (search.top - search.bottom));
-  const ticks = EXCESS_TICKS.filter((tick) => tick >= search.bottom && tick <= search.top);
+  const ticks = router.excess_ticks.filter((tick) => tick >= search.bottom && tick <= search.top);
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2">
       <span>{labels.excess}</span>

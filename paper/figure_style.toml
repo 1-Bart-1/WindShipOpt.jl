@@ -82,6 +82,10 @@ pruned = "node pruned"
 unreached = "node not reached"
 excess = "best passage through node, % above the one found"
 
+[router] # the map of the nodes the router searched
+arrow_wind = 15.0 # wind [m/s] an arrow draws as long as the arrows lie apart
+excess_ticks = [0, 1, 3, 6, 10, 15, 20, 30, 50] # ticks of the colour bar of the excess [%]
+
 [contrast] # least differences the figure_style step and every Julia figure keep
 text = 4.5 # WCAG contrast of any text against what lies behind it
 colour = 10.0 # CIEDE2000 difference of two colours meant to be told apart, in normal and

@@ -28,7 +28,7 @@ function WinnerMap({ data, drive }: { data: ExplorerData; drive: string }) {
   const [chosen, setChosen] = useState<[number, number]>();
   const picked = chosen ?? largestSaving(data, all, drive);
   const box = useRef<HTMLDivElement>(null);
-  const shown = useInView(box, 0.25);
+  const shown = useInView(box);
   const rigs = shownRigs(data);
   return (
     <div ref={box} className="mt-3 grid min-h-0 flex-1 gap-6 lg:grid-cols-[3fr_2fr]">

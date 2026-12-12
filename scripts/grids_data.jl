@@ -46,10 +46,8 @@ Write grids.json: the [`grid_data`](@ref) of the outbound corridor of every rout
 run in use routes it.
 """
 function grids_data()
-    grids = Dict(string(name) => grid_data(first(corridors(name)))
+    grids = Dict(string(name) => grid_data(first(corridors(name, corridor_scale())))
                  for name in smoke_cut(route_names))
-    document = (; fidelity=string(paper_run.fidelity),
-        git_commit=paper_run.record["git_commit"], weather=weather_name, grids)
-    write_named_json("grids.json", document)
+    write_named_json("grids.json", (; grids))
     println("grids: ", filesize(run_file("grids.json")) ÷ 1000, " kB")
 end

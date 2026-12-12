@@ -3,16 +3,17 @@
 
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { drives, shownRigs, type ExplorerData } from "../explorer";
+import { formatted } from "../format";
 import { areaText, RIG_LABELS, rigColour, rigNoun, Timeline, type PassageDesign, type PassageIndex, type PassageState } from "../passages/passages";
 import { ShipViews, useClock, useRoutePassages } from "../passages/PassageView";
-import { ANGLES, angleBin, DECK_WIND, rigPolars, strongestForce, type RigPolar } from "./rigs";
+import { ANGLES, angleBin, DECK_WIND, drawnShare, rigPolars, strongestForce, type RigPolar } from "./rigs";
 import { Missing, Section, useInView, usePhone } from "./Section";
 import { ShipFromAbove } from "./ShipDrawing";
 
 /** The question's model: the rigs it compares, drawn in 3D at a moment of their routed passages, and how hard each pulls the ship against the wind angle. */
 export function Rigs({ data, index }: { data?: ExplorerData; index?: PassageIndex | null }) {
   return (
-    <Section id="model" scrolls step="The model" title="Every rig sized, every ship routed, one cost per tonne-km"
+    <Section id="model" scrolls late step="The model" title="Every rig sized, every ship routed, one cost per tonne-km"
       caption="Each rig pulls hardest with the wind from its own angle, so the route decides as much as the rig. Turn the wind.">
       <ModelLine data={data} />
       {index ? <Polars index={index} /> : <Missing>{index === null ? "This run exported no routed passages to draw the rigs from." : "Loading the rigs…"}</Missing>}
@@ -42,7 +43,7 @@ function ModelLine({ data }: { data?: ExplorerData }) {
 
 function Polars({ index }: { index: PassageIndex }) {
   const route = index.routes[0];
-  const { passages } = useRoutePassages(route.name, index.pattern_samples);
+  const passages = useRoutePassages(route.name, index.pattern_samples);
   const polars = useMemo(() => (passages ? rigPolars(passages, index.designs) : null), [passages, index]);
   if (polars === null) return <Missing>Loading the rigs…</Missing>;
   if (!polars) return <Missing>This run's passages predate the rigs' net force and the wind on deck the rigs are drawn from.</Missing>;
@@ -54,7 +55,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
   const [chosen, setChosen] = useState(0);
   const phone = usePhone();
   const box = useRef<HTMLDivElement>(null);
-  const running = useInView(box, 0.3);
+  const running = useInView(box);
   const bin = angleBin(angle);
   const shown = phone ? polars.filter((_, k) => k === chosen) : polars;
   return (
@@ -65,9 +66,9 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
         <p className="text-xs text-ink-light">
           Model output: the median forward force each rig gives the ship at the size drawn, the size cheapest for this ship in the paper's size sweep and the same on every route, over every point of the routed
           passages to {route} with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind
-          on deck from that angle ({weather}), the kite counted only while it flies. The rotors' force is less the thrust
-          their spin power would give at the propeller; the model gives the kite's control pod and the wing sails no
-          power draw.
+          on deck from that angle ({weather}), the kite counted only while it flies; below zero the rig holds
+          the ship back. The rotors' force is less the thrust their spin power would give at the propeller; the model
+          gives the kite's control pod and the wing sails no power draw.
         </p>
       </div>
       <div className="flex min-h-[60svh] flex-col gap-2 md:min-h-[320px]">
@@ -86,7 +87,7 @@ function PolarView({ polars, route, weather }: { polars: RigPolar[]; route: stri
                 {RIG_LABELS[polar.design.rig]} · {areaText(polar.design)}
               </figcaption>
               <RigCanvas design={polar.design} state={polar.moment[bin]} running={running} />
-              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig seldom or never pulled with {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}
+              {!polar.moment[bin] && <p className="absolute inset-x-3 bottom-3 rounded bg-paper/80 px-2 text-sm">This rig seldom or never worked in {DECK_WIND.centre - DECK_WIND.band} to {DECK_WIND.centre + DECK_WIND.band} m/s of wind on deck from this angle on these passages.</p>}
             </figure>
           ))}
         </div>
@@ -108,7 +109,7 @@ const dialPoint = (angle: number, share: number, side = 1): [number, number] => 
 /** The outline of `polar`'s force around the ship, out to starboard and back to port, at `top` on the dial's rim, broken where it has no force. */
 function outline(polar: RigPolar, top: number): string {
   const side = (sign: number) => ANGLES.map((angle, k) =>
-    Number.isFinite(polar.force[k]) ? dialPoint(angle, polar.force[k] / top, sign).join(",") : undefined);
+    Number.isFinite(polar.force[k]) ? dialPoint(angle, drawnShare(polar.force[k], top), sign).join(",") : undefined);
   const points = [...side(1), ...side(-1).reverse()];
   return points.map((point, k) => (point ? `${points[k - 1] ? "L" : "M"}${point}` : "")).join(" ");
 }
@@ -160,9 +161,9 @@ function Forces({ polars, bin }: { polars: RigPolar[]; bin: number }) {
             <dt>{RIG_LABELS[polar.design.rig]}</dt>
             <dd className="h-3 rounded-full bg-paper-deep">
               <div className="h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none"
-                style={{ width: `${Number.isFinite(force) ? (100 * force) / top : 0}%`, background: rigColour(polar.design.rig) }} />
+                style={{ width: `${100 * drawnShare(force, top)}%`, background: rigColour(polar.design.rig) }} />
             </dd>
-            <dd className="text-right font-mono">{Number.isFinite(force) ? `${Math.round(force).toLocaleString("en")} kN` : "–"}</dd>
+            <dd className="text-right font-mono">{Number.isFinite(force) ? `${formatted(force, 0)} kN` : "–"}</dd>
           </div>
         );
       })}
