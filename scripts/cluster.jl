@@ -4,12 +4,11 @@
 # Paper runs on a Slurm cluster, with the settings of cluster.toml; bin/cluster calls it.
 # A submitted run is one job running `paper`, which hands each batch of round trips to jobs
 # of its own. A run job ended by its wall time leaves a successor that resumes it. The jobs
-# call this script as `run` and `shard`.
-using Printf
+# call this script as `run` and `batch`.
 
 println("Julia started at ", Libc.strftime("%FT%T", time()))
 command = isempty(ARGS) ? "help" : popfirst!(ARGS)
-if command in ("shard", "estimate")
+if command in ("batch", "estimate")
     include(joinpath(@__DIR__, "trips.jl"))
     include(joinpath(@__DIR__, "run_estimate.jl"))
 else
@@ -111,7 +110,7 @@ end
     print_jobs_status()
 
 Print the paper-run jobs queued or running, and for the latest run at each fidelity the
-steps it has done and how many departures of each of its batches are stored.
+steps it has done and how many departures of its batches are stored.
 """
 function print_jobs_status()
     run(`squeue --me --name=$(join(job_names, ","))`)
@@ -132,37 +131,35 @@ end
 """
     print_batches(directory, model)
 
-Print for each batch file in `directory` ([`write_batch`](@ref)) how many of its
-departures its run no longer has to route ([`stored_count`](@ref)), and that it is not read
-where round-trip code other than `model` wrote it.
+Print how many departures of the batch files in `directory` ([`write_batch`](@ref)) their
+run no longer has to route ([`stored_count`](@ref)), over how many batches, and how many
+batches other round-trip code than `model` wrote, which are not read.
 """
 function print_batches(directory, model)
     isdir(directory) || return
+    batches = filter(endswith(".bin"), readdir(directory; join=true))
     readable = written_by(directory, model)
-    for file in filter(endswith(".bin"), readdir(directory; join=true))
-        started = floor(unix2datetime(mtime(file)), Second)
-        if file in readable
-            @printf("  batch of %s UTC: %d of %d departures stored\n", started,
-                stored_count(file), departure_count(deserialize(file)))
-        else
-            println("  batch of ", started, " UTC: of other round-trip code, not read")
-        end
-    end
+    stored = sum(stored_count, readable; init=0)
+    handed = sum(batch -> length(deserialize(batch).units), readable; init=0)
+    println("  ", length(readable), " batches: ", stored, " of ", handed,
+        " departures stored")
+    other = length(batches) - length(readable)
+    other > 0 && println("  ", other, " batches of other round-trip code, not read")
 end
 
 """
-    compute_shard(path, shard, shards)
+    compute_batch(path)
 
-Route into the case store the missing departures of shard `shard` of `shards` of the
-batch file `path`, as the run that wrote it would, with its router settings.
+Route into the case store the missing departures of the batch file `path`, as the run that
+wrote it would, with its router settings.
 """
-function compute_shard(path, shard, shards)
+function compute_batch(path)
     model = checkout_trip_model()
     path in written_by(dirname(path), model) || error("batch ", path,
         " was written by other round-trip code than this checkout's ", model)
     heartbeat(5)
     global paper_run = batch_run(deserialize(path))
-    fidelity_routing(() -> shard_trips(path, shard, shards), paper_run.fidelity)
+    fidelity_routing(() -> batch_trips(path), paper_run.fidelity)
 end
 
 if command == "submit"
@@ -171,8 +168,8 @@ elseif command == "status"
     print_jobs_status()
 elseif command == "run"
     run_job(ARGS[1], ARGS[2:end])
-elseif command == "shard"
-    compute_shard(ARGS[1], parse(Int, ARGS[2]), parse(Int, ARGS[3]))
+elseif command == "batch"
+    compute_batch(only(ARGS))
 elseif command == "estimate"
     print_estimate(; box_cores=isempty(ARGS) ? 20 : parse(Int, only(ARGS)))
 else
