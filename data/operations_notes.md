@@ -81,7 +81,7 @@ EMSA 2023 (p. 33): "WAPS should not interfere with the operability of the ship, 
 
 ### 2.3 Value of an hour
 
-Lost time is priced at the TCE the ship would have earned; port dues are per call (`loading_port_dues`, `discharge_port_dues`) and do not grow with an extra hour. Auxiliary fuel at berth comes on top and is small against the TCE.
+Lost time is priced at the TCE the ship would have earned; port dues are per call (`loading_port_dues`, `container_port_dues` or `car_carrier_port_dues` by the kind of ship, and `discharge_port_dues`) and do not grow with an extra hour. Auxiliary fuel at berth comes on top and is small against the TCE.
 
 | Class                          | TCE [USD/day]                       | Period                    | Source                                                                                                                                                                                                           |
 | ------------------------------ | ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

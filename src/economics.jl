@@ -37,7 +37,7 @@ left, whichever limit binds.
 struct CargoHold
     "deadweight at the scantling draught [t]"
     deadweight::Float64
-    "deadweight left after the rig and the stores [t]"
+    "deadweight left at the laden draught after the rig and the stores [t]"
     payload::Float64
     "cargo units left beside the rig"
     slots::Float64
@@ -84,8 +84,9 @@ cargo_limit(class::ShipClass, assumptions::Assumptions) =
 """
     CargoHold(ship, assumptions)
 
-Hold of `ship`: its class's deadweight less the rig mass and the stores, and its class's
-unit capacity; the reference coaster family fills its deadweight.
+Hold of `ship`: its class's deadweight less the layer of the waterplane between the
+scantling and the design draught, the rig mass and the stores, and its class's unit
+capacity; the reference coaster family, without a class, is laden to its summer draught.
 """
 function CargoHold(ship::Ship, assumptions::Assumptions)
     (; class) = ship.design
@@ -93,13 +94,15 @@ function CargoHold(ship::Ship, assumptions::Assumptions)
     if isnothing(class)
         deadweight = (1 - assumptions[:lightship_fraction]) *
                      displacement_mass(ship.hull, ship.env) / 1e3
-        unit, slots = CargoUnit(:tonne, assumptions), Inf
+        unit, slots, undrawn = CargoUnit(:tonne, assumptions), Inf, 0.0
     else
         deadweight = class.deadweight
+        undrawn = ship.env.water_density * waterplane_area(ship.hull) *
+                  (class.scantling_draft - class.draft) / 1e3
         unit = CargoUnit(class.cargo_unit, assumptions)
         slots = class.unit_capacity
     end
-    payload = deadweight - rig_mass - assumptions[:stores_mass]
+    payload = deadweight - undrawn - rig_mass - assumptions[:stores_mass]
     return CargoHold(deadweight, payload, slots, unit)
 end
 
@@ -350,36 +353,48 @@ deck_units(rig::CombinedRig) = deck_units(rig.kite) + deck_units(rig.standing)
 deck_units(::Nothing) = 0
 
 """
-    gross_tonnage(hull, assumptions)
+    gross_tonnage(class, hull, assumptions)
 
-Gross tonnage by the 1969 Tonnage Convention, K1 V, from the moulded hull volume up to
-the depth; deckhouses are not counted.
+Gross tonnage of a ship of `class`; of the reference coaster family (`class` `nothing`) by
+the 1969 Tonnage Convention, K1 V, from the moulded volume of its `hull` up to the depth,
+without deckhouses.
 """
-function gross_tonnage(hull::Hull, assumptions::Assumptions)
+gross_tonnage(class::ShipClass, hull::Hull, assumptions::Assumptions) =
+    isnan(class.gross_tonnage) ? gross_tonnage(nothing, hull, assumptions) :
+    class.gross_tonnage
+
+function gross_tonnage(::Nothing, hull::Hull, assumptions::Assumptions)
     volume = hull.displacement_volume * assumptions[:depth_draft_ratio]
     return (0.2 + 0.02log10(volume)) * volume
 end
 
 """
-    carbon_coverage(hull, route, assumptions)
+    carbon_coverage(class, hull, route, assumptions)
 
-Share of the emissions of a ship of `hull` on `route` that the carbon price is paid on:
-the route's [`EU_ETS_SHARES`](@ref) from a gross tonnage of `ets_gross_tonnage` up, none
-below it or where `route` is nothing.
+Share of the emissions of a ship of `class` and `hull` on `route` that the carbon price is
+paid on: the route's [`EU_ETS_SHARES`](@ref) from a gross tonnage of `ets_gross_tonnage` up,
+none below it or where `route` is nothing.
 """
-carbon_coverage(hull::Hull, ::Nothing, assumptions::Assumptions) = 0.0
-carbon_coverage(hull::Hull, route::Symbol, assumptions::Assumptions) =
-    gross_tonnage(hull, assumptions) >= assumptions[:ets_gross_tonnage] ?
+carbon_coverage(class, hull::Hull, ::Nothing, assumptions::Assumptions) = 0.0
+carbon_coverage(class, hull::Hull, route::Symbol, assumptions::Assumptions) =
+    gross_tonnage(class, hull, assumptions) >= assumptions[:ets_gross_tonnage] ?
     EU_ETS_SHARES[route] : 0.0
 
-"""
-    port_costs(hull, assumptions)
+"assumption giving the loading port's dues per gross tonnage of `class`, by its ship type"
+loading_dues(::Nothing) = :loading_port_dues
+loading_dues(class::ShipClass) = get(Dict("container" => :container_port_dues,
+    "vehicle carrier" => :car_carrier_port_dues), class.type, :loading_port_dues)
 
-Dues and services [USD] of one call at the loading port, charged per gross tonnage, and
-one at the discharge port, charged per m^3 of length times beam times draft.
 """
-function port_costs(hull::Hull, assumptions::Assumptions)
-    dues = assumptions[:loading_port_dues] * gross_tonnage(hull, assumptions) +
+    port_costs(ship, assumptions)
+
+Dues and services [USD] of one call of `ship` at the loading port, charged per gross
+tonnage, and one at the discharge port, charged per m^3 of length times beam times draft.
+"""
+function port_costs(ship::Ship, assumptions::Assumptions)
+    (; hull) = ship
+    (; class) = ship.design
+    dues = assumptions[loading_dues(class)] * gross_tonnage(class, hull, assumptions) +
            assumptions[:discharge_port_dues] * hull.length * hull.beam * hull.draft
     return assumptions[:usd_per_eur] * dues + 2assumptions[:port_service_cost]
 end
@@ -585,8 +600,7 @@ an electrified tether at its mass per force limit and length.
 tether_mass(rig::KiteRig, assumptions) =
     rope_mass(rig.tether_diameter, rig.tether_length, assumptions)
 tether_mass(rig::KiteRig{RigidAirframe}, assumptions) =
-    assumptions[:rigid_tether_mass_per_force_length] * rig.max_force * rig.tether_length /
-    1e6
+    rigid_tether_mass(rig.max_force, rig.tether_length, assumptions)
 
 "mass [kg] of the kite of `rig` without its tether"
 kite_mass(rig::KiteRig, assumptions) =
@@ -901,22 +915,6 @@ cargo_interest(costs::ShipCosts, assumptions::Assumptions, cargo) =
     cargo * costs.cargo_value * assumptions[:discount_rate] / 8760
 
 """
-    voyage_time_cost(costs, assumptions, cargo, out_hours, back_hours, port_hours)
-
-Time cost of a round trip [USD]: the fixed cost over both passages and two port calls of
-`port_hours` [h] each, and the interest on `cargo` [t] for the outbound passage and on
-the backhaul share of it for the return, each with one call's time for its loading and
-discharge.
-"""
-function voyage_time_cost(costs::ShipCosts, assumptions::Assumptions, cargo, out_hours,
-        back_hours, port_hours)
-    fixed = time_cost(costs, assumptions, 0.0) * (out_hours + back_hours + 2port_hours)
-    cargo_hours = out_hours + port_hours +
-                  assumptions[:backhaul_fraction] * (back_hours + port_hours)
-    return fixed + cargo_interest(costs, assumptions, cargo) * cargo_hours
-end
-
-"""
     leg_time_costs(costs, assumptions)
 
 Hourly time cost [USD/h] of the outbound and the return leg of a ship loaded to its
@@ -1112,8 +1110,7 @@ end
 
 What of `rig` works with all units in service and with any down. Trips with a unit down
 hold the mean of the units working, so the rig keeps its mean capacity. A lone kite out
-of service is stowed, of several rigid kites the others fly, and wings or rotors stand
-as a [`DownRig`](@ref).
+of service is stowed, and wings or rotors stand as a [`DownRig`](@ref).
 """
 state_rigs(rig, assumptions) = [rig, down_rig(rig, working_share(rig, assumptions))]
 state_rigs(::Nothing, assumptions) = [nothing]
@@ -1296,49 +1293,67 @@ crash_rate(::WingRig, assumptions) = assumptions[:wing_loss_rate]
 crash_rate(::RotorRig, assumptions) = assumptions[:rotor_loss_rate]
 
 """
+    tonne_km_per_tonne(outbound, inbound, assumptions)
+
+Tonne-km per tonne of outbound cargo of a round trip out along `outbound` and back along
+`inbound`, with the backhaul share of the return leg.
+"""
+tonne_km_per_tonne(outbound, inbound, assumptions::Assumptions) =
+    (outbound.track_length + assumptions[:backhaul_fraction] * inbound.track_length) / 1e3
+
+"""
     voyage_costs(ship, costs, rigs, passages, outbound, inbound, assumptions)
 
 Cost of the round trip of `ship` of [`ShipCosts`](@ref) `costs`, with its wings or rotors
 retractable and fixed, from the [`Passages`](@ref) of its [`service_states`](@ref) with
 `rigs`, `nothing` where a state was not routed: the cost per tonne-km [USD] with each of
 the two `costs` and the cheaper, the capital of each [USD], the cargo carried outbound
-[t] and the tonne-km; `nothing` if the fuel store leaves no cargo. The store holds the
-largest leg, and the largest leg with a unit down without its reserve.
+[t], the tonne-km, and the `hours` [h] and cost `parts` [USD] of each; `nothing` if the fuel
+store leaves no cargo. The store holds the largest leg, and the largest leg with a unit down
+without its reserve. The parts are fuel, rig wear, port dues, crew, capital with upkeep, the
+fuel store and the yearly loss of wings and rotors, and interest on the cargo, each leg's
+with one call's time for its loading and discharge.
 """
 function voyage_costs(ship::Ship, costs, rigs, passages, outbound, inbound, assumptions)
     retractable, fixed = costs
     shares = state_shares(ship.rig, assumptions)
-    hours = (out=state_mean(passage -> passage.out_hours, shares, passages),
-        back=state_mean(passage -> passage.back_hours, shares, passages),
-        port=24assumptions[:port_time_per_call])
+    out_hours = state_mean(passage -> passage.out_hours, shares, passages)
+    back_hours = state_mean(passage -> passage.back_hours, shares, passages)
     reserve = assumptions[:fuel_reserve_factor]
     largest_leg = maximum(passage.largest_leg / (k == 1 ? 1 : reserve)
                           for (k, passage) in enumerate(passages) if !isnothing(passage))
     store = fuel_store(ship, largest_leg, assumptions)
     cargo = cargo_mass(retractable.hold, store.mass, store.volume)
     cargo > 0 || return nothing
-    round_trip_hours = hours.out + hours.back + 2hours.port
-    rig_cost = sum(share * rig_running_cost(rig, passage, assumptions)
-                   for (share, rig, passage) in zip(shares, rigs, passages)
-                   if !isnothing(passage))
-    running_cost = state_mean(passage -> passage.energy, shares, passages) *
-                   Drive(ship.design.drive, assumptions;
-                       ship.fuel.carbon_coverage).fuel.price + rig_cost +
-                   port_costs(ship.hull, assumptions) +
-                   store_round_trip_cost(store.price, round_trip_hours, assumptions) +
-                   yearly_crash_cost(ship.rig, assumptions) * round_trip_hours /
-                   (8760assumptions[:availability])
+    fuel = state_mean(passage -> passage.energy, shares, passages) *
+           Drive(ship.design.drive, assumptions; ship.fuel.carbon_coverage).fuel.price
+    wear = sum(share * rig_running_cost(rig, passage, assumptions)
+               for (share, rig, passage) in zip(shares, rigs, passages)
+               if !isnothing(passage))
+    port = port_costs(ship, assumptions)
+    trading_hours = 8760assumptions[:availability]
+    size = retractable.hold.deadweight / assumptions[:newbuild_reference_deadweight]
+    yearly_crew = assumptions[:crew_cost] * size^assumptions[:crew_cost_exponent]
+    yearly_rest = store_round_trip_cost(store.price, trading_hours, assumptions) +
+                  yearly_crash_cost(ship.rig, assumptions) - yearly_crew
+    backhaul = assumptions[:backhaul_fraction]
     delay = fixed_rig_port_hours(ship.rig, ship.design.class, assumptions)
-    tonne_km = cargo * (outbound.track_length +
-                        assumptions[:backhaul_fraction] * inbound.track_length) / 1e3
-    retractable_cost = (running_cost + voyage_time_cost(retractable, assumptions, cargo,
-        hours.out, hours.back, hours.port)) / tonne_km
-    fixed_cost = (running_cost + voyage_time_cost(fixed, assumptions, cargo, hours.out,
-        hours.back, hours.port + delay)) / tonne_km
+    options = map(costs, (0.0, delay)) do option, wait
+        port_hours = 24assumptions[:port_time_per_call] + wait
+        hours = out_hours + back_hours + 2port_hours
+        cargo_hours = out_hours + port_hours + backhaul * (back_hours + port_hours)
+        years = hours / trading_hours
+        return (; hours, parts=(; fuel, wear, port, crew=yearly_crew * years,
+            capital=(option.fixed_annual + yearly_rest) * years,
+            interest=cargo_interest(option, assumptions, cargo) * cargo_hours))
+    end
+    tonne_km = cargo * tonne_km_per_tonne(outbound, inbound, assumptions)
+    retractable_cost, fixed_cost = (sum(option.parts) / tonne_km for option in options)
     return (; retractable=retractable_cost, fixed=fixed_cost,
         cheaper=min(retractable_cost, fixed_cost),
         retractable_capital=retractable.capital + store.price,
-        fixed_capital=fixed.capital + store.price, cargo, tonne_km)
+        fixed_capital=fixed.capital + store.price, cargo, tonne_km,
+        hours=getproperty.(options, :hours), parts=getproperty.(options, :parts))
 end
 
 """

@@ -75,7 +75,7 @@ Base.@kwdef struct Drive{F <: Fuel}
     fuel::F
     "efficiency from unit output to propeller shaft [-]"
     transmission_efficiency::Float64
-    "number of identical engines, gensets or fuel-cell strings"
+    "number of identical engines or gensets"
     unit_count::Int
     "peak fuel-to-output efficiency of one unit [-]"
     peak_efficiency::Float64
@@ -160,6 +160,8 @@ Base.@kwdef struct ShipClass
     centre_of_buoyancy::Float64
     "propeller diameter over design draught [-]"
     propeller_diameter_ratio::Float64
+    "gross tonnage, NaN where the class is the reference coaster family [GT]"
+    gross_tonnage::Float64
     "newbuild price [USD]"
     newbuild_price::Float64
     "value of the cargo [USD/t]"
@@ -210,7 +212,7 @@ function ship_classes()
             "service_speed", "power", "source_load", "centre_of_buoyancy",
             "propeller_diameter_ratio", "newbuild_price", "cargo_value", "deck_tiers",
             "bridge_position", "air_draft_limit", "restricted_call_share",
-            "fixed_rig_port_hours", "unit_capacity"))
+            "fixed_rig_port_hours", "unit_capacity", "gross_tonnage"))
         classes[row["name"]] = ShipClass(; name=row["name"], type=row["type"],
             cargo_unit=Symbol(lowercase(row["cargo_unit"])),
             two_stroke=Dict("two-stroke" => true, "four-stroke" => false)[row["engine"]],
@@ -398,8 +400,8 @@ end
 
 Ship for `design`, its wings, rotors or suction sails in their [`cheapest_layout`](@ref)
 on `route` and its kite's pattern table over `courses` [rad], none for a kite built only
-for its price and mass; `nothing` if its rig does not fit on the hull. Its engines,
-gensets or fuel cells are rated for the [`rated_delivered_power`](@ref) and the hotel
+for its price and mass; `nothing` if its rig does not fit on the hull. Its engines or
+gensets are rated for the [`rated_delivered_power`](@ref) and the hotel
 load; its fuel pays the carbon price by its [`carbon_coverage`](@ref) on `route`.
 """
 function Ship(design::ShipDesign, assumptions::Assumptions; route=nothing,
@@ -408,7 +410,7 @@ function Ship(design::ShipDesign, assumptions::Assumptions; route=nothing,
     hull = isnothing(design.class) ? Hull(design.length, assumptions) :
            Hull(design.class, assumptions)
     drive = Drive(design.drive, assumptions; design.class,
-        carbon_coverage=carbon_coverage(hull, route, assumptions))
+        carbon_coverage=carbon_coverage(design.class, hull, route, assumptions))
     hotel_load = 1e3assumptions[:hotel_load]
     hull_parts = (design, env, hull, WaveCoefficients(hull),
         SeakeepingHull(hull, assumptions), Propeller(design, hull, assumptions))
@@ -639,15 +641,11 @@ with N'_β = 2T/L (Kijima et al. 1990); the rudder works in its
 """
 function HullBalance(ship::Ship, speed, force::RigForce, drag)
     (; hull, env) = ship
-    pressure = 0.5env.water_density * speed^2
-    side_force = pressure * hull.length * hull.draft * hull.side_force_factor *
-                 side_force_slope(hull)
-    hull_moment = 2pressure * hull.length * hull.draft^2
-    load = -force.side - 2force.yaw_moment / hull.length
-    stiffness = side_force + 2hull_moment / hull.length
-    leeway = isfinite(side_force) ?
-             cubic_root(side_force * hull.side_force_cubic, stiffness, load) : 0.0
-    rudder_force = 2(force.yaw_moment + hull_moment * leeway) / hull.length
+    load = 0.5env.water_density * speed^2 * hull.length * hull.draft
+    moment_slope = yaw_moment_slope(hull)
+    leeway = isfinite(hull.side_force_factor) ? side_force_leeway(hull,
+        -(force.side + 2force.yaw_moment / hull.length) / load, 2moment_slope) : 0.0
+    rudder_force = 2force.yaw_moment / hull.length + 2load * moment_slope * leeway
     hull_force = -(force.side + rudder_force)
     induced = leeway_drag(hull, hull_force, leeway)
     inflow = rudder_inflow(ship, speed, drag + induced - force.thrust)

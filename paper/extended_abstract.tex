@@ -70,7 +70,7 @@ If each rig reaches its goals, the rig to fit depends on the ship type and the f
 \begin{figure}[!htb]
 \centering
 \adjustbox{max width=0.9\textwidth}{\plot[\textwidth]{winner_map}}
-\caption{\textbf{The rig that cuts the cost per tonne-kilometre most, by ship class and route.} \textbf{a}, On VLSFO. \textbf{b}, On e-ammonia. Classes with a free deck are in the top row of each panel, those with cargo on deck in the bottom row. A rig is named where its saving exceeds the next rig's by more than the error of that gap over the twelve departures and, where a deck rig is ahead of the kite, also by the \NumKiteGapBias{} points by which the router understates the kite's lead. The number is the best saving in percent of the cost of the same ship without a rig on the same fuel, to one decimal below \given{1}\,\%, and the shade grows with it. Hatched cells are level, in the colours of the two best rigs; in grey cells no rig clearly saves.}
+\caption{\stale{classes}{} \textbf{The rig that cuts the cost per tonne-kilometre most, by ship class and route.} \textbf{a}, On VLSFO. \textbf{b}, On e-ammonia. Classes with a free deck are in the top row of each panel, those with cargo on deck in the bottom row. A rig is named where its saving exceeds the next rig's by more than the error of that gap over the twelve departures and, where a deck rig is ahead of the kite, also by the \NumKiteGapBias{} points by which the router understates the kite's lead. The number is the best saving in percent of the cost of the same ship without a rig on the same fuel, to one decimal below \given{1}\,\%, and the shade grows with it. Hatched cells are level, in the colours of the two best rigs; in grey cells no rig clearly saves.}
 \label{ea:winner_map}
 \end{figure}
 
@@ -78,12 +78,12 @@ If each rig reaches its goals, the rig to fit depends on the ship type and the f
 
 A square metre of rotor pulls far harder than one of wing sail and, with the wind from ahead to abeam, several times harder than one of kite, but it is heavy and stands on deck. What that costs depends on what fills the ship first (\cref{ea:cargo_cost}). Bulk carriers, tankers and the coaster fill their deadweight, the mass of cargo, fuel and stores the hull may carry, before their holds, so every tonne of rig is a tonne of cargo lost. A square metre of kite with its winch and mast weighs \given{\SI{0.05}{t}}, against \given{\SI{0.27}{t}} for a wing sail and \given{\SI{0.63}{t}} for a rotor, yet even the rotors' mass takes only a small part of what their thrust saves, so on these ships the rotors save most. A car carrier fills its car decks first, so no rig costs it cargo, and there \NumVerdictCarCarrier{}.
 
-Container ships stack containers on deck. A deck rig stands above them in raised pairs on steel supports between the bays, lowers for the cranes and, forward of the bridge, carries cameras for the view it hides, while the kite needs only its launch mast at the bow. The feeder, Panamax and Neo-Panamax fill their container slots before their deadweight, and there the kite comes level with the rotors or ahead of them. \stale{classes}{The run behind these results still stood the rotors among the stacks, where each blocked several slots, so the next run will move these ships most.} The Megamax fills its deadweight first, and there the rotors lead as on the bulk carriers.
+Container ships stack containers on deck. A deck rig stands above them in raised pairs on steel supports between the bays, lowers for the cranes and, forward of the bridge, carries cameras for the view it hides, while the kite needs only its launch mast at the bow. \stale{classes}{In the run behind these results the feeder, Panamax and Neo-Panamax fill their container slots before their deadweight, and there the kite comes level with the rotors or ahead of them. That run still stood the rotors among the stacks, where each blocked several slots, and let the Neo-Panamax carry more than its design draught allows, so the next run will move these ships most.} The Megamax fills its deadweight first, and there the rotors lead as on the bulk carriers.
 
 \begin{figure}[!htb]
 \centering
 \plot[\textwidth]{cargo_cost}
-\caption{\textbf{What each rig gives up in cargo.} Cost saving on e-ammonia of the best size of each rig on each class, the mean over the six routes: what it saves as it stands (solid) and what the cargo the rig displaces costs it (pale), together the saving if the ship carried as much cargo as without a rig. \textbf{a}, Classes with a free deck. \textbf{b}, Classes with cargo on deck.}
+\caption{\stale{classes}{} \textbf{What each rig gives up in cargo.} Cost saving on e-ammonia of the best size of each rig on each class, the mean over the six routes: what it saves as it stands (solid) and what the cargo the rig displaces costs it (pale), together the saving if the ship carried as much cargo as without a rig. \textbf{a}, Classes with a free deck. \textbf{b}, Classes with cargo on deck.}
 \label{ea:cargo_cost}
 \end{figure}
 
@@ -96,7 +96,7 @@ Class by class, no rig saves more the larger the ship, and the spread over the r
 \begin{figure}[!htb]
 \centering
 \plot[\textwidth]{class_comparison}
-\caption{\textbf{Cost saving of each rig on every ship class.} \textbf{a}, On VLSFO. \textbf{b}, On e-ammonia. The saving of the best size of each rig in percent of the cost per tonne-kilometre of the same ship without a rig on the same fuel, for the thirteen classes and for the mean of the classes with a free deck and of those with cargo on deck: the mean over the six routes (marker) and the range over them (bar). Beside each row stands the rig that leads with its lead over the next rig in points, where the lead clears the same test as in \cref{ea:winner_map}, or else the two rigs that are level.}
+\caption{\stale{classes}{} \textbf{Cost saving of each rig on every ship class.} \textbf{a}, On VLSFO. \textbf{b}, On e-ammonia. The saving of the best size of each rig in percent of the cost per tonne-kilometre of the same ship without a rig on the same fuel, for the thirteen classes and for the mean of the classes with a free deck and of those with cargo on deck: the mean over the six routes (marker) and the range over them (bar). Beside each row stands the rig that leads with its lead over the next rig in points, where the lead clears the same test as in \cref{ea:winner_map}, or else the two rigs that are level.}
 \label{ea:class_comparison}
 \end{figure}
 
@@ -111,7 +111,7 @@ The thirteen classes stand for size bins of the IMO's emission inventory that ca
 \begin{figure}[!htb]
 \centering
 \plot[\textwidth]{fleet_share}
-\caption{\textbf{How much of shipping each rig suits, and what it saves there.} On VLSFO and e-ammonia, if each rig reaches its goals and each class and route fits the rig that cuts its cost per tonne-kilometre most. \textbf{a}, The yearly cost of carrying the cargo of the thirteen classes, split by that rig, with each bar's total beside it. \textbf{b}, The yearly cost the rigs save on those parts, split by rig, with its total and its share of the cost in \textbf{a}. Dollar totals are rounded to what their estimated inputs allow. Hatched: two rigs level within the error of their gap, so either may be fitted; grey: no rig saves beyond the error. Weighted by the 2018 transport work of the IMO size bins the classes stand for\citep{faber2020}, with perfect foresight of the weather.}
+\caption{\stale{classes}{} \textbf{How much of shipping each rig suits, and what it saves there.} On VLSFO and e-ammonia, if each rig reaches its goals and each class and route fits the rig that cuts its cost per tonne-kilometre most. \textbf{a}, The yearly cost of carrying the cargo of the thirteen classes, split by that rig, with each bar's total beside it. \textbf{b}, The yearly cost the rigs save on those parts, split by rig, with its total and its share of the cost in \textbf{a}. Dollar totals are rounded to what their estimated inputs allow. Hatched: two rigs level within the error of their gap, so either may be fitted; grey: no rig saves beyond the error. Weighted by the 2018 transport work of the IMO size bins the classes stand for\citep{faber2020}, with perfect foresight of the weather.}
 \label{ea:fleet_share}
 \end{figure}
 

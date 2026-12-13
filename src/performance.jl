@@ -363,7 +363,7 @@ speed_plane(table::LinearTable, speed_weight::KnotWeight) =
 
 Fuel power [W] with the rig flown and with any kite stowed at the speed of the
 [`SpeedSlice`](@ref) `slice`; the same value for a rig without a kite, which always
-stands, and `Inf` for a kite up in too high a sea.
+stands.
 """
 edge_fuels(table::PerformanceTable, slice::SpeedSlice, condition::SeaCondition) =
     edge_fuels(table, slice, condition, sea_layer(table, slice, condition)...)

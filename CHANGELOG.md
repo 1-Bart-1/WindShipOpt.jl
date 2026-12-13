@@ -44,6 +44,24 @@
 
 ### Fixed
 
+- A ship on its return leg carries its bulb at the same share of its lighter draught. It kept the bulb's height above the keel, near or above the water's surface, where Holtrop's bulb term holds only up to 0.6 of the draught, so most bulk carriers and tankers dragged more on the lighter leg than laden. Every routed result of these classes moves.
+- A ship carries at its design draught what its hull displaces there: the published deadweight, quoted at the scantling draught, less the water between the two. Bulk carriers and tankers carry 6 to 19 % less, and the Neo-Panamax and Megamax reach their deadweight before their slots.
+- BREAKING: port dues follow the Rotterdam tariff of the ship's own kind on its published gross tonnage, `gross_tonnage` in `data/ship_classes.csv`: container ships pay the new input `container_port_dues` and car carriers `car_carrier_port_dues`, where every ship paid the bulk carriers' `loading_port_dues` on a tonnage estimated from its hull. `WindShipOpt.port_costs` takes the ship, and `gross_tonnage` and `carbon_coverage` the class before the hull.
+- The VTOL kite carries half its tether in flight, as the soft kite does.
+- `canopy_cloth_base_price` is USD 11.4/m^2, what the line through the rows of `data/canopy_cloth_prices.csv` gives, not 11.0.
+- A kite that arrives flying at a place where the ship waits counts as launched again when it leaves, as the router prices it.
+- The payback table charges a rig's maintenance once, not twice, uses the year's trading hours of the trip itself and takes the median over an even number of routes as the mean of the middle two, so every payback is longer.
+- The paper's validation table takes the wing sail masses and the canopy prices it compares from the model, where three typed ranges were out of date.
+- `scripts/check_numbers.py` no longer takes a result number followed by the word "in" for a length in inches.
+- `scripts/check_sources.py` is tested on the paper itself, so a citation without a source read in full fails CI.
+- The evidence map compares each check with the sizes the rigs use at their best, where it took every size the search tried, so the kite's bar ends near 16,000 m^2 instead of 64,000.
+- The paper's ship class figure draws the VTOL and the LEI kite, and kites under 100 m^2, where it stopped with an error once the class study held one; the cargo cost and fuel premium figures show a loss below zero instead of cutting it off; the bands of the kite mass figure sweep every input with a range that the mass and the price read, where the model's own mass lay outside its band.
+- The paper's check of its TikZ styles reads `paper/figure_pics.tex` too.
+- The smoke run on GitHub has time to finish, 120 minutes instead of the 45 at which each was cancelled; it also starts when `data/`, `bin/` or the packages change, and tries the jobs that compute round trips on a cluster.
+- `bin/cluster submit` resumes a run that stopped for lack of progress instead of stopping it again at once; computing jobs never read a batch file written with other inputs; the run's own job reads the round trips its computing jobs combined instead of combining them again.
+- A final run in which a figure failed keeps the paper's draft marker. A run that ends by an error is still pushed to GitHub, and `bin/runs backfill` leaves smoke runs out. `bin/cluster estimate` no longer counts departures a step does not sail.
+- The cost parts of the breakdown figure come from `WindShipOpt.voyage_costs` itself, so they add up to the total whatever the rates of lost wings and rotors are.
+- The companion site takes every page from one run and loads each data file once, when its page is first seen. Its wind roses show the wind on deck rather than at the rig's height, the fuel bill counts the pilot fuel, a rig that brakes the ship shows its sign, and a phone shows the whole page and plays the passage. The explorer offers only inputs that move its result, and the site rebuilds once a day, so a run archived after its release reaches it. Its types and unit tests run in CI.
 - A run on the `innovation` account gives its 64-core computing jobs a whole node's memory, `3900M` a core, where they were killed out of memory at the default `800M`.
 - The class study's size search no longer crashes when a size it tries cannot be routed after a batch of sizes that all could: that size costs `Inf`, as intended. A run whose computing jobs keep ending with departures missing stops with an error that names, for each share of departures, every job that ended and the state Slurm gives it, such as `OUT_OF_MEMORY` or `TIMEOUT`, beside the departures still missing.
 - Two processes computing the same kite pattern table at once, as when one takes over a lock it judges stale on a busy machine or a cluster, both end with the table: one no longer fails because the other, finishing first, removed the columns it was writing.

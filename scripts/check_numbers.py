@@ -29,7 +29,7 @@ SKIPPED_ARGUMENTS = {"SI": (1,), "SIrange": (2,), "multicolumn": (0, 1), "href":
 
 COMMAND = re.compile(r"\\([A-Za-z]+)\*?")
 NUMBER = re.compile(r"(?<![A-Za-z0-9.])\d[\d,.]*")
-DIMENSION = re.compile(r"\s*(pt|em|ex|cm|mm|in|bp|\\(text|line|column)width)\b")
+DIMENSION = re.compile(r"(pt|em|ex|cm|mm|in|bp|\\(text|line|column)width)\b")
 YEAR = re.compile(r"(19|20)\d\d")
 FLOAT = re.compile(r"\\begin\{(table|figure|longtable)\*?\}.*?\\end\{\1\*?\}", re.S)
 FLOAT_MARKER = re.compile(r"\\(stale|studyresult)\{[^}]*\}\{\}")

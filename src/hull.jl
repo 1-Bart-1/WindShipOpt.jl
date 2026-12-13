@@ -125,13 +125,15 @@ end
     Hull(hull, draft)
 
 `hull` floating at `draft` [m]: wall-sided between its own draught and `draft`, its midship
-section keeping its bilge, its bulb and appendages as built.
+section keeping its bilge, the area of its bulb and its appendages as built, and its bulb at
+the same share of the draught, as Holtrop's bulb term holds only up to 0.6 of it.
 """
 function Hull(hull::Hull, draft)
     rise = hull.draft - draft
     return with_changed(hull; draft,
         displacement_volume=hull.displacement_volume - waterplane_area(hull) * rise,
-        midship_coefficient=1 - (1 - hull.midship_coefficient) * hull.draft / draft)
+        midship_coefficient=1 - (1 - hull.midship_coefficient) * hull.draft / draft,
+        bulb_height=hull.bulb_height * draft / hull.draft)
 end
 
 "waterplane area of `hull` [m^2]"
@@ -305,16 +307,20 @@ non-dimensional with ½ρV²LT (Kijima et al. 1990).
 side_force_slope(hull::Hull) =
     π * hull.draft / hull.length + 1.4block_coefficient(hull) * hull.beam / hull.length
 
+"linear side force of `hull` over leeway on ½ρV²LT [-]: f Y'_β, f its `side_force_factor`"
+linear_side_force(hull::Hull) = hull.side_force_factor * side_force_slope(hull)
+
+"hull yaw-moment derivative N'_β = 2T/L on ½ρV²L²T [-] (Kijima et al. 1990)"
+yaw_moment_slope(hull::Hull) = 2hull.draft / hull.length
+
 """
     lateral_centre(hull, leeway=0)
 
 Distance [m] forward of midship at which the hull side force acts at `leeway` [rad]: the
-yaw-moment derivative N'_β = 2T/L of Kijima et al. (1990) over the side force per leeway,
-f Y'_β (1 + q β²).
+[`yaw_moment_slope`](@ref) over the side force per leeway, f Y'_β (1 + q β²).
 """
-lateral_centre(hull::Hull, leeway=0.0) =
-    2hull.draft / (hull.side_force_factor * side_force_slope(hull) *
-     (1 + hull.side_force_cubic * leeway^2))
+lateral_centre(hull::Hull, leeway=0.0) = hull.length * yaw_moment_slope(hull) /
+    (linear_side_force(hull) * (1 + hull.side_force_cubic * leeway^2))
 
 """
     rudder_area(hull)
@@ -333,18 +339,18 @@ Side force of `hull` at `leeway` [rad] on ½ρV²LT: f Y'_β (β + q β³), with
 `side_force_factor` and q its `side_force_cubic`.
 """
 side_force_coefficient(hull::Hull, leeway) =
-    hull.side_force_factor * side_force_slope(hull) *
-    (leeway + hull.side_force_cubic * leeway^3)
+    linear_side_force(hull) * (leeway + hull.side_force_cubic * leeway^3)
 
 """
-    side_force_leeway(hull, coefficient)
+    side_force_leeway(hull, coefficient, rudder_slope=0)
 
-Leeway [rad] at which `hull` carries the side-force `coefficient` on ½ρV²LT: the inverse of
-[`side_force_coefficient`](@ref).
+Leeway [rad] at which `hull` carries the side-force `coefficient` on ½ρV²LT, the inverse of
+[`side_force_coefficient`](@ref), with the help of a rudder that adds `rudder_slope` of
+leeway to it.
 """
-function side_force_leeway(hull::Hull, coefficient)
-    slope = hull.side_force_factor * side_force_slope(hull)
-    return cubic_root(slope * hull.side_force_cubic, slope, coefficient)
+function side_force_leeway(hull::Hull, coefficient, rudder_slope=0.0)
+    slope = linear_side_force(hull)
+    return cubic_root(slope * hull.side_force_cubic, slope + rudder_slope, coefficient)
 end
 
 """
