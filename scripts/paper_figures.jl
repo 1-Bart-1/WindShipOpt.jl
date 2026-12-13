@@ -4006,10 +4006,11 @@ function parity_panel!(cell)
     lines!(axis, [0, 16], [0, 16]; color=:gray60)
     voyages = read_table(study_file(:measured_savings, "measured_savings.csv"))
     beluga = read_table(study_file(:measured_savings, "beluga.csv"))
+    kite_saving = parse(Float64, first(measured_reports["verkehrsrundschau2008beluga"]))
     ships = [[(name, rig, parse.(Float64, split(first(measured_reports[source]), "--")),
                   first(measured_voyage(voyages, source)))
               for (source, name, _, rig) in measured_ships];
-        [("Beluga SkySails, $(round(Int, area)) m² kite", "kite", [2.5],
+        [("Beluga SkySails, $(round(Int, area)) m² kite", "kite", [kite_saving],
              first(beluga_voyage(beluga, area)))
          for area in beluga_crossing.areas]]
     markers = [:circle, :rect, :utriangle, :diamond, :dtriangle, :star5]
