@@ -4212,6 +4212,16 @@ end
     @test sort(length.(keys(jobs.launches))) == [1, 3]
 end
 
+@testset "a departure two round trips wait for at once is routed once" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0; poll=0.3)
+    directories = handed_directories()
+    asked = Threads.@spawn PaperRuns.job_trips(jobs, handed_cases[1:3], directories[1:3],
+        [24.0])
+    PaperRuns.job_trips(jobs, handed_cases[1:3], directories[1:3], [24.0])
+    wait(asked)
+    @test stored_departures(directories[1:3]) == (1:3) .^ 2 && jobs.computed[] == 3
+end
+
 @testset "departures are spread over the jobs a run may have running besides its own" begin
     jobs = StubJobs(Dict{Int, Int}(), 0; held=Set(1:10))
     Timer(_ -> notify(jobs.release), 0.2)

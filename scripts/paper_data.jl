@@ -107,15 +107,15 @@ end
 expected_forecast() = ExpectedForecast(forecast_archive, forecast_error())
 
 """
-    round_trips(cases, departures)
+    round_trips(cases, departures=sampled_departures())
 
-Round trips of all `cases`, `nothing` for one that could not be routed, taking those the
-case store holds for the run in use ([`stored_entry`](@ref)) and combining the others from
-their departures, which the jobs of `case_jobs` route where [`handed_out`](@ref) says so,
-else this process ([`compute_trips`](@ref)); the stores they come from are noted in the run
-first ([`note_stores`](@ref)).
+Round trips of all `cases` over `departures`, `nothing` for one that could not be routed,
+taking those the case store holds for the run in use ([`stored_entry`](@ref)) and
+combining the others from their departures, which the jobs of `case_jobs` route where
+[`handed_out`](@ref) says so, else this process ([`compute_trips`](@ref)); the stores they
+come from are noted in the run first ([`note_stores`](@ref)).
 """
-function round_trips(cases, departures)
+function round_trips(cases, departures=sampled_departures())
     directories = [case_directory(case, departures) for case in cases]
     note_stores(paper_run, directories)
     entries = Any[stored_entry(directory, case)
@@ -1729,7 +1729,7 @@ function searched_sizes(ships; paired=())
     headline = last(study_drives)
     bare = Any[class_case(class, drive, "none", 0.0, route; round=0)
                for (class, drive, route) in ships]
-    bare_trips = Threads.@spawn round_trips(bare, sampled_departures())
+    bare_trips = Threads.@spawn round_trips(bare)
     order = [((class, drive, rig, route), bounds)
              for (class, drive, route) in sort(ships; by=ship -> ship[2] != headline)
              for (rig, bounds) in size_bounds(class)]
@@ -1752,15 +1752,15 @@ end
 """
     searched_rig(key, bounds, lead)
 
-Cases tried, their round trips and the cheapest area [m^2] by key of the size search of
+Cases tried, their round trips and the cheapest area [m^2] of the size search of
 [`rig_search`](@ref) for `key`, a (class, drive, rig, route), between the areas of
 `bounds`: from the cheapest size the search of the task `lead` found, else from the
 [`coarse_sizes`](@ref) of its grid.
 """
 function searched_rig(key, bounds, lead)
     starts(_, grid) = isnothing(lead) ? coarse_sizes(grid) :
-                      start_sizes(only(values(fetch(lead).best)), grid)
-    return searched(Dict(key => rig_search(key, bounds, starts)))
+                      start_sizes(fetch(lead).best, grid)
+    return searched_areas(rig_search(key, bounds, starts), round_trips)
 end
 
 """
@@ -1772,22 +1772,10 @@ cheapest kite and rotors alone the tasks `rigs` of [`searched_rig`](@ref) found.
 """
 function searched_pair(ship, rigs)
     class, drive, route = ship
-    found = Dict(key => fetch(rigs[key]).best[key]
-                 for rig in ("kite", "rotors") for key in ((class, drive, rig, route),))
+    found = Dict((class, drive, rig, route) => fetch(rigs[(class, drive, rig, route)]).best
+                 for rig in ("kite", "rotors"))
     cases, trips = Any[], Any[]
     best = searched_pairs!(cases, trips, [ship], found)
-    return (; cases, trips, best)
-end
-
-"""
-    searched(searches)
-
-Cases tried, their round trips and the cheapest area [m^2] by key of
-[`search_sizes!`](@ref) over `searches`.
-"""
-function searched(searches)
-    cases, trips = Any[], Any[]
-    best = search_sizes!(cases, trips, searches)
     return (; cases, trips, best)
 end
 
@@ -1927,20 +1915,19 @@ Search the cheapest area of each of `searches`, keyed by anything, each a `grid`
 [m^2] from [`size_grid`](@ref), the areas it `starts` from and `sized(area, round)` the
 case of an area, each search on a task of its own ([`searched_areas`](@ref)), each case
 tagged with the `round` of its search that added it, 0 for the starting areas. The cases
-tried and their round trips, `routed(cases)`, by default over the
-[`sampled_departures`](@ref), are added to `cases` and `trips` search by search;
-infeasible trips cost `Inf`. Returns the cheapest area [m^2] by key.
+tried and their round trips, `routed(cases)`, by default [`round_trips`](@ref), are added
+to `cases` and `trips` search by search; infeasible trips cost `Inf`. Returns the cheapest
+area [m^2] by key.
 """
-function search_sizes!(cases, trips, searches;
-        routed=batch -> round_trips(batch, sampled_departures()))
-    keyed = collect(searches)
-    tasks = [Threads.@spawn searched_areas(search, routed) for (_, search) in keyed]
+function search_sizes!(cases, trips, searches; routed=round_trips)
+    tasks = [key => Threads.@spawn(searched_areas(search, routed))
+             for (key, search) in searches]
     best = Dict()
-    for ((key, _), task) in zip(keyed, tasks)
-        tried = fetch(task)
-        append!(cases, getindex.(tried, :case))
-        append!(trips, getindex.(tried, :trip))
-        best[key] = tried[argmin([trip_cost(entry.trip) for entry in tried])].area
+    for (key, task) in tasks
+        searched = fetch(task)
+        append!(cases, searched.cases)
+        append!(trips, searched.trips)
+        best[key] = searched.best
     end
     return best
 end
@@ -1948,8 +1935,8 @@ end
 """
     searched_areas(search, routed)
 
-The areas a size search of [`search_sizes!`](@ref) tried, in turn, each with its `case` and
-its round trip `routed([case])` gives: its starting areas, then in rounds its
+The cases a size search of [`search_sizes!`](@ref) tried, in turn, their round trips
+`routed(cases)` gives and the cheapest area [m^2]: its starting areas, then in rounds its
 [`next_sizes`](@ref) until each valley is confirmed.
 """
 function searched_areas(search, routed)
@@ -1964,7 +1951,9 @@ function searched_areas(search, routed)
         areas = next_sizes([(entry.area, trip_cost(entry.trip)) for entry in tried],
             search.grid)
     end
-    return tried
+    costs = [trip_cost(entry.trip) for entry in tried]
+    return (; cases=getindex.(tried, :case), trips=getindex.(tried, :trip),
+            best=tried[argmin(costs)].area)
 end
 
 "cost [USD/tkm] of the round trip `trip`, infinite for one that could not be routed"

@@ -12,13 +12,11 @@
 """
     Request
 
-Round trips of `cases` in the case-store `directories` over `departures` that the run
-waits for from its jobs.
+Round trips the run waits for from its jobs.
 """
 struct Request
-    cases::Vector{Any}
-    directories::Vector{String}
-    departures::Vector{Float64}
+    "their cases, case-store directories, departures [h] and departures as units"
+    handed::NamedTuple
     "its departures not yet in a job, as indices of [`departure_case`](@ref)"
     units::Vector{Int}
     "labels of its departures that jobs gave up on ([`departure_labels`](@ref))"
@@ -51,8 +49,8 @@ end
 """
     HandOut
 
-The requests a run waits for and the jobs routing their departures, with the task handing
-them out while there are any.
+The requests a run waits for and the jobs routing their departures, and whether a task
+hands them out.
 """
 mutable struct HandOut
     "guards every field"
@@ -61,11 +59,11 @@ mutable struct HandOut
     requests::Vector{Request}
     "jobs routing departures"
     jobs::Vector{BatchJob}
-    "task handing out departures, while there is one"
-    task::Union{Task, Nothing}
+    "whether a task hands out departures"
+    running::Bool
 end
 
-HandOut() = HandOut(ReentrantLock(), Request[], BatchJob[], nothing)
+HandOut() = HandOut(ReentrantLock(), Request[], BatchJob[], false)
 
 """
     SlurmJobs
@@ -272,12 +270,12 @@ in a row of a job holding them stored none.
 function job_trips(jobs, cases, directories, departures)
     handed = (; cases, directories, departures,
               units=1:(length(cases) * length(departures)))
-    request = Request(cases, directories, departures, missing_departures(handed),
-        String[], Channel{Any}(1))
+    request = Request(handed, missing_departures(handed), String[], Channel{Any}(1))
     handout = jobs.handout
     @lock handout.lock begin
         push!(handout.requests, request)
-        isnothing(handout.task) && (handout.task = Threads.@spawn hand_out!(jobs))
+        handout.running || Threads.@spawn hand_out!(jobs)
+        handout.running = true
     end
     answer = take!(request.answer)
     isnothing(answer) || throw(answer)
@@ -303,7 +301,7 @@ function hand_out!(jobs)
                 answered_requests!(handout)
                 packed_jobs!(jobs)
                 if isempty(handout.requests) && isempty(handout.jobs)
-                    handout.task = nothing
+                    handout.running = false
                     return
                 end
             end
@@ -313,9 +311,8 @@ function hand_out!(jobs)
             foreach(request -> put!(request.answer, failure), handout.requests)
             empty!(handout.requests)
             empty!(handout.jobs)
-            handout.task = nothing
+            handout.running = false
         end
-        rethrow()
     end
 end
 
@@ -366,36 +363,50 @@ function answered_requests!(handout)
 end
 
 """
-    packed_jobs!(jobs)
+    attached!(handout)
 
-Put each departure a request of `jobs`' hand-out waits for that a job routes already in
-the care of that job, and launch the others, in the order asked, as jobs over the same
-departure times while fewer than `job_count(jobs) - 1` jobs run: those waiting over the
-departure times asked first are spread evenly over the job slots free, at least
-`cores(jobs)` departures to a job, so a job's start-up is paid over all it can take.
+Put each departure a request of `handout` waits for that a job routes in the care of that
+job.
 """
-function packed_jobs!(jobs)
-    handout = jobs.handout
+function attached!(handout)
     routing = Dict(departure_key(job.handed, k) => job
                    for job in handout.jobs for k in job.todo)
     for request in handout.requests
-        taken = filter(k -> haskey(routing, departure_key(request, k)), request.units)
-        foreach(k -> union!(routing[departure_key(request, k)].requests, [request]), taken)
+        taken = filter(k -> haskey(routing, departure_key(request.handed, k)),
+            request.units)
+        foreach(k -> union!(routing[departure_key(request.handed, k)].requests, [request]),
+            taken)
         setdiff!(request.units, taken)
     end
-    waiting = [(request, k) for request in handout.requests for k in request.units]
+end
+
+"""
+    packed_jobs!(jobs)
+
+Launch each departure a request of `jobs`' hand-out waits for that no job routes, once
+([`attached!`](@ref)), in the order asked, as jobs over the same departure times while
+fewer than `job_count(jobs) - 1` jobs run: those waiting over the departure times asked
+first are spread evenly over the job slots free, at least `cores(jobs)` departures to a
+job, so a job's start-up is paid over all it can take.
+"""
+function packed_jobs!(jobs)
+    handout = jobs.handout
+    attached!(handout)
+    waiting = unique(((request, k),) -> departure_key(request.handed, k),
+        [(request, k) for request in handout.requests for k in request.units])
     launched = 0
     while !isempty(waiting) && length(handout.jobs) < job_count(jobs) - 1
-        departures = first(first(waiting)).departures
-        alike = findall(((request, _),) -> request.departures == departures, waiting)
+        departures = first(first(waiting)).handed.departures
+        alike = findall(((request, _),) -> request.handed.departures == departures,
+            waiting)
         free = job_count(jobs) - 1 - length(handout.jobs)
         picked = first(alike, max(cores(jobs), cld(length(alike), free)))
         packed = waiting[picked]
         deleteat!(waiting, picked)
         push!(handout.jobs, launched_job(jobs, packed))
-        foreach(((request, k),) -> filter!(!=(k), request.units), packed)
         launched += 1
     end
+    attached!(handout)
     launched > 0 && progress("  ", launched, " jobs launched, ", length(handout.jobs),
         " running, ", sum(request -> length(request.units), handout.requests; init=0),
         " departures waiting for a job")
@@ -409,21 +420,21 @@ index of one of its departures ([`departure_case`](@ref)), all over the same dep
 times.
 """
 function launched_job(jobs, packed)
-    departures = first(first(packed)).departures
+    departures = first(first(packed)).handed.departures
     cases, directories, units = Any[], String[], Int[]
     for (request, k) in packed
-        case, departure = departure_case(request, k)
-        directory = request.directories[case]
+        case, departure = departure_case(request.handed, k)
+        directory = request.handed.directories[case]
         if !(directory in directories)
             push!(directories, directory)
-            push!(cases, request.cases[case])
+            push!(cases, request.handed.cases[case])
         end
         push!(units, (findfirst(==(directory), directories) - 1) * length(departures) +
                      departure)
     end
     batch = write_batch(cases, directories, departures, units)
     return BatchJob(batch, (; cases, directories, departures, units),
-        launch(jobs, batch), units, 0, unique(first.(packed)))
+        launch(jobs, batch), units, 0, Request[])
 end
 
 """
