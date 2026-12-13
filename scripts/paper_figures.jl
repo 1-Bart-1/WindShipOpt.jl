@@ -4,6 +4,8 @@
 # Figure steps of the paper: each saves one PDF to paper/figures/, from the CSV files of
 # the run in use, the data in data/kite_polars/ or the model itself. Included by paper.jl.
 
+include("input_extrema.jl")
+
 figures = mkpath(joinpath(root, "paper", "figures"))
 polars = joinpath(root, "data", "kite_polars")
 "the paper's figure style: sizes [pt] and colours, shared with its TikZ figures"
@@ -18,7 +20,7 @@ style_colour_map(name) = Makie.cgrad([parse(Makie.Colors.Colorant, "#" * hex)
 style_label(name) = figure_style["labels"][name]
 "white, the background of every figure"
 white = Makie.RGBf(1, 1, 1)
-"colour of each rig, in the order of `rig_names`"
+"colour of each rig, in the order of `class_rigs`"
 palette = style_colour.(collect(class_rigs))
 """
     rig_offset(slot, count, step)
@@ -32,7 +34,7 @@ rig_bar_width(step, count) = 0.9 * 2step / (count - 1)
 "colours of what is not a rig, none of them a rig's"
 category_colours = [style_colour.(["accent", "purple", "sand", "water", "slate"]);
     Makie.RGBf(0, 0, 0)]
-"least differences of [`figure_style`](@ref): text contrast, colour and grey difference"
+"least differences of [`figure_style`](@ref): text contrast and colour difference"
 least = figure_style["contrast"]
 
 "the sRGB colour `channel` [0 to 1] in linear light, by WCAG 2"
@@ -388,9 +390,6 @@ function icon_pics(io)
     end
 end
 
-"thickness over chord of the wing sail and kite sections the drawings show"
-drawn_section_thickness = 0.15
-
 """
     arc_half_angle(flat_ratio)
 
@@ -611,11 +610,11 @@ function tikz_style_faults()
         "\\\\(definecolor|colorlet|tiny|scriptsize|footnotesize|small)\\b"))
     mixed = r"([A-Za-z]+)!\d"
     faults = String[]
-    for file in [filter(endswith(".tex"), readdir(sections; join=true));
-                 joinpath(root, "paper", "figure_pics.tex")]
-        text = read(file, String)
-        occursin("tikzpicture", text) || continue
-        for (number, line) in enumerate(split(text, '\n'))
+    drawn = filter(readdir(sections; join=true)) do file
+        endswith(file, ".tex") && occursin("tikzpicture", read(file, String))
+    end
+    for file in [drawn; joinpath(root, "paper", "figure_pics.tex")]
+        for (number, line) in enumerate(eachline(file))
             foreign = any(!haskey(figure_style["colours"], match[1])
                           for match in eachmatch(mixed, line))
             (occursin(own, line) || foreign || !isempty(faint_text(line))) &&
@@ -683,6 +682,12 @@ whisker_width = style_size("whisker")
 force_width = style_size("force")
 "figure units of the shaft of an arrow that links boxes or steps, or a unit vector"
 flow_width = style_size("flow")
+"""
+style of the arrows of the 10 m wind on a map and of their [`wind_key!`](@ref), with heads
+half as large as other arrows', as most are short
+"""
+wind_arrow_style = (; color=style_colour("wind"), shaftwidth=rule_width, minshaftlength=0,
+    tiplength=style_size("arrow_length") / 2, tipwidth=style_size("arrow_width") / 2)
 set_theme!(fontsize=text_size, linewidth=line_width, markersize=marker_size,
     figure_padding=(pt(3), pt(6), pt(3), pt(3)), rowgap=pt(8), colgap=pt(10),
     fonts=(; regular=paper_font("regular"), italic=paper_font("italic"),
@@ -1374,7 +1379,7 @@ function draw_cloth_margin!(axis)
         lines!(axis, areas, cloth_margin.(Ref(inputs), areas); color=palette[1], linestyle,
             label=@sprintf("%.2f kN/m²", limit))
     end
-    axislegend(axis; position=:rt, rowgap=0, patchsize=(pt(12), pt(6)))
+    axislegend(axis; position=:rt, patchsize=(pt(12), pt(6)))
     text!(axis, sqrt(prod(searched)), 1.6; text="searched", fontsize=note_size,
         align=(:center, :bottom), color=:gray40)
     xlims!(axis, first(areas), last(areas))
@@ -1692,7 +1697,7 @@ end
 lane_offset = 0.28
 "size of the marker of a mean drawn over the bar of its range"
 mean_marker_size = 1.5marker_size
-"colour of the bar of the range of rig `j` of `rig_names` under the marker of its mean"
+"colour of the bar of the range of rig `j` of `class_rigs` under the marker of its mean"
 range_colour(j) = (palette[j], 0.5)
 
 """
@@ -1791,7 +1796,7 @@ end
 """
     unit_count_axis(cell, rigs, row_limits)
 
-Axis in `cell` with one column per rig of `rigs`, pairs of index in `rig_names` and name,
+Axis in `cell` with one column per rig of `rigs`, pairs of index in `class_rigs` and name,
 named upright in the rig's colour and just wide enough to keep the names apart, its rows
 `row_limits` matching the axis beside it.
 """
@@ -1820,7 +1825,10 @@ function class_size_figure()
     ticks = [100, 1000, 10000]
     row_limits = (0.4, length(names) + 0.6)
     kite_bound = largest_rig_area("kite", nothing)
-    area_limit = 1.4kite_bound
+    rigs = single_rigs(table)
+    smallest = minimum(filter(isfinite, [best_area(table, name, route, drive, kind)
+        for name in names, route in routes_seen, (drive, _) in drive_panels,
+            (_, kind) in rigs]))
     for (column, (drive, title)) in enumerate(drive_panels)
         axis = Axis(figure[1, 2 * column - 1]; title,
             xlabel=square_metres("best rig area [", "]"), xscale=log10,
@@ -1828,9 +1836,9 @@ function class_size_figure()
             xminorticks=IntervalsBetween(9), xminorticksvisible=true,
             xgridvisible=true, xgridcolor=:gray88,
             yticks=(eachindex(names), names), yreversed=true,
-            yticklabelsvisible=column == 1, limits=((100, area_limit), row_limits))
+            yticklabelsvisible=column == 1,
+            limits=((min(100, smallest / 1.2), 1.4kite_bound), row_limits))
         vlines!(axis, kite_bound; color=palette[1], linestyle=:dash, linewidth=rule_width)
-        rigs = single_rigs(table)
         counts = unit_count_axis(figure[1, 2 * column], rigs, row_limits)
         colgap!(figure.layout, 2 * column - 1, pt(4))
         for (slot, (j, kind)) in enumerate(rigs), (i, name) in enumerate(names)
@@ -1839,7 +1847,7 @@ function class_size_figure()
             isempty(areas) && continue
             y = i + rig_offset(slot, length(rigs), 0.22)
             rangebars!(axis, [y], [minimum(areas)], [maximum(areas)]; direction=:x,
-                color=(palette[j], 0.6))
+                color=range_colour(j))
             scatter!(axis, [geometric_mean(areas)], [y]; color=palette[j])
             text!(counts, slot, i; text=string(median_units(table, name, drive, kind)),
                 fontsize=note_size, align=(:center, :center), color=palette[j])
@@ -1972,7 +1980,7 @@ function fleet_total_label(name, split, measure)
     return string(label, ",\n", share, " of (a)")
 end
 
-"colour of the rig `rig` of [`rig_names`](@ref)"
+"colour of the rig `rig` of [`class_rigs`](@ref)"
 rig_colour(rig) = palette[findfirst(==(rig), class_rigs)]
 
 """
@@ -2186,7 +2194,7 @@ end
 "draw on `axis` at `y` the error bar of `value` ± `error` [USD a year]"
 error_bar!(axis, y, value, error) =
     rangebars!(axis, [y], [1e-9(value - error)], [1e-9(value + error)]; direction=:x,
-        color=:black, whiskerwidth=pt(3))
+        color=:black, whiskerwidth=whisker_width)
 
 """
     margin_label(margin, error, saved)
@@ -2257,7 +2265,7 @@ function season_figure()
         shown = findall(means -> all(isfinite, means), route_means)
         x = shown .+ rig_offset(slot, length(rigs), 0.22)
         rangebars!(axis, x, minimum.(route_means[shown]), maximum.(route_means[shown]);
-            color=(palette[j], 0.6), whiskerwidth=pt(3))
+            color=range_colour(j), whiskerwidth=whisker_width)
         lines!(axis, (1:12) .+ rig_offset(slot, length(rigs), 0.22), mean.(route_means);
             color=(palette[j], 0.6), linewidth=pt(0.8))
         scatter!(axis, x, mean.(route_means[shown]); color=palette[j])
@@ -2378,17 +2386,17 @@ function premium_figure()
                           (count(isfinite(share[i]) for share in shares) + 1) / 2)
              for (i, length) in enumerate(lengths) if valid[i]]
         rangebars!(axis, x, first.(bounds), last.(bounds);
-            color=(palette[k], 0.6), whiskerwidth=pt(3))
+            color=range_colour(k), whiskerwidth=whisker_width)
         scatter!(axis, x, shares[k][valid]; color=palette[k])
     end
     whisker = Point2f[(0.5, 0), (0.5, 1)]
-    axislegend(axis, [[LineElement(; color=(palette[k], 0.6), linewidth=line_width,
+    axislegend(axis, [[LineElement(; color=range_colour(k), linewidth=line_width,
                            linepoints=whisker),
                        MarkerElement(; color=palette[k], marker=:circle)]
                       for k in eachindex(rig_area_columns)],
         collect(rig_label.(first.(rig_area_columns))); position=:lt)
     xlims!(axis, first(lengths) - 8, last(lengths) + 8)
-    ylims!(axis, 0, nothing)
+    reference_line!(axis)
     save_figure("premium", figure)
 end
 
@@ -2423,7 +2431,7 @@ breakdown_factors(drive, bound) =
 
 Cost per tonne-km split into its parts for an 85 m and a 200 m ship on VLSFO without a
 rig, and on e-ammonia without a rig and with the cheapest size of each rig, with a bar
-over the total at the low and at the high fuel price, crew cost and cargo interest.
+over the total at the low and at the high fuel price and cargo interest.
 """
 function breakdown_figure()
     designs = read_table(data_file("designs.csv"))
@@ -2520,7 +2528,6 @@ function cargo_cost_figure()
                 width=rig_bar_width(0.26, length(rigs)))
         end
         reference_line!(axis; vertical=true)
-        xlims!(axis, 0, nothing)
         return axis
     end
     linkxaxes!(axes...)
@@ -2546,10 +2553,10 @@ function large_rigs_figure()
     table = read_classes(data_file("classes.csv"))
     names = class_order(table)
     routes_seen = unique(table["route"])
-    flat_per_projected = 160 / 125
-    flown, bound = 320 / flat_per_projected, largest_rig_area("kite", nothing)
+    kites = read_table(joinpath(root, "data", "kite_masses.csv"))
+    flown = kites["area"][findfirst(==("SkySails 320 kN"), kites["name"])]
+    bound, flat_per_projected = largest_rig_area("kite", nothing), 160 / 125
     designed = (1000 / flat_per_projected, 1040)
-    marks = ((flown, "flown"), (first(designed), "designed"))
     rotors_in_service = 5
     gap, cut_size = pt(3), pt(5)
     rows = (-1.2, length(names) + 0.7)
@@ -2564,9 +2571,10 @@ function large_rigs_figure()
     vspan!(areas, designed...; color=(:gray50, 0.25))
     reference_line!(areas, flown; vertical=true)
     reference_line!(areas, bound; vertical=true, linestyle=:dash)
-    for (area, label) in marks
-        text!(areas, area, first(rows); text=label, align=(:right, :top),
-            offset=(-gap, -gap), fontsize=note_size, color=:gray35)
+    for (area, label, side, shift) in ((flown, "flown", :right, -gap),
+        (last(designed), "designed", :left, gap))
+        text!(areas, area, first(rows); text=label, align=(side, :top),
+            offset=(shift, -gap), fontsize=note_size, color=:gray35)
     end
     text!(areas, bound, first(rows); text="upper bound of the search", rotation=π / 2,
         align=(:right, :bottom), offset=(-gap, -gap), fontsize=note_size, color=:gray35)
@@ -2599,7 +2607,7 @@ function large_rigs_figure()
     axislegend(areas, [MarkerElement(marker=:circle, color=:white,
             strokecolor=palette[1], strokewidth=outline_width),
         MarkerElement(marker=:circle, color=palette[1])], ["VLSFO", "e-ammonia"];
-        position=(0.75, 1))
+        position=(0.8, 1))
     axislegend(units, [MarkerElement(marker=:circle, color=rig_colour(rig))
                        for rig in deck_rigs],
         collect(rig_label.(deck_rigs)); position=(1, 0.2), orientation=:horizontal)
@@ -2752,7 +2760,7 @@ function print_leaders(name, input, positions, savings, to_value)
 end
 
 """
-legend entries of the best size of each rig of `rigs`, pairs of index in `rig_names` and
+legend entries of the best size of each rig of `rigs`, pairs of index in `class_rigs` and
 name: a line, with a marker where `markers`
 """
 rig_entries(markers, rigs) = [markers ? [LineElement(; color),
@@ -3109,7 +3117,7 @@ function abatement_figure()
     save_figure("abatement", figure)
 end
 
-"markers of the rigs, in the order of `rig_names`, told apart by shape"
+"markers of the rigs, in the order of `class_rigs`, told apart by shape"
 rig_markers = (:circle, :rect, :utriangle, :diamond, :dtriangle, :hexagon, :star5)
 
 "marker size [figure units] of a rig of `area` [m²], growing with its logarithm"
@@ -3160,7 +3168,8 @@ function development_panel!(axis, table, bias, ships, levers, rig, column)
                 bound_change(entry.input, bound), rig; column)
             abs(gain) > 0.005 || continue
             errorbars!(axis, [change], [y], [max(-gain, 0.0)], [max(gain, 0.0)];
-                direction=:x, color=:black, whiskerwidth=pt(3), linewidth=rule_width)
+                direction=:x, color=:black, whiskerwidth=whisker_width,
+                linewidth=rule_width)
         end
     end
 end
@@ -3250,7 +3259,7 @@ function forecast_figure()
     figure = Figure(size=(page_width, 300))
     axis = Axis(figure[1, 1]; xticks=(eachindex(rigs), rig_label.(last.(rigs))),
         ylabel="cost saving [%]", title="(a) saving")
-    plan_alphas = (1.0, 0.6, 0.3)[eachindex(forecast_figure_plans)]
+    plan_alphas = (1.0, 0.6)
     tops = Float64[]
     for (j, (plan, _)) in enumerate(forecast_figure_plans)
         savings = [forecast_saving(table, rig, plan) for (_, rig) in rigs]
@@ -3263,7 +3272,7 @@ function forecast_figure()
         barplot!(axis, positions[routed], means; width=0.25,
             color=[(palette[k], plan_alphas[j]) for (k, _) in rigs[routed]])
         errorbars!(axis, positions[routed], means, errors; color=:black,
-            whiskerwidth=pt(3), linewidth=rule_width)
+            whiskerwidth=whisker_width, linewidth=rule_width)
         append!(tops, means .+ errors)
         unrouted = count(.!routed)
         text!(axis, positions[.!routed], zeros(unrouted); text=fill("none", unrouted),
@@ -3321,16 +3330,17 @@ effect(rig, low, high; centre=low == high ? low : NaN, directed=true, points=Flo
     (; rig, low, high, centre, directed, points)
 
 """
-    effect_rows!(axis, entries, rigs)
+    effect_rows!(axis, entries)
 
 Draw on `axis` each row of `entries`, label => [`effect`](@ref)s, as one range bar per rig
-of `rigs` in its colour, with its cases as small dots and its best value as a marker, hollow
-where the effect has no direction, around a line at zero.
+of [`effect_rigs`](@ref) in its colour, with its cases as small dots and its best value as
+a marker, hollow where the effect has no direction, around a line at zero.
 """
-function effect_rows!(axis, entries, rigs)
+function effect_rows!(axis, entries)
     reference_line!(axis; vertical=true)
     for (i, (_, effects)) in enumerate(entries), drawn in effects
-        y = i + rig_offset(findfirst(==(drawn.rig), rigs), length(rigs), 0.22)
+        y = i + rig_offset(findfirst(==(drawn.rig), effect_rigs), length(effect_rigs),
+            0.22)
         colour = rig_colour(drawn.rig)
         rangebars!(axis, [y], [drawn.low], [drawn.high]; direction=:x, color=colour,
             linewidth=goal_width, whiskerwidth=whisker_width)
@@ -3344,29 +3354,23 @@ function effect_rows!(axis, entries, rigs)
 end
 
 """
-    effect_figure(name, panels, rigs)
+    effect_figure(name, xlabel, entries)
 
-Save as `name` a figure of one [`effect_rows!`](@ref) axis per panel of `panels`, (title,
-x label, entries, width), side by side, over a legend of `rigs` and of an effect with no
-direction.
+Save as `name` a figure of the [`effect_rows!`](@ref) of `entries` over a legend of the rigs
+and of an effect with no direction.
 """
-function effect_figure(name, panels, rigs)
-    rows_drawn = maximum(length(panel[3]) for panel in panels)
-    figure = Figure(size=(page_width, 60 + 16rows_drawn))
-    for (column, (title, xlabel, entries, width)) in enumerate(panels)
-        axis = Axis(figure[1, column]; title, xlabel, yreversed=true,
-            xticks=WilkinsonTicks(4; k_min=3, k_max=5,
-                Q=[(1.0, 1.0), (2.0, 0.7), (5.0, 0.5)]),
-            yticks=(eachindex(entries), first.(entries)),
-            limits=(nothing, (0.5, length(entries) + 0.5)))
-        colsize!(figure.layout, column, width)
-        effect_rows!(axis, entries, rigs)
-    end
-    Legend(figure[2, 1:length(panels)],
-        [[MarkerElement(marker=:circle, color=rig_colour(rig)) for rig in rigs];
+function effect_figure(name, xlabel, entries)
+    figure = Figure(size=(page_width, 60 + 16length(entries)))
+    axis = Axis(figure[1, 1]; xlabel, yreversed=true,
+        xticks=WilkinsonTicks(4; k_min=3, k_max=5, Q=[(1.0, 1.0), (2.0, 0.7), (5.0, 0.5)]),
+        yticks=(eachindex(entries), first.(entries)),
+        limits=(nothing, (0.5, length(entries) + 0.5)))
+    effect_rows!(axis, entries)
+    Legend(figure[2, 1],
+        [[MarkerElement(marker=:circle, color=rig_colour(rig)) for rig in effect_rigs];
             MarkerElement(marker=:circle, color=:white, strokecolor=:gray35,
                 strokewidth=outline_width)],
-        [rig_label.(rigs); "either way"]; orientation=:horizontal)
+        [rig_label.(effect_rigs); "either way"]; orientation=:horizontal)
     rowgap!(figure.layout, 1, pt(4))
     save_figure(name, figure)
 end
@@ -3443,8 +3447,7 @@ function known_errors_figure()
         "forecasts, not foresight" => forecast_errors();
         "hull's side force at its low bound" =>
             [effect(rig, extrema(weak_hull_losses(rig))...) for rig in effect_rigs]]
-    effect_figure("known_errors",
-        [("", "stated less better estimate [points]", method, Auto())], effect_rigs)
+    effect_figure("known_errors", "stated less better estimate [points]", method)
 end
 
 """
@@ -3487,8 +3490,7 @@ function model_limits_figure()
         "one wind profile for the kite" => [wind_profile_change()];
         "no more deck units than offered" => collect(offered_unit_changes());
         recorded_limits]
-    effect_figure("model_limits",
-        [("", "change of cost saving [points]", entries, Auto())], effect_rigs)
+    effect_figure("model_limits", "change of cost saving [points]", entries)
 end
 
 """
@@ -3667,25 +3669,6 @@ reference_line!(axis, value=0; vertical=false, linestyle=:solid) =
         linewidth=rule_width, linestyle)
 
 """
-    bound_corners(names)
-
-`assumptions` at each combination of the low and high bounds of the inputs `names`.
-"""
-function bound_corners(names)
-    corners = Iterators.product(ntuple(_ -> (:low, :high), length(names))...)
-    return vec([foldl(zip(names, corner); init=assumptions) do inputs, (name, bound)
-                    with_value(inputs, name, getfield(inputs.entries[name], bound))
-                end for corner in corners])
-end
-
-"inputs with a range of the mass of a ram-air canopy with its lines"
-soft_mass_inputs = (:canopy_flat_area_ratio, :canopy_chord_cells, :canopy_cloth_margin)
-
-"inputs with a range of the price of a ram-air canopy"
-canopy_price_ranged = (:canopy_cloth_base_price, :canopy_cloth_price_per_weight,
-    :canopy_cloth_series_ratio, :canopy_chord_cells, :canopy_cloth_margin)
-
-"""
     canopy_mass(area, inputs, frame=nothing)
 
 Mass [kg] of the canopy with its lines of a ram-air kite of projected `area` [m^2], or of
@@ -3695,13 +3678,13 @@ canopy_mass(area, inputs, frame=nothing) = area *
     WindShipOpt.Canopy(inputs, area, inputs[:kite_aspect_ratio], frame).mass_per_area
 
 """
-    mass_law!(axis, sizes, per_area, low, high, largest_built, color)
+    mass_law!(axis, sizes, per_area, bounds, largest_built, color)
 
-The mass per area `per_area` of a law over `sizes` between its `low` and `high` bounds,
-solid up to the `largest_built` size and dashed beyond it.
+The mass per area `per_area` of a law over `sizes` between its low and high `bounds` at
+each, solid up to the `largest_built` size and dashed beyond it.
 """
-function mass_law!(axis, sizes, per_area, low, high, largest_built, color)
-    band!(axis, sizes, low, high; color=(color, 0.18))
+function mass_law!(axis, sizes, per_area, bounds, largest_built, color)
+    band!(axis, sizes, first.(bounds), last.(bounds); color=(color, 0.18))
     built = sizes .<= largest_built
     lines!(axis, sizes[built], per_area[built]; color)
     beyond = findfirst(.!built) - 1:lastindex(sizes)
@@ -3745,20 +3728,16 @@ function kite_mass_figure()
     largest_soft = maximum(published["area"][flew .& soft])
     largest_lei = maximum(published["area"][published["kind"] .== "lei"])
     rigid_areas = exp.(range(log(10), log(2000); length=50))
-    rigid_per_area(inputs) = WindShipOpt.rigid_kite_mass.(rigid_areas, Ref(inputs)) ./
-                             rigid_areas
-    bounds = rigid_per_area.(bound_corners((:rigid_mass, :rigid_mass_exponent)))
-    mass_law!(axis, rigid_areas, rigid_per_area(assumptions), min.(bounds...),
-        max.(bounds...), assumptions[:rigid_reference_area], rigid_colour)
     soft_areas = exp.(range(log(5), log(5000); length=50))
-    per_area(inputs) = canopy_mass.(soft_areas, Ref(inputs)) ./ soft_areas
-    soft_bounds = per_area.(bound_corners(soft_mass_inputs))
-    mass_law!(axis, soft_areas, per_area(assumptions), min.(soft_bounds...),
-        max.(soft_bounds...), largest_soft, soft_colour)
-    lei_per_area(inputs) = lei_kite_mass.(soft_areas, Ref(inputs)) ./ soft_areas
-    lei_bounds = lei_per_area.(bound_corners((:lei_max_force_per_area,)))
-    mass_law!(axis, soft_areas, lei_per_area(assumptions), min.(lei_bounds...),
-        max.(lei_bounds...), largest_lei, lei_colour)
+    for (mass, areas, largest_built, colour) in (
+        (WindShipOpt.rigid_kite_mass, rigid_areas, assumptions[:rigid_reference_area],
+            rigid_colour),
+        (canopy_mass, soft_areas, largest_soft, soft_colour),
+        (lei_kite_mass, soft_areas, largest_lei, lei_colour))
+        bounds = [input_extrema(inputs -> mass(area, inputs) / area) for area in areas]
+        mass_law!(axis, areas, mass.(areas, Ref(assumptions)) ./ areas, bounds,
+            largest_built, colour)
+    end
     single = canopy_mass.(soft_areas, Ref(assumptions), Ref(WindShipOpt.SingleSkin())) ./
              soft_areas
     lines!(axis, soft_areas, single; color=soft_colour, linestyle=:dot)
@@ -3780,7 +3759,7 @@ function kite_mass_figure()
         LineElement(color=:black, linestyle=:dash), markers...]
     axislegend(axis, entries, ["VTOL kite", "ram-air kite", "LEI kite", "single-skin kite",
             "extrapolated", statuses...];
-        position=:lt, nbanks=3, rowgap=0, colgap=pt(6),
+        position=:lt, nbanks=3, colgap=pt(6),
         patchsize=(pt(12), pt(6)))
     price_axis = Axis(figure[1, 2]; title="(b) canopy price",
         doubling_axis(:x, 20, 20480; base=20)...,
@@ -3793,12 +3772,13 @@ function kite_mass_figure()
             :solid),
         (WindShipOpt.SingleSkin(), assumptions[:kite_aspect_ratio], largest_soft,
             soft_colour, :dot))
-        price_at(inputs) = WindShipOpt.canopy_price.(Ref(inputs), price_areas,
-            aspect_ratio, Ref(frame))
-        price = price_at(assumptions)
+        price_at(inputs, area) =
+            WindShipOpt.canopy_price(inputs, area, aspect_ratio, frame)
+        price = price_at.(Ref(assumptions), price_areas)
         if isnothing(frame)
-            bounds = price_at.(bound_corners(canopy_price_ranged))
-            band!(price_axis, price_areas, min.(bounds...), max.(bounds...);
+            bounds = [input_extrema(inputs -> price_at(inputs, area))
+                      for area in price_areas]
+            band!(price_axis, price_areas, first.(bounds), last.(bounds);
                 color=(color, 0.18))
         end
         built = price_areas .<= largest
@@ -3810,7 +3790,7 @@ function kite_mass_figure()
             LineElement(color=soft_colour, linestyle=:dot),
             LineElement(color=:black, linestyle=:dash)],
         ["ram-air kite", "LEI kite", "single-skin kite", "extrapolated"]; position=:lt,
-        rowgap=0, patchsize=(pt(12), pt(6)))
+        patchsize=(pt(12), pt(6)))
     save_figure("kite_mass", figure)
 end
 
@@ -3847,7 +3827,7 @@ function deck_mass_figure()
                for rig in ("wings", "rotors", "suction")]
     axislegend(axis, [entries..., LineElement(color=:black, linestyle=:dash)],
         ["wing sail", "rotor", "suction sail", "extrapolated"]; position=:lt, nbanks=2,
-        rowgap=0, colgap=pt(6), patchsize=(pt(12), pt(6)))
+        colgap=pt(6), patchsize=(pt(12), pt(6)))
     save_figure("deck_mass", figure)
 end
 
@@ -4026,10 +4006,11 @@ function parity_panel!(cell)
     lines!(axis, [0, 16], [0, 16]; color=:gray60)
     voyages = read_table(study_file(:measured_savings, "measured_savings.csv"))
     beluga = read_table(study_file(:measured_savings, "beluga.csv"))
+    kite_saving = parse(Float64, first(measured_reports["verkehrsrundschau2008beluga"]))
     ships = [[(name, rig, parse.(Float64, split(first(measured_reports[source]), "--")),
                   first(measured_voyage(voyages, source)))
               for (source, name, _, rig) in measured_ships];
-        [("Beluga SkySails, $(round(Int, area)) m² kite", "kite", [2.5],
+        [("Beluga SkySails, $(round(Int, area)) m² kite", "kite", [kite_saving],
              first(beluga_voyage(beluga, area)))
          for area in beluga_crossing.areas]]
     markers = [:circle, :rect, :utriangle, :diamond, :dtriangle, :star5]
@@ -4132,7 +4113,7 @@ function canopy_cells_figure()
     entries = [markers..., LineElement(color=palette[1]),
         PolyElement(color=(:gray50, 0.15))]
     axislegend(axis, entries, [kinds..., "model", "kites searched"]; position=:lt,
-        nbanks=2, rowgap=0, colgap=pt(6), patchsize=(pt(12), pt(6)))
+        nbanks=2, colgap=pt(6), patchsize=(pt(12), pt(6)))
     save_figure("canopy_cells", figure)
 end
 
@@ -4353,7 +4334,7 @@ end
     evidence_figure()
 
 The evidence map of data/checks.csv: (a) each part of the model for each rig shaded by its
-best evidence level at the sizes the results use, with goals and estimates marked and the
+weakest evidence level at the sizes the results use, with goals and estimates marked and the
 largest change of the cost saving its inputs make; (b) the sizes each check covers beside
 those the results use.
 """
@@ -4418,7 +4399,7 @@ function rig_variant_figure()
     clear_axislegend(figure, [soft],
         [LineElement(color=kite), LineElement(color=kite, linestyle=:dash),
             LineElement(color=lei)], ["ram-air kite", "single-skin kite", "LEI kite"];
-        rowgap=0, patchsize=(pt(12), pt(6)))
+        patchsize=(pt(12), pt(6)))
     sails = panel(2, "(b) wing sails")
     wing, rotor = style_colour("wings"), style_colour("rotors")
     variant_curve!(sails, wings, "kite", "base", kite, :solid)
@@ -4429,6 +4410,6 @@ function rig_variant_figure()
         [LineElement(color=kite), LineElement(color=rotor), LineElement(color=wing),
             LineElement(color=wing, linestyle=:dash)],
         ["ram-air kite", "rotors", "rigid wing sails", "fabric wing sails"];
-        rowgap=0, patchsize=(pt(12), pt(6)))
+        patchsize=(pt(12), pt(6)))
     save_figure("rig_variants", figure)
 end

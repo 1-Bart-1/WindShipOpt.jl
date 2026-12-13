@@ -34,9 +34,10 @@ export async function recordVideo(frame: HTMLElement, count: number, show: (k: n
   const source = new CanvasSource(canvas, { codec, bitrate: BITRATE, keyFrameInterval: 2 });
   output.addVideoTrack(source, { frameRate: VIDEO_RATE });
   await output.start();
-  const page = await createContext(frame, { scale: VIDEO_SCALE, filter: (node) => !screenOnly(node), ...VIDEO_FRAME });
   const drawing = canvas.getContext("2d")!;
+  let page: Awaited<ReturnType<typeof createContext>> | undefined;
   try {
+    page = await createContext(frame, { scale: VIDEO_SCALE, filter: (node) => !screenOnly(node), ...VIDEO_FRAME });
     for (let k = 0; k < count; k++) {
       if (signal.aborted) {
         await output.cancel();
@@ -48,8 +49,11 @@ export async function recordVideo(frame: HTMLElement, count: number, show: (k: n
       progress((k + 1) / count);
     }
     await output.finalize();
+  } catch (error) {
+    await output.cancel();
+    throw error;
   } finally {
-    destroyContext(page);
+    if (page) destroyContext(page);
   }
   return new Blob([output.target.buffer!], { type: "video/mp4" });
 }

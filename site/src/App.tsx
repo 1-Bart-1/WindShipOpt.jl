@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Commit } from "./Commit";
 import { completed, type ExplorerData } from "./explorer";
 import { Guarded } from "./Guarded";
-import { loadJson } from "./load";
+import { useJson } from "./load";
 import { resultsRun } from "./paper";
 import { usePassageIndex } from "./passages/PassageView";
 import { Answer } from "./story/Answer";
@@ -36,12 +36,9 @@ const sections = [
 
 /** The companion site: the paper's story told in pages that turn one at a time, then the explorer and the method. */
 export default function App() {
-  const [data, setData] = useState<ExplorerData>();
+  const data = useJson("explorer.json", completed) ?? undefined;
   const index = usePassageIndex();
   useOnePagePerGesture();
-  useEffect(() => {
-    loadJson<ExplorerData>("explorer.json").then((loaded) => setData(completed(loaded))).catch(() => undefined);
-  }, []);
   return (
     <main className="story">
       <Navigation />

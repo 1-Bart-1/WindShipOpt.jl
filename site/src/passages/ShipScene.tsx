@@ -215,7 +215,7 @@ export class ShipScene extends OrbitScene {
     super(host, 36, 1, 40000, recording);
     this.controls.addEventListener("start", () => { this.framing = undefined; });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color(brandColour("sky"));
     const water = new THREE.Mesh(new THREE.CircleGeometry(30000, 64),
       new THREE.MeshBasicMaterial({ color: figureColours.sea }));

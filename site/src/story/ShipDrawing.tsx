@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { MAIN_RIGS } from "../passages/passages";
 import above from "../ship/above.png";
 import sideKite from "../ship/side-kite.png";
 import sideNone from "../ship/side-none.png";
@@ -8,7 +9,7 @@ import sideRotors from "../ship/side-rotors.png";
 import sideWings from "../ship/side-wings.png";
 
 /** A rig the drawing can carry: one of the three main ones, or none. */
-export type DrawnRig = "none" | "kite" | "wings" | "rotors";
+type DrawnRig = "none" | (typeof MAIN_RIGS)[number];
 
 /** The paper's figure build's side view of the 140 m passage ship carrying each rig, those with a rig to one frame. */
 const SIDES: Record<DrawnRig, string> = { none: sideNone, kite: sideKite, wings: sideWings, rotors: sideRotors };

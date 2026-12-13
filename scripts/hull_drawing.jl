@@ -274,8 +274,7 @@ function HullForm(hull::Hull, assumptions::Assumptions)
     shape(area_exponent) = HullForm(; hull.draft, half_beam=hull.beam / 2,
         hull.midship_coefficient,
         freeboard=(assumptions[:depth_draft_ratio] - 1) * hull.draft,
-        foot_height=assumptions[:deck_mount_height] * hull.length /
-                    assumptions[:reference_length],
+        foot_height=WindShipOpt.foot_height(hull, assumptions),
         waterline, midbody, transom=waterline[1] - 0.005hull.length, stem,
         forecastle=half - 0.1hull.length,
         keel=(-0.45hull.length, half - 0.04hull.length), rudder=-half,
@@ -524,6 +523,21 @@ end
 
 "faces of the ship of `form`, `hull` and ship `type`: its hull and what it carries"
 ship_faces(form, hull, type) = vcat(hull_faces(form), deck_faces(form, hull, type))
+
+"thickness over chord of the wing sail and kite sections the drawings show"
+drawn_section_thickness = 0.15
+
+"""
+    built_rig(class, kind, area)
+
+Rig the model builds of `area` [m^2] of rig `kind` on a VLSFO ship of `class`, in the layout
+it chooses; `nothing` for a kite, an area not searched or one that does not fit.
+"""
+function built_rig(class, kind, area)
+    (kind in deck_rig_names && isfinite(area)) || return nothing
+    ship = Ship(ShipDesign(:vlsfo, class; rig_size(kind, area)...), assumptions)
+    return isnothing(ship) ? nothing : ship.rig
+end
 
 """
     rig_faces(rig, form, hull)

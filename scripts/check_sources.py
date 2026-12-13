@@ -76,22 +76,34 @@ def row_problems(row, source_dir):
     return []
 
 
-def problems(paper, source_dir):
-    """What is wrong with the index in `paper`, the keys its sections cite and its notes."""
+def index_rows(paper):
+    """The rows of the index sources.csv in `paper`."""
     with (paper / "sources.csv").open(newline="", encoding="utf-8") as index:
-        rows = list(csv.DictReader(index))
-    found = [line for row in rows for line in row_problems(row, source_dir)]
+        return list(csv.DictReader(index))
+
+
+def citation_problems(rows, sections):
+    """A problem for each key with two of the index `rows`, and for each cited in
+    `sections` with none or with one not read in full."""
+    found = []
     status_of = {}
     for row in rows:
         if row["key"] in status_of:
             found.append(f"{row['key']}: more than one row")
         status_of[row["key"]] = row["status"]
-    for key in sorted(cited_keys(paper / "sections")):
+    for key in sorted(cited_keys(sections)):
         if key not in status_of:
             found.append(f"{key}: cited but has no row")
         elif status_of[key] not in CITABLE:
             found.append(f"{key}: cited but {status_of[key]}")
-    return found + free_text_sources(paper / "sections")
+    return found
+
+
+def problems(paper, source_dir):
+    """What is wrong with the index in `paper`, the keys its sections cite and its notes."""
+    rows, sections = index_rows(paper), paper / "sections"
+    found = [line for row in rows for line in row_problems(row, source_dir)]
+    return found + citation_problems(rows, sections) + free_text_sources(sections)
 
 
 def main():

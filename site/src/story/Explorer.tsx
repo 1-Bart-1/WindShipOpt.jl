@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Commit, siteCommit } from "../Commit";
 import {
   bestDesigns,
@@ -26,22 +26,17 @@ import {
   todayInputs,
   type InputControl,
 } from "../inputs";
+import { Select } from "../Select";
 import { rigColour, RIG_LABELS, type PassageDesign } from "../passages/passages";
-import { Missing, Section, useInView } from "./Section";
+import { Missing, Section } from "./Section";
 
 /** Every input the reader may change, on one ship and route, built once the page first comes into view. */
 export function ExplorerSection({ data }: { data?: ExplorerData }) {
-  const box = useRef<HTMLDivElement>(null);
-  const near = useInView(box, 0.01);
-  const [built, setBuilt] = useState(false);
-  useEffect(() => { if (near) setBuilt(true); }, [near]);
   return (
-    <Section id="explorer" step="Try it" title="Change any input yourself"
+    <Section id="explorer" grows late step="Try it" title="Change any input yourself"
       caption="Pick a ship, a route and a fuel, move the paper's inputs, and see what each rig saves at its best size, recosted on the paper's routes.">
-      <div ref={box} className="flex min-h-0 flex-1 flex-col">
-        {!data ? <Missing>The explorer's data were not exported with the run this site is built from.</Missing>
-          : built && <Guarded what="The explorer"><Explorer data={data} /></Guarded>}
-      </div>
+      {data ? <Guarded what="The explorer"><Explorer data={data} /></Guarded>
+        : <Missing>The explorer's data were not exported with the run this site is built from.</Missing>}
     </Section>
   );
 }
@@ -52,11 +47,7 @@ function Explorer({ data }: { data: ExplorerData }) {
   const offered = pricedDrives(data);
   const [drive, setDrive] = useState<string>(offered.at(-1) ?? "ammonia");
   const [changes, setChanges] = useState<Record<string, number>>({});
-  const values = useMemo(
-    () => evaluated(data, changes),
-    [data, changes],
-  );
-  const best = bestDesigns(useMemo(() => outcomes(data, values), [data, values]), ship, route, drive);
+  const best = bestDesigns(useMemo(() => outcomes(data, evaluated(data, changes)), [data, changes]), ship, route, drive);
   const changed = changedInputs(data, changes).length;
   const change = (name: string, value: number) => setChanges({ ...changes, [name]: value });
   const reset = (names: string[]) => setChanges(resetInputs(changes, names));
@@ -65,11 +56,11 @@ function Explorer({ data }: { data: ExplorerData }) {
     <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
       <div className="space-y-4">
         <div className="flex flex-wrap gap-3">
-          <Choice label="Ship" value={ship} onChange={setShip}
+          <Select label="Ship" value={ship} onChange={setShip}
             options={data.classes.map((entry, k) => [k, `${entry.name} (${formatted(entry.deadweight, 0)} t)`])} />
-          <Choice label="Route from Rotterdam to" value={route} onChange={setRoute}
+          <Select label="Route from Rotterdam to" value={route} onChange={setRoute}
             options={data.routes.map((entry, k) => [k, entry.label])} />
-          <Choice label="Fuel" value={drive} onChange={setDrive}
+          <Select label="Fuel" value={drive} onChange={setDrive}
             options={offered.map((name) => [name, driveLabels[name]])} />
         </div>
         <Guarded what="The results"><Results best={best} rigs={shownRigs(data)} /></Guarded>
@@ -99,9 +90,6 @@ function Explorer({ data }: { data: ExplorerData }) {
         {inputGroups.map((group) => (
           <fieldset key={group.title} className="space-y-2 rounded-[14px] border-2 border-ink bg-paper px-4 pb-3 pt-1">
             <legend className="px-1 text-sm font-semibold">{group.title}</legend>
-            {group.title === "Price and money" && Number.isFinite(values[data.canopy_price.node]) && (
-              <p className="text-sm text-ink">Canopy price {formatted(values[data.canopy_price.node], 0)} USD/m².</p>
-            )}
             {offeredControls(data, group.controls).map((control) => (
               <Slider key={control.name} control={control}
                 range={inputRange(data.inputs[control.name], control)}
@@ -113,26 +101,6 @@ function Explorer({ data }: { data: ExplorerData }) {
         ))}
       </section>
     </div>
-  );
-}
-
-function Choice<T extends string | number>(props: {
-  label: string;
-  value: T;
-  onChange: (value: T) => void;
-  options: [T, string][];
-}) {
-  return (
-    <label className="flex flex-col text-sm">
-      <span className="text-ink">{props.label}</span>
-      <select className="rounded-[14px] border border-ink bg-paper px-2 py-1" value={String(props.value)}
-        onChange={(event) => {
-          const chosen = props.options.find(([value]) => String(value) === event.target.value);
-          if (chosen) props.onChange(chosen[0]);
-        }}>
-        {props.options.map(([value, text]) => <option key={String(value)} value={String(value)}>{text}</option>)}
-      </select>
-    </label>
   );
 }
 

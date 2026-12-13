@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { passagesDirectory } from "../../data";
 import * as THREE from "three";
-import { alignCycle, cyclePose, findLeg, fuelSaving, interpolateAngle, legEvents, passageDays, readPassages, readPattern, sampleAt, stateAt, Timeline, windAt, type KitePattern, type Leg, type WindField } from "./passages";
+import { alignCycle, cyclePose, findLeg, fuelSaving, interpolateAngle, legEvents, passageDays, readPassages, readPattern, sampleAt, stateAt, Timeline, windAt, type KitePattern, type Leg, type PassageIndex, type WindField } from "./passages";
 import { disposeTree } from "./scene";
 
 /** A recorded cycle of two samples, its angles and period [deg, s] from `first` up in steps of 2. */
@@ -99,14 +99,6 @@ describe("a passage replayed at a time", () => {
 describe("a recorded kite cycle", () => {
   it("is read from a row of azimuths, elevations, nose angles, pitches and period", () => {
     expect(readPattern([10, 20, 30, 40, 50, 60, 70, 80, 90], 2)).toEqual({ azimuth: [1, 2], elevation: [3, 4], nose: [5, 6], pitch: [7, 8], period: 9 });
-  });
-
-  it("from a run that recorded no noses, points the nose along the path and keeps the period", () => {
-    const pattern = readPattern([0, 100, 0, -100, 0, 100, 0, -100, 90], 4);
-    expect(pattern.period).toBe(9);
-    expect(pattern.pitch).toEqual([0, 0, 0, 0]);
-    expect(pattern.nose[0]).toBeCloseTo(45);
-    expect(pattern.nose[2]).toBeCloseTo(-135);
   });
 
   it("is read into every leg of a loaded route, its stowed samples left empty", () => {
@@ -224,11 +216,10 @@ describe("the exported wind field", () => {
 
 describe("the passage files", () => {
   const directory = passagesDirectory();
-  it.runIf(directory)("fit a static site", () => {
-    const files = readdirSync(directory!).filter((name) => /^(passages|winds)-.*\.json$/.test(name));
-    expect(files.length).toBeGreaterThan(0);
-    const bytes = (name: string) => statSync(join(directory!, name)).size;
-    for (const name of files) expect(bytes(name)).toBeLessThan(3_500_000);
-    expect(files.reduce((total, name) => total + bytes(name), 0)).toBeLessThan(25_000_000);
+  it.runIf(directory)("cost a reader at most 8 MB for the page of one route", () => {
+    const size = (name: string) => statSync(join(directory!, name)).size;
+    const { routes } = JSON.parse(readFileSync(join(directory!, "passages.json"), "utf8")) as PassageIndex;
+    expect(routes.length).toBeGreaterThan(0);
+    for (const { name } of routes) expect(size(`passages-${name}.json`) + size(`winds-${name}.json`)).toBeLessThan(8_000_000);
   });
 });

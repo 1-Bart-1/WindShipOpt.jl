@@ -37,9 +37,9 @@ include("explorer_data.jl")
 include("passages_data.jl")
 include("grids_data.jl")
 include("cargo_groups.jl")
+include("hull_drawing.jl")
 include("paper_figures.jl")
 include("paper_drawings.jl")
-include("hull_drawing.jl")
 include("router_figures.jl")
 include("download_buoys.jl")
 include("paper_tables.jl")
@@ -152,7 +152,7 @@ route=:caribbean)`, computes only the cases carrying them and keeps the latest s
 trip of the others, of any code. A final run errors on a dirty tree or unpushed commit.
 Figure and table steps alone read the run named `source`, such as "2026-11-20T2000", before
 any other. A draft or final run outside a Slurm job goes to its commit's GitHub release
-every hour while it runs and once it ends ([`keep_paper_run`](@ref)).
+every hour while it runs and once it ends, by an error too ([`keep_paper_run`](@ref)).
 """
 function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=nothing)
     steps = isempty(names) ? fidelity == :smoke ? [data_steps; site_steps] :
@@ -160,20 +160,20 @@ function paper(names::Symbol...; fidelity, resume=nothing, only=nothing, source=
             [step for name in names for step in selected_steps(name)]
     # a cluster's jobs reach no internet; bin/runs keep pushes their runs from outside
     kept = fidelity in kept_fidelities && !haskey(ENV, "SLURM_JOB_ID")
-    hourly = Timer(_ -> kept && keep_paper_run(), 3600; interval=3600)
-    base = assumptions
+    base, earlier = assumptions, paper_run
+    push() = kept && paper_run !== earlier && keep_paper_run()
     failed = try
-        fidelity_routing(fidelity) do
-            run_steps(steps, first.([output_steps; study_table_steps()]); fidelity, resume,
-                only, source, assumptions_of=step_assumptions)
+        while_pushing(push) do
+            fidelity_routing(fidelity) do
+                run_steps(steps, first.([output_steps; study_table_steps()]); fidelity,
+                    resume, only, source, assumptions_of=step_assumptions)
+            end
         end
     finally
-        close(hourly)
         global assumptions = base
     end
-    mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps),
+    mark_fidelity(joinpath(sections, "fidelity.tex"), fidelity, first.(steps), failed,
         first.(output_steps))
-    kept && keep_paper_run()
     check_drawn(failed)
 end
 

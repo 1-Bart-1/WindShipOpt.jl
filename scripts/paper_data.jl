@@ -121,9 +121,12 @@ function round_trips(cases, departures)
     entries = Any[stored_entry(directory, case)
                   for (case, directory) in zip(cases, directories)]
     computed = findall(ismissing, entries)
-    handed_out(case_jobs, length(computed) * length(departures)) &&
+    if handed_out(case_jobs, length(computed) * length(departures))
         job_trips(case_jobs, cases, directories, departures)
-    entries[computed] = compute_trips(cases[computed], directories[computed], departures)
+        entries[computed] = stored_entry.(directories[computed], cases[computed])
+    end
+    missed = findall(ismissing, entries)
+    entries[missed] = compute_trips(cases[missed], directories[missed], departures)
     foreach(tally_case!, cases, directories, entries)
     trips = Union{RoundTrip, Nothing}[entry.trip for entry in entries]
     older = count(entry -> entry.model != paper_run.trip_model, entries)
@@ -194,7 +197,7 @@ function write_trips(name, cases, trips, columns...)
                 trip.carbon_per_tonne_km, trip.outbound_days + trip.return_days,
                 trip.flight_share, trip.launches, trip.forced_landings, trip.cargo,
                 trip.retractable)
-            write_costs(io, case, trip, trip.cargo * tonne_km_per_tonne(case.corridors...))
+            write_costs(io, case, trip)
         end
     end
 end
@@ -226,7 +229,7 @@ the apparent downwind direction in light and strong apparent wind: patterns.csv 
 points) and pattern_forces.csv.
 """
 function patterns_data()
-    model, max_force, _ = WindShipOpt.kite_model(800.0, 3.0, assumptions)
+    model, max_force, _ = WindShipOpt.kite_model(800.0, design_aspect_ratio, assumptions)
     min_elevation = deg2rad(assumptions[:kite_min_elevation])
     open(run_file("patterns.csv"), "w") do paths
         open(run_file("pattern_forces.csv"), "w") do forces
@@ -832,7 +835,7 @@ at apparent wind 12 m/s on a course of 90° without side force: canopy_tension_h
 function canopy_tension_data()
     wind, course = 12.0, 90.0
     area = Dict(reference_rigs)["kite"]
-    model, max_force, _ = WindShipOpt.kite_model(area, 3.0, assumptions)
+    model, max_force, _ = WindShipOpt.kite_model(area, design_aspect_ratio, assumptions)
     min_elevation = deg2rad(assumptions[:kite_min_elevation])
     _, path = best_pattern_cycle(model, max_force, min_elevation, wind, course, 0.0)
     open(run_file("canopy_tension_history.csv"), "w") do io
@@ -846,88 +849,24 @@ function canopy_tension_data()
     end
 end
 
-"""
-    call_hours(ship, trip, case_assumptions)
-
-Hours [h] of one port call of `ship` on `trip`, with the delay of a rig fixed on deck.
-"""
-function call_hours(ship, trip, case_assumptions)
-    hours = 24case_assumptions[:port_time_per_call]
-    trip.retractable && return hours
-    return hours + WindShipOpt.fixed_rig_port_hours(ship.rig, ship.design.class,
-        case_assumptions)
-end
-
-"""
-    trip_hours(ship, trip, case_assumptions)
-
-Hours [h] of the round trip `trip` of `ship`, at sea and in its two port calls.
-"""
-trip_hours(ship, trip, case_assumptions) = 24(trip.outbound_days + trip.return_days) +
-                                         2call_hours(ship, trip, case_assumptions)
-
-"""
-    cost_parts(ship, trip, case_assumptions)
-
-Fuel, kite wear, port, crew, capital and maintenance with the fuel store, and cargo
-interest per round trip [USD] of `trip`.
-"""
-function cost_parts(ship, trip, case_assumptions)
-    costs = WindShipOpt.ShipCosts(ship, case_assumptions; trip.retractable)
-    port_hours = call_hours(ship, trip, case_assumptions)
-    sea_hours = 24(trip.outbound_days + trip.return_days)
-    hours = trip_hours(ship, trip, case_assumptions)
-    trading_hours = 8760case_assumptions[:availability]
-    store = WindShipOpt.store_round_trip_cost(trip.capital - costs.capital,
-        sea_hours + 48case_assumptions[:port_time_per_call], case_assumptions)
-    size = costs.hold.deadweight / case_assumptions[:newbuild_reference_deadweight]
-    crew = case_assumptions[:crew_cost] * size^case_assumptions[:crew_cost_exponent]
-    passages = (24trip.outbound_days, 24trip.return_days, port_hours)
-    interest = WindShipOpt.voyage_time_cost(costs, case_assumptions, trip.cargo,
-                   passages...) -
-               WindShipOpt.voyage_time_cost(costs, case_assumptions, 0.0, passages...)
-    return (fuel=1e9trip.fuel_energy * ship.fuel.price,
-        wear=WindShipOpt.wear_cost(ship.rig, case_assumptions) * trip.flight_share *
-             sea_hours +
-             WindShipOpt.cycle_cost(ship.rig, case_assumptions) * trip.launches,
-        port=WindShipOpt.port_costs(ship.hull, case_assumptions),
-        crew=crew / trading_hours * hours,
-        capital=(costs.fixed_annual - crew) / trading_hours * hours + store,
-        interest)
-end
-
 "columns [`write_costs`](@ref) writes: round-trip hours and the cost parts [USD/tkm]"
 cost_columns = ["hours", "fuel_cost", "wear_cost", "port_cost", "crew_cost",
     "capital_cost", "interest_cost"]
 
 """
-    write_costs(io, case, trip, tonne_km)
+    write_costs(io, case, trip)
 
-The [`cost_columns`](@ref) of `trip` of `case` over its `tonne_km`, each after a comma,
-ending the row.
+The [`cost_columns`](@ref) of `trip` of `case`, each after a comma, ending the row.
 """
-function write_costs(io, case, trip, tonne_km)
-    ship = Ship(case.design, case.assumptions; case.route)
-    @printf(io, ",%.2f", trip_hours(ship, trip, case.assumptions))
-    for part in cost_parts(ship, trip, case.assumptions)
-        @printf(io, ",%.6f", part / tonne_km)
+function write_costs(io, case, trip)
+    voyage = case_voyage(case, trip, case.assumptions)
+    option = trip.retractable ? 1 : 2
+    @printf(io, ",%.2f", voyage.hours[option])
+    for part in voyage.parts[option]
+        @printf(io, ",%.6f", part / voyage.tonne_km)
     end
     println(io)
 end
-
-"""
-    tonne_km_per_tonne(outbound, inbound)
-    tonne_km_per_tonne(name)
-
-Tonne-km per tonne of outbound cargo of a round trip out along `outbound` and back along
-`inbound`, or on route `name`, with the backhaul share of the return leg.
-"""
-function tonne_km_per_tonne(outbound, inbound)
-    return (outbound.track_length +
-            assumptions[:backhaul_fraction] * inbound.track_length) / 1e3
-end
-
-tonne_km_per_tonne(name) = tonne_km_per_tonne(corridors(name)...)
 
 """
     designs_data()
@@ -958,24 +897,23 @@ function designs_data()
             assumptions=rigid, scenario="rigid"))
     end
     trips = round_trips(cases, sampled_departures())
-    work_per_tonne = tonne_km_per_tonne(:caribbean)
     open(run_file("designs.csv"), "w") do io
         println(io, "scenario,drive,length,kite_area,kite_aspect_ratio,wing_area,",
             "rotor_area,cost,fuel,carbon,outbound_days,return_days,cargo,capital,",
             "flight_share,launches,", join(cost_columns, ","))
         for (case, trip) in zip(cases, trips)
             isnothing(trip) && continue
-            write_design(io, case, trip, work_per_tonne)
+            write_design(io, case, trip)
         end
     end
 end
 
 """
-    write_design(io, case, trip, work_per_tonne)
+    write_design(io, case, trip)
 
-One row of designs.csv, with the tonne-km per tonne of cargo `work_per_tonne`.
+One row of designs.csv.
 """
-function write_design(io, case, trip, work_per_tonne)
+function write_design(io, case, trip)
     (; design) = case
     @printf(io, "%s,%s,%.0f,%.0f,%.0f,%.0f,%.0f,%.6f,%.5f,%.3f,%.2f,%.2f,%.0f,%.0f,",
         case.scenario, design.drive, design.length, design.kite_area,
@@ -984,7 +922,7 @@ function write_design(io, case, trip, work_per_tonne)
         trip.cost_per_tonne_km, trip.fuel_per_tonne_km, trip.carbon_per_tonne_km,
         trip.outbound_days, trip.return_days, trip.cargo, trip.capital)
     @printf(io, "%.3f,%.2f", trip.flight_share, trip.launches)
-    write_costs(io, case, trip, trip.cargo * work_per_tonne)
+    write_costs(io, case, trip)
 end
 
 """
@@ -1167,9 +1105,9 @@ deck_rig_name(::WindShipOpt.RotorRig) = "rotors"
     classes_data()
 
 The standard ship classes on every route with the [`study_drives`](@ref), those the
-`ships` of the run's [`fidelities`](@ref) names, without a rig, and with the cheapest size of each rig found by [`searched_sizes`](@ref), the kite over
-rotors on the [`pair_cases`](@ref): classes.csv, and each departure of them:
-class_departures.csv.
+`ships` of the run's [`fidelities`](@ref) names, without a rig, and with the cheapest size
+of each rig found by [`searched_sizes`](@ref), the kite over rotors on the
+[`pair_cases`](@ref): classes.csv, and each departure of them: class_departures.csv.
 """
 function classes_data()
     ships = [(class, drive, route)
@@ -1218,14 +1156,17 @@ function today_data()
 end
 
 """
-    recosted(ship, costs, trip, case, inputs)
+    case_voyage(case, trip, routed)
 
-Cost per tonne-km [USD] of `ship` with [`ShipCosts`](@ref) `costs` on the routes of its
-`trip` for `case`, at `inputs`.
+[`voyage_costs`](@ref) of `case` at its inputs on the routes of `trip`, its ship and rigs
+laid out at the inputs `routed`.
 """
-recosted(ship, costs, trip, case, inputs) = WindShipOpt.voyage_costs(ship, costs,
-    WindShipOpt.state_rigs(ship.rig, assumptions), trip.passages, case.corridors...,
-    inputs).cheaper
+function case_voyage(case, trip, routed)
+    ship = Ship(case.design, routed; case.route)
+    return WindShipOpt.voyage_costs(ship, WindShipOpt.ship_costs(ship, case.assumptions),
+        WindShipOpt.state_rigs(ship.rig, routed), trip.passages, case.corridors...,
+        case.assumptions)
+end
 
 """
     changed_cost(case, trip)
@@ -1233,11 +1174,7 @@ recosted(ship, costs, trip, case, inputs) = WindShipOpt.voyage_costs(ship, costs
 Cost per tonne-km [USD] of `case` at its inputs on the routes of `trip`, routed at the
 base inputs, its ship laid out as it was routed.
 """
-function changed_cost(case, trip)
-    ship = Ship(case.design, assumptions; case.route)
-    costs = WindShipOpt.ship_costs(ship, case.assumptions)
-    return recosted(ship, costs, trip, case, case.assumptions)
-end
+changed_cost(case, trip) = case_voyage(case, trip, assumptions).cheaper
 
 """
     deck_label(class)
@@ -2886,13 +2823,6 @@ function pair_cells(table)
 end
 
 """
-    nearest_area(areas, area)
-
-The one of `areas` nearest `area` on a log scale.
-"""
-nearest_area(areas, area) = areas[argmin(abs.(log.(areas ./ area)))]
-
-"""
     pair_sizes(kite, rotors, kites, rotor_bounds)
 
 Sizes as (rig, kite area, rotor area) [m^2] around the best single `kite` and `rotors`: each
@@ -2900,11 +2830,12 @@ alone and three pairs, their kite the one of the areas `kites` nearest half or a
 `kite` and their rotors `rotors` or half of it, held to `rotor_bounds`.
 """
 function pair_sizes(kite, rotors, kites, rotor_bounds)
-    pairs = unique([(nearest_area(kites, kite_area), clamp(rotor_area, rotor_bounds...))
+    pairs = unique([(kites[nearest_step(kites, kite_area)],
+                        clamp(rotor_area, rotor_bounds...))
                     for (kite_area, rotor_area) in
                         ((kite / 2, rotors), (kite / 4, rotors), (kite / 2, rotors / 2))])
     return [("kite", kite, 0.0); ("rotors", 0.0, rotors);
-        [("kite+rotors", pair...) for pair in pairs]]
+        [(pair_rig, pair...) for pair in pairs]]
 end
 
 """
@@ -2937,7 +2868,7 @@ function combination_data()
 end
 
 "rigs of the kite-and-rotors study: without a rig, each alone and the pair"
-pair_rigs = ("none", "kite", "rotors", "kite+rotors")
+pair_rigs = ("none", "kite", "rotors", pair_rig)
 
 """
     pair_leads(trips, departures)
@@ -2959,9 +2890,9 @@ function pair_leads(trips, departures)
         reference = trips["cost"][best["none"]]
         savings = Dict(rig => percent_saving(trips["cost"][row], reference)
                        for (rig, row) in best)
-        gain(rig) = savings["kite+rotors"] - savings[rig]
-        spread(rig) = gap_error([(; departures=costs)], [1.0], "kite+rotors", rig)
-        clear(rig) = leads("kite+rotors", rig, gain(rig), spread(rig))
+        gain(rig) = savings[pair_rig] - savings[rig]
+        spread(rig) = gap_error([(; departures=costs)], [1.0], pair_rig, rig)
+        clear(rig) = leads(pair_rig, rig, gain(rig), spread(rig))
         rival = argmax(rig -> savings[rig], ("kite", "rotors"))
         error, n = spread(rival)
         (; ship, route, drive, rival, gain=gain(rival), error, n,
@@ -3415,11 +3346,11 @@ function measured_savings_data()
         println(io, "source,name,ship,route,rig,area,departure,fuel_energy,days")
         for (case, trip) in zip(cases, trips)
             isnothing(trip) && continue
-            tonne_km = trip.cargo * tonne_km_per_tonne(case.corridors...)
             for outcome in trip.departures
                 println(io, join((case.source, case.name, case.ship, case.route, case.rig,
                         case.area, outcome.departure,
-                        outcome.fuel_per_tonne_km * tonne_km / 1e3,
+                        trip.fuel_energy * outcome.fuel_per_tonne_km /
+                        trip.fuel_per_tonne_km,
                         trip.outbound_days + trip.return_days), ","))
             end
         end

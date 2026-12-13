@@ -89,15 +89,18 @@ shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs) - 1
 Write the `cases` with their case-store `directories` over `departures`, and what a job
 needs of the run in use to store their departures as it would, to a batch file in the run's
 [`jobs_directory`](@ref) named by its round-trip code and a hash of the rest, unless a
-stopped run on the same commit and round-trip code wrote it already; return its path.
+stopped run wrote the same batch already; return its path.
 """
 function write_batch(cases, directories, departures)
     run = paper_run
-    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
-        content_hash((directories, run.record["git_commit"])), ".bin"))
-    isfile(path) && return path
     record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
         run.record)
+    inputs = [sort!([name => entry.value for (name, entry) in case.assumptions.entries];
+                  by=first) for case in cases]
+    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
+        content_hash((directories, inputs, run.only, sort(collect(record); by=first))),
+        ".bin"))
+    isfile(path) && return path
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
         directories, departures))
     return path
@@ -370,12 +373,24 @@ function stalled_run_jobs(fidelity)
     isempty(runs) && return 0
     directory, record = first(runs)
     progress = kept_results(directory, record)
-    path = joinpath(mkpath(jobs_directory(directory)), "run_jobs.toml")
+    path = stall_file(directory)
+    mkpath(dirname(path))
     before = isfile(path) ? TOML.parsefile(path) : Dict("progress" => -1, "stalled" => 0)
     stalled = progress > before["progress"] ? 0 : before["stalled"] + 1
     open(io -> TOML.print(io, Dict("progress" => progress, "stalled" => stalled)), path, "w")
     return stalled
 end
+
+"file counting the run jobs in a row that found the run in `run_directory` unmoved"
+stall_file(run_directory) = joinpath(jobs_directory(run_directory), "run_jobs.toml")
+
+"""
+    forget_stall(fidelity)
+
+Count the [`stalled_run_jobs`](@ref) of the run resumed at `fidelity` from zero again.
+"""
+forget_stall(fidelity) = foreach(
+    ((directory, _),) -> rm(stall_file(directory); force=true), resumable_runs(fidelity))
 
 """
     kept_results(directory, record)

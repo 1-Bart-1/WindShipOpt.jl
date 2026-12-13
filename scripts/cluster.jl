@@ -22,8 +22,9 @@ progress("scripts of the ", command, " command loaded")
     submit_run(fidelity, steps)
 
 Submit the job running `paper(steps...; fidelity, resume=true)` with jobs computing its
-round trips, unless a job of a paper run is queued or running already; a smoke run starts
-from no earlier one ([`clear_smoke_runs`](@ref)).
+round trips, unless a job of a paper run is queued or running already, its run jobs counted
+anew ([`forget_stall`](@ref)); a smoke run starts from no earlier one
+([`clear_smoke_runs`](@ref)).
 """
 function submit_run(fidelity, steps)
     names = join(job_names, ",")
@@ -31,6 +32,7 @@ function submit_run(fidelity, steps)
     isempty(strip(queued)) || error("jobs of a paper run are queued or running already: ",
         join(split(queued), ", "))
     fidelity == "smoke" && clear_smoke_runs()
+    forget_stall(Symbol(fidelity))
     id = submit_run_job(fidelity, steps)
     println("submitted job ", id, "; its log is ", run_log(id))
 end

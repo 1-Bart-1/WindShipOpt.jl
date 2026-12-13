@@ -48,7 +48,8 @@ The passage of [`router_search_data`](@ref) from `departure` [h], recording its 
 is found.
 """
 function searched_passage(departure)
-    ship = Ship(ShipDesign(:ammonia, 140.0; kite_area=3200.0), assumptions)
+    design = passage_ship_design("kite", Dict(reference_rigs)["kite"])
+    ship = Ship(design, assumptions)
     table = PerformanceTable(ship, assumptions)
     hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
     record = SearchRecord()
@@ -174,14 +175,11 @@ function draw_met_wind!(axis, case; spacing)
     end
     vectors .*= Float32(met_wind_scale(spacing))
     inside = [within(axis.limits[], tip...) for tip in points .+ vectors]
-    arrows2d!(axis, points[inside], vectors[inside]; met_wind_style...)
+    arrows2d!(axis, points[inside], vectors[inside]; wind_arrow_style...)
 end
 
-"style of the arrows of [`draw_met_wind!`](@ref) and of their key"
-met_wind_style = (; color=style_colour("wind"), shaftwidth=rule_width, minshaftlength=0)
-
-"scale [deg per m/s] of wind arrows `spacing` [nmi] apart: 15 m/s as long as `spacing`"
-met_wind_scale(spacing) = spacing / 60 / 15
+"scale [deg per m/s] of wind arrows `spacing` [nmi] apart, by [`figure_style`](@ref)"
+met_wind_scale(spacing) = spacing / 60 / figure_style["router"]["arrow_wind"]
 
 "spacing [nmi] of the wind arrows in a zoom into `window` (west, east, south, north) [deg]"
 met_wind_spacing(window) = 6 * (window[2] - window[1])
@@ -352,7 +350,7 @@ function met_wind_key!(position, scale)
         limits=(-0.05, speed * scale + 2.8height + 0.05, -0.05, height + 0.05))
     hidedecorations!(key)
     hidespines!(key)
-    wind_key!(key, Point2f(0, 0), speed, scale, height; style=met_wind_style)
+    wind_key!(key, Point2f(0, 0), speed, scale, height)
     return key
 end
 
@@ -451,7 +449,8 @@ function router_figure()
     Legend(top[1, 2], router_legend_entries(drawn)...; valign=:top)
     key = met_wind_key!(top[2, 2], met_wind_scale(met_wind_spacing(window)))
     Colorbar(top[3, 2], nodes; label=excess_label, vertical=false, flipaxis=false,
-        valign=:bottom, ticks=filter(<=(colorrange[2]), [0, 1, 3, 6, 10, 15, 20, 30, 50]))
+        valign=:bottom,
+        ticks=filter(<=(colorrange[2]), figure_style["router"]["excess_ticks"]))
     rowgap!(top, 2, pt(3))
     rowsize!(figure.layout, 1, Fixed(130))
     rowsize!(figure.layout, 2, Aspect(1, map_height(window)))

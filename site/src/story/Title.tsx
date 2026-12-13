@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { RIG_LABELS } from "../passages/passages";
+import { MAIN_RIGS, RIG_LABELS } from "../passages/passages";
 import { Next } from "./Section";
 import { ShipDrawing } from "./ShipDrawing";
-
-/** The three main rigs the story compares, in the order it names them. */
-const MAIN_RIGS = ["kite", "wings", "rotors"] as const;
 
 /** The title page: the question, the paper it comes from, and the three rigs drawn on their ships in the colours the story keeps. */
 export function Title() {

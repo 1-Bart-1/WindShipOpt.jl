@@ -4,8 +4,8 @@
 """
     Canopy
 
-Mass and price of a ram-air canopy sewn from polyester ripstop of one cloth weight, per
-m^2 of projected kite area.
+Mass and price of the canopy of a soft kite, ram-air, single-skin or leading-edge
+inflatable with its tubes, per m^2 of projected kite area.
 """
 struct Canopy{C <: Real}
     "canopy mass per projected area [kg/m^2]"

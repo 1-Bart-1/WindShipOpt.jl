@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from check_sources import NOTE_TABLES, PAPER, free_text_sources, problems
+from check_sources import (NOTE_TABLES, PAPER, citation_problems, free_text_sources,
+                           index_rows, problems)
 
 HEADER = "key,doi,file,sha256,status\n"
 CONTENT = b"full text"
@@ -110,6 +111,9 @@ class CheckSources(unittest.TestCase):
 
     def test_notes_of_the_paper_name_every_source_by_key(self):
         self.assertEqual(free_text_sources(PAPER / "sections"), [])
+
+    def test_every_source_the_paper_cites_has_a_row_read_in_full(self):
+        self.assertEqual(citation_problems(index_rows(PAPER), PAPER / "sections"), [])
 
 
 if __name__ == "__main__":

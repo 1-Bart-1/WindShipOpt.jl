@@ -20,7 +20,7 @@ export function WindRoses({ index }: { index?: PassageIndex | null }) {
   const [rig, setRig] = useState<PassageDesign["rig"]>("none");
   const rigs = index ? [...new Set(index.designs.map((design) => design.rig))] : [];
   return (
-    <Section id="wind" step="The wind on each route" title="Each route brings the wind from its own side"
+    <Section id="wind" late step="The wind on each route" title="Each route brings the wind from its own side"
       caption="Around the ship, where the wind it feels on deck comes from over every routed passage: the longer a petal, the more of the time it blows from there, the darker, the stronger. A rig earns most on a route that brings the wind from the angles it likes, and the router steers each rig's ship towards them.">
       <div className="mb-4 flex flex-wrap gap-2 md:mb-6">
         <Switch label="Rig" choices={rigs.map((name) => [name, RIG_LABELS[name]] as const)} chosen={rig} onChange={setRig} />
@@ -37,7 +37,7 @@ export function WindRoses({ index }: { index?: PassageIndex | null }) {
 }
 
 function RouteRose({ index, route, direction, rig }: { index: PassageIndex; route: { name: string; label: string }; direction?: Leg["direction"]; rig: PassageDesign["rig"] }) {
-  const { passages, failed } = useRoutePassages(route.name, index.pattern_samples);
+  const passages = useRoutePassages(route.name, index.pattern_samples);
   const rose = useMemo(() => (passages ? windRose(passages, index.designs, direction, rig) : undefined), [passages, index, direction, rig]);
   return (
     <figure className="flex min-h-0 flex-col items-center">
@@ -45,7 +45,7 @@ function RouteRose({ index, route, direction, rig }: { index: PassageIndex; rout
         <span className="font-semibold">Rotterdam – {route.label}</span>
         {rose && Number.isFinite(rose.mean) && <span className="block font-mono text-ink-light md:inline"><span className="hidden md:inline"> · </span>{rose.mean.toFixed(0)} m/s</span>}
       </figcaption>
-      {rose && Number.isFinite(rose.mean) ? <Rose rose={rose} /> : <p className="text-xs text-ink-light">{failed ? "No passages exported." : "Loading…"}</p>}
+      {rose && Number.isFinite(rose.mean) ? <Rose rose={rose} /> : <p className="text-xs text-ink-light">{passages === undefined ? "Loading…" : passages && !rose ? "This run's passages predate the wind on deck." : "No passages exported."}</p>}
     </figure>
   );
 }

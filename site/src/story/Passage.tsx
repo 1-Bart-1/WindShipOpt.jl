@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { legEnds, PASSAGE_RATE, PASSAGE_RIGS, passageCaption, type PassageSettings } from "../passages/caption";
-import { useClock, useRoutePassages } from "../passages/PassageView";
-import { findLeg, fuelSaving, RIG_LABELS, rigColour, Timeline, type PassageIndex, type RoutePassages } from "../passages/passages";
+import { legEnds, PASSAGE_RATE, passageCaption, type PassageSettings } from "../passages/caption";
+import { useClock, useRoutePassages, useRouteWinds, useTimeline } from "../passages/PassageView";
+import { findLeg, fuelSaving, MAIN_RIGS, RIG_LABELS, rigColour, Timeline, type PassageDesign, type PassageIndex, type RoutePassages } from "../passages/passages";
 import { useGridData } from "../passages/RouterWindow";
 import type { Cameras } from "../passages/scene";
 import { readSearch } from "../grid/search";
@@ -16,7 +16,7 @@ import { Missing, Section, Switch, useInView, useMedia, useReducedMotion } from 
 /** One routed passage replayed, the ship beside the same ship without a rig, with the fuel each rig saves on it to pick from. */
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
-    <Section id="passage" grows step="One passage" title="The router steers for the wind"
+    <Section id="passage" grows late step="One passage" title="The router steers for the wind"
       caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of nodes along the route and keeps the cheapest of all the passages through it. The map follows the ship over the next day, each node coloured by how much more the router estimated the best passage through it to cost than the one it found. Pause and click a node to see every passage the router allowed through it. Each rig sails at the size cheapest for this ship in the paper's size sweep, the same on every route.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
@@ -27,25 +27,17 @@ export function Passage({ index }: { index?: PassageIndex | null }) {
 function usePassage(index: PassageIndex, settings: PassageSettings) {
   const route = index.routes.find((entry) => entry.name === settings.route) ?? index.routes[0];
   const departure = Math.min(settings.departure, index.departures.length - 1);
-  const { passages, winds } = useRoutePassages(route.name, index.pattern_samples);
+  const passages = useRoutePassages(route.name, index.pattern_samples);
+  const winds = useRouteWinds(route.name);
   const design = index.designs.find((entry) => entry.rig === settings.rig);
-  const leg = passages && findLeg(passages, index.designs.findIndex((entry) => entry.rig === settings.rig), settings.direction, departure);
-  const baseline = passages && findLeg(passages, index.designs.findIndex((entry) => entry.rig === "none"), settings.direction, departure);
+  const legOf = (rig: PassageDesign["rig"]) =>
+    passages ? findLeg(passages, index.designs.findIndex((entry) => entry.rig === rig), settings.direction, departure) : undefined;
+  const [leg, baseline] = [legOf(settings.rig), legOf("none")];
   const grid = useGridData()?.grids[route.name];
   const search = useMemo(() => (grid && leg?.search ? readSearch(grid, leg.search, leg.limit_excess ?? null) : undefined), [grid, leg]);
   const saving = leg && baseline ? fuelSaving(leg, baseline) : undefined;
   const words = design && passageCaption(index, design, route.label, departure, settings.direction, saving);
   return { route, departure, passages, field: winds?.winds[departure] ?? undefined, leg, baseline, design, grid, search, words };
-}
-
-/** Whether `timeline` plays, kept current. */
-function usePlaying(timeline: Timeline) {
-  const [playing, setPlaying] = useState(timeline.playing);
-  useEffect(() => {
-    const stop = timeline.subscribe(() => setPlaying(timeline.playing));
-    return () => { stop(); };
-  }, [timeline]);
-  return playing;
 }
 
 function Replayed({ index }: { index: PassageIndex }) {
@@ -55,11 +47,11 @@ function Replayed({ index }: { index: PassageIndex }) {
   const timeline = useRef(Object.assign(new Timeline(), { loop: true, rate: PASSAGE_RATE })).current;
   const [recording, setRecording] = useState(false);
   useClock(timeline, !recording);
-  const playing = usePlaying(timeline);
+  const playing = useTimeline(timeline, () => timeline.playing);
   const cameras = useRef<Cameras>({}).current;
   const wide = useMedia("(min-width: 768px)");
   const box = useRef<HTMLDivElement>(null);
-  const inView = useInView(box, 0.5);
+  const inView = useInView(box);
   const still = useReducedMotion();
   const paused = useRef(false);
   useEffect(() => {
@@ -78,7 +70,7 @@ function Replayed({ index }: { index: PassageIndex }) {
     <div ref={box} className="flex min-h-0 flex-1 flex-col gap-3">
       <p className="text-sm md:text-base"><span className="font-semibold">{words?.title}.</span> {words?.caption}</p>
       <div className="mb-1 flex flex-wrap gap-2">
-        <Switch label="Rig" choices={PASSAGE_RIGS.filter((rig) => index.designs.some((entry) => entry.rig === rig)).map((rig) => [rig, RIG_LABELS[rig]] as const)}
+        <Switch label="Rig" choices={MAIN_RIGS.filter((rig) => index.designs.some((entry) => entry.rig === rig)).map((rig) => [rig, RIG_LABELS[rig]] as const)}
           chosen={settings.rig} onChange={(rig) => set({ rig })} />
         <Switch label="Route" choices={index.routes.map((entry) => [entry.name, entry.label] as const)} chosen={route.name} onChange={(name) => set({ route: name })} />
       </div>
@@ -94,9 +86,9 @@ function Replayed({ index }: { index: PassageIndex }) {
             title="Save this passage, as shown now, as a video for sharing">Save video</button>
         </div>
         {passages && <RigSavings index={index} passages={passages} settings={{ ...settings, departure }} onPick={(rig) => set({ rig })} />}
-        <Select label="Departure" value={departure} onChange={(value: number) => set({ departure: value })}
+        <Select label="Departure" value={departure} onChange={(value) => set({ departure: value })}
           options={index.departures.map((entry, k) => [k, entry.label])} />
-        <Select label="Direction" value={settings.direction} onChange={(direction: PassageSettings["direction"]) => set({ direction })}
+        <Select label="Direction" value={settings.direction} onChange={(direction) => set({ direction })}
           options={(["out", "back"] as const).map((direction) => [direction, legEnds(route.label, direction).join(" → ")])} />
       </div>
       <Provenance index={index} />
@@ -118,7 +110,7 @@ function RigSavings({ index, passages, settings, onPick }: {
 }) {
   const leg = (rig: string) => findLeg(passages, index.designs.findIndex((design) => design.rig === rig), settings.direction, settings.departure);
   const bare = leg("none");
-  const rigs = PASSAGE_RIGS.filter((rig) => index.designs.some((design) => design.rig === rig));
+  const rigs = MAIN_RIGS.filter((rig) => index.designs.some((design) => design.rig === rig));
   const savings = rigs.map((rig) => {
     const rigged = leg(rig);
     return rigged && bare ? fuelSaving(rigged, bare) : undefined;

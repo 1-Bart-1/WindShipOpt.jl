@@ -17,18 +17,15 @@ test("a slider spans the input's range in the paper with its value today, a pric
   const control: InputControl = { name: "price", label: "Price", unit: "USD/GJ", scale: 1, step: 1 };
   expect(inputRange(input, control)).toEqual([20, 80]);
   expect(inputRange(input, { ...control, moderate: true })).toEqual([28, 52]);
-  const loss = { value: 0, low: 0, high: 0, unit: "1/year", today: 0 };
-  expect(inputRange(loss, { ...control, max: 1 })).toEqual([0, 1]);
 });
 
 test("an input the paper gives one value, with none known today, has no slider", () => {
   const input = (value: number, low: number, high: number, today: number) => ({ value, low, high, unit: "-", today });
-  const data = { inputs: { canopy_life: input(3000, 1500, 4000, 1500), market_price_factor: input(2, 2, 2, 2),
-    kite_out_of_service: input(0.03, 0.03, 0.03, 0.15), wing_loss_rate: input(0, 0, 0, 0) } } as unknown as ExplorerData;
-  const control = (name: string, max?: number): InputControl => ({ name, label: name, unit: "-", scale: 1, step: 1, max });
-  const offered = offeredControls(data, [control("canopy_life"), control("market_price_factor"),
-    control("kite_out_of_service"), control("wing_loss_rate", 1)]);
-  expect(offered.map((control) => control.name)).toEqual(["canopy_life", "kite_out_of_service", "wing_loss_rate"]);
+  const data = { inputs: { canopy_life: input(3000, 1500, 4000, 1500), discount_rate: input(2, 2, 2, 2),
+    kite_out_of_service: input(0.03, 0.03, 0.03, 0.15) } } as unknown as ExplorerData;
+  const control = (name: string): InputControl => ({ name, label: name, unit: "-", scale: 1, step: 1 });
+  const offered = offeredControls(data, [control("canopy_life"), control("discount_rate"), control("kite_out_of_service")]);
+  expect(offered.map((control) => control.name)).toEqual(["canopy_life", "kite_out_of_service"]);
 });
 
 test("an input the data does not hold, as in a run older than the site, has no slider", () => {

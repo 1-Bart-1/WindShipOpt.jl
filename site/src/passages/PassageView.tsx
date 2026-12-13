@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GlobeScene } from "./Globe";
 import { Panels } from "./Panels";
 import { CYCLE_SECONDS, ShipScene, type ShipView } from "./ShipScene";
@@ -9,6 +9,7 @@ import type { OrbitScene } from "./scene";
 import {
   areaText,
   findLeg,
+  MAIN_RIGS,
   readPassages,
   RIG_LABELS,
   rigColour,
@@ -23,15 +24,13 @@ import {
   type RoutePassages,
   type RouteWinds,
 } from "./passages";
-import { loadJson } from "../load";
+import { useJson } from "../load";
 import { position, type Grid } from "../grid/grid";
 import { excessColour, type NodeSearch } from "../grid/search";
 import { figureColours } from "../paper";
 import { NMI_PER_RADIAN, windowOutline, type WindowExtent } from "./routerView";
 import { Select } from "../Select";
 import type { Cameras } from "./scene";
-
-const rigOrder: PassageDesign["rig"][] = ["none", "kite", "wings", "rotors"];
 
 /** Routed passages of route `route`, or of the first route without one, on a globe, with the
  * ship and its rig, on one time cursor; a note where passages.json has none for `route`. */
@@ -44,44 +43,23 @@ export function PassageView({ route }: { route?: string }) {
 }
 
 /** The index of the routed passages, passages.json: undefined while it loads, null where the run has none. */
-export function usePassageIndex(): PassageIndex | null | undefined {
-  const [index, setIndex] = useState<PassageIndex | null>();
-  useEffect(() => {
-    loadJson<PassageIndex>("passages.json").then(setIndex).catch(() => setIndex(null));
-  }, []);
-  return index;
-}
+export const usePassageIndex = () => useJson<PassageIndex>("passages.json");
 
-/**
- * The passages of route `name`, their kite patterns of `samples` points each, and its winds:
- * undefined while they load, winds null where they failed to, and whether its passages failed to.
- */
-export function useRoutePassages(name: string, samples: number) {
-  const [passages, setPassages] = useState<RoutePassages>();
-  const [winds, setWinds] = useState<RouteWinds | null>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    setPassages(undefined);
-    setWinds(undefined);
-    setFailed(false);
-    loadJson<RoutePassages>(`passages-${name}.json`)
-      .then((loaded) => { if (current) setPassages(readPassages(loaded, samples)); })
-      .catch(() => { if (current) setFailed(true); });
-    loadJson<RouteWinds>(`winds-${name}.json`)
-      .then((loaded) => { if (current) setWinds(loaded); })
-      .catch(() => { if (current) setWinds(null); });
-    return () => { current = false; };
-  }, [name, samples]);
-  return { passages, winds, failed };
-}
+/** The passages of route `name`, their kite patterns of `samples` points each: undefined while they load, null where they could not be loaded. */
+export const useRoutePassages = (name: string, samples: number) =>
+  useJson<RoutePassages>(`passages-${name}.json`, (loaded) => readPassages(loaded, samples));
+
+/** The winds of route `name` from each departure, as `useRoutePassages` gives its passages. */
+export const useRouteWinds = (name: string) => useJson<RouteWinds>(`winds-${name}.json`);
 
 function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const [rig, setRig] = useState<PassageDesign["rig"]>("kite");
   const [size, setSize] = useState(0);
   const [departure, setDeparture] = useState(0);
   const [direction, setDirection] = useState<Leg["direction"]>("out");
-  const { passages, winds, failed } = useRoutePassages(index.routes[route].name, index.pattern_samples);
+  const { name, label } = index.routes[route];
+  const passages = useRoutePassages(name, index.pattern_samples);
+  const winds = useRouteWinds(name);
   const timeline = useRef(Object.assign(new Timeline(), { loop: true })).current;
   useClock(timeline);
 
@@ -90,7 +68,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
   const design = sizes[Math.min(size, sizes.length - 1)];
   const baselineDesign = designs.find((candidate) => candidate.rig === "none");
   const leg = passages && design ? findLeg(passages, design.index, direction, departure) : undefined;
-  const unsailed = passages !== undefined && !leg;
+  const unsailed = passages && !leg;
   const baseline = passages && baselineDesign && rig !== "none" ? findLeg(passages, baselineDesign.index, direction, departure) : undefined;
   const field = winds?.winds[departure] ?? undefined;
 
@@ -115,7 +93,7 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
         <div className="space-y-4">
           <div className="panel space-y-3">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Rig">
-              {rigOrder.filter((name) => designs.some((entry) => entry.rig === name)).map((name) => (
+              {(["none", ...MAIN_RIGS] as const).filter((name) => designs.some((entry) => entry.rig === name)).map((name) => (
                 <button key={name} role="radio" aria-checked={rig === name}
                   className={rig === name ? "button" : "button-outline"}
                   onClick={() => { setRig(name); setSize(0); }}>{RIG_LABELS[name]}</button>
@@ -127,12 +105,12 @@ function Passages({ index, route }: { index: PassageIndex; route: number }) {
             )}
             <Stepper label="Departure" value={index.departures[departure].label}
               index={departure} last={index.departures.length - 1} onChange={setDeparture} />
-            <Select label="Direction" value={direction} onChange={(value) => setDirection(value as Leg["direction"])}
-              options={[["out", `Rotterdam → ${index.routes[route].label}`], ["back", `${index.routes[route].label} → Rotterdam`]]} />
+            <Select label="Direction" value={direction} onChange={setDirection}
+              options={[["out", `Rotterdam → ${label}`], ["back", `${label} → Rotterdam`]]} />
             <Transport timeline={timeline} leg={leg} />
           </div>
-          {!passages && !failed && <p>Loading the routed passages…</p>}
-          {failed && <p>The passages of this route could not be loaded.</p>}
+          {passages === undefined && <p>Loading the routed passages…</p>}
+          {passages === null && <p>The passages of this route could not be loaded.</p>}
           {unsailed && <p>This ship could not sail this route at this departure.</p>}
           {leg && design && <ReadOut leg={leg} design={design} timeline={timeline} />}
         </div>
@@ -163,13 +141,9 @@ function Stepper({ label, value, index, last, onChange }: { label: string; value
 }
 
 function Transport({ timeline, leg }: { timeline: Timeline; leg: Leg | undefined }) {
-  const [hours, setHours] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const hours = useTimeline(timeline, () => timeline.hours);
+  const playing = useTimeline(timeline, () => timeline.playing);
   const [rate, setRate] = useState(timeline.rate);
-  useEffect(() => {
-    const stop = timeline.subscribe(() => { setHours(timeline.hours); setPlaying(timeline.playing); });
-    return () => { stop(); };
-  }, [timeline]);
   const day = Math.floor(hours / 24);
   return (
     <div className="grid gap-1">
@@ -291,6 +265,10 @@ function useScene<Scene extends OrbitScene>(create: (host: HTMLElement) => Scene
   );
   return { scene, canvas, settle: () => setMoved(false) };
 }
+
+/** What `read` reads off `timeline`, kept current as it moves. */
+export const useTimeline = <Value extends number | boolean>(timeline: Timeline, read: () => Value): Value =>
+  useSyncExternalStore((onChange) => timeline.subscribe(onChange), read);
 
 /** Advances `timeline` with the animation frames while it is shown and `running`. */
 export function useClock(timeline: Timeline, running = true) {
