@@ -2,11 +2,70 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Hands the departures of a run's round trips to Slurm jobs that route them into the case
-# store and combine each round trip whose departures are all in. The run waits for the
-# store, launches a job again that ended with departures missing, takes over the jobs a
-# stopped run left running, and stops naming the departures still missing once jobs store
-# nothing more. Included by paper_runs.jl; cluster.jl starts
-# the jobs.
+# store and combine each round trip whose departures are all in. Every round trip the run
+# waits for, from however many of its tasks, is handed out as its departures, packed into
+# jobs as jobs end, and answered once its own departures are stored. The run launches a
+# job again that ended with departures missing, takes over the jobs a stopped run left
+# running, and stops naming the departures still missing once jobs store nothing more.
+# Included by paper_runs.jl; cluster.jl starts the jobs.
+
+"""
+    Request
+
+Round trips of `cases` in the case-store `directories` over `departures` that the run
+waits for from its jobs.
+"""
+struct Request
+    cases::Vector{Any}
+    directories::Vector{String}
+    departures::Vector{Float64}
+    "its departures not yet in a job, as indices of [`departure_case`](@ref)"
+    units::Vector{Int}
+    "labels of its departures that jobs gave up on ([`departure_labels`](@ref))"
+    lacking::Vector{String}
+    "takes nothing once every job holding its departures has ended, else the error"
+    answer::Channel{Any}
+end
+
+"""
+    BatchJob
+
+A job routing the departures of a batch file ([`write_batch`](@ref)), launched by the run
+or left running by a stopped run.
+"""
+mutable struct BatchJob
+    "path of the batch file"
+    batch::String
+    "the batch's cases, directories, departures and units"
+    handed::NamedTuple
+    "job id, or task of [`LocalJobs`](@ref)"
+    handle::Any
+    "departures of the batch missing when it was last launched"
+    todo::Vector{Int}
+    "launches in a row that stored none of them"
+    fruitless::Int
+    "requests waiting for its departures"
+    requests::Vector{Request}
+end
+
+"""
+    HandOut
+
+The requests a run waits for and the jobs routing their departures, with the task handing
+them out while there are any.
+"""
+mutable struct HandOut
+    "guards every field"
+    lock::ReentrantLock
+    "requests not yet answered"
+    requests::Vector{Request}
+    "jobs routing departures"
+    jobs::Vector{BatchJob}
+    "task handing out departures, while there is one"
+    task::Union{Task, Nothing}
+end
+
+HandOut() = HandOut(ReentrantLock(), Request[], BatchJob[], nothing)
 
 """
     SlurmJobs
@@ -17,7 +76,11 @@ Round trips computed by Slurm jobs, with the settings of cluster.toml ([`cluster
 struct SlurmJobs
     "settings read from cluster.toml"
     settings::Dict{String, Any}
+    "requests waiting for these jobs, and the jobs running"
+    handout::HandOut
 end
+
+SlurmJobs(settings) = SlurmJobs(settings, HandOut())
 
 """
     LocalJobs
@@ -29,7 +92,11 @@ neither starts Julia nor compiles the routing again.
 struct LocalJobs
     "settings read from cluster.toml"
     settings::Dict{String, Any}
+    "requests waiting for these jobs, and the jobs running"
+    handout::HandOut
 end
+
+LocalJobs(settings) = LocalJobs(settings, HandOut())
 
 """
     case_jobs_of(settings)
@@ -76,30 +143,23 @@ Whether `count` departures go to `jobs`: there are jobs, and departures to route
 handed_out(jobs, count) = !isnothing(jobs) && count > 0
 
 """
-    shard_count(jobs, count)
+    write_batch(cases, directories, departures, units)
 
-Shards `count` departures are split into: one per `cores(jobs)` of them, at most one per
-job of `job_count(jobs)` besides the run's own.
+Write the departures `units` ([`departure_case`](@ref)) of the round trips of `cases` with
+their case-store `directories` over `departures`, and what a job needs of the run in use to
+store them as it would, to a batch file in the run's [`jobs_directory`](@ref) named by its
+round-trip code and a hash of the rest, unless a stopped run on the same commit and
+round-trip code wrote it already; return its path.
 """
-shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs) - 1)
-
-"""
-    write_batch(cases, directories, departures)
-
-Write the `cases` with their case-store `directories` over `departures`, and what a job
-needs of the run in use to store their departures as it would, to a batch file in the run's
-[`jobs_directory`](@ref) named by its round-trip code and a hash of the rest, unless a
-stopped run on the same commit and round-trip code wrote it already; return its path.
-"""
-function write_batch(cases, directories, departures)
+function write_batch(cases, directories, departures, units)
     run = paper_run
     path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
-        content_hash((directories, run.record["git_commit"])), ".bin"))
+        content_hash((directories, departures, units, run.record["git_commit"])), ".bin"))
     isfile(path) && return path
     record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
         run.record)
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
-        directories, departures))
+        directories, departures, units))
     return path
 end
 
@@ -129,33 +189,25 @@ which wrote it no longer has to route.
 function stored_count(path)
     batch = deserialize(path)
     global paper_run = batch_run(batch)
-    return departure_count(batch) - length(shard_missing(batch, 1, 1))
+    return length(batch.units) - length(missing_departures(batch))
 end
-
-"number of departures of the round trips of `batch`, those of each case in turn"
-departure_count(batch) = length(batch.cases) * length(batch.departures)
 
 "index in `batch` of the case and of the departure of its `k`-th departure"
 departure_case(batch, k) = divrem(k - 1, length(batch.departures)) .+ 1
 
-"""
-    shard_departures(batch, shard, shards)
-
-The departures of `batch` in shard `shard` of `shards`: one run of them in turn, so that a
-shard holds the departures of few cases.
-"""
-shard_departures(batch, shard, shards) =
-    (div((shard - 1) * departure_count(batch), shards) + 1):div(
-        shard * departure_count(batch), shards)
+"case-store directory and departure [h] of the `k`-th departure of `batch`"
+function departure_key(batch, k)
+    case, departure = departure_case(batch, k)
+    return batch.directories[case], batch.departures[departure]
+end
 
 """
-    shard_missing(batch, shard, shards)
+    missing_departures(batch, units=batch.units)
 
-Those departures of `batch` in shard `shard` of `shards` that the run in use still has to
-route: of a case whose round trip it does not find in the case store, with no entry of its
-own there.
+Those departures `units` of `batch` that the run in use still has to route: of a case whose
+round trip it does not find in the case store, with no entry of its own there.
 """
-shard_missing(batch, shard, shards) = filter(shard_departures(batch, shard, shards)) do k
+missing_departures(batch, units=batch.units) = filter(units) do k
     case, departure = departure_case(batch, k)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
@@ -171,15 +223,15 @@ function departure_labels(batch, k)
 end
 
 """
-    shard_trips(path, shard, shards)
+    batch_trips(path)
 
-Route into the case store, in the run in use, the missing departures of shard `shard` of
-`shards` of the batch file `path`, those of each case on one routing, then combine and
-store the round trip of each case of the shard whose departures are all stored.
+Route into the case store, in the run in use, the missing departures of the batch file
+`path`, those of each case on one routing, then combine and store the round trip of each
+of its cases whose departures are all stored.
 """
-function shard_trips(path, shard, shards)
+function batch_trips(path)
     batch = deserialize(path)
-    todo = shard_missing(batch, shard, shards)
+    todo = missing_departures(batch)
     progress(length(todo), " departures to route")
     by_case = Dict{Int, Vector{Float64}}()
     for k in todo
@@ -190,8 +242,7 @@ function shard_trips(path, shard, shards)
         departure_entries(batch.cases[case], picked,
             departure_directory.(batch.directories[case], picked))
     end
-    cases = unique(first(departure_case(batch, k))
-                   for k in shard_departures(batch, shard, shards))
+    cases = unique(first(departure_case(batch, k)) for k in batch.units)
     complete = filter(case -> combinable(batch, case), cases)
     compute_trips(batch.cases[complete], batch.directories[complete], batch.departures)
 end
@@ -213,54 +264,184 @@ end
     job_trips(jobs, cases, directories, departures)
 
 Store the round trips of `cases` in `directories` over `departures` that the case store
-lacks, routed and combined by `jobs` ([`shard_trips`](@ref)): one shard of the departures
-per job, a run of them in turn each, a job that a stopped run left on a shard waited for
-rather than launched again. A job that ends with departures of its shard missing is
-launched again until `retries(jobs)` launches in a row stored none; then this throws an
-error naming the departures still missing.
+lacks, routed and combined by `jobs` ([`batch_trips`](@ref)), waiting only for the jobs
+holding their departures; any other task of the run may wait for its own at the same
+time. Throws an error naming the departures still missing once `retries(jobs)` launches
+in a row of a job holding them stored none.
 """
 function job_trips(jobs, cases, directories, departures)
-    batch = write_batch(cases, directories, departures)
-    handed = (; cases, directories, departures)
-    shards = shard_count(jobs, departure_count(handed))
-    todo = [shard_missing(handed, shard, shards) for shard in 1:shards]
-    handles = Any[isempty(todo[shard]) ? nothing : take_over(jobs, batch, shard, shards)
-                  for shard in 1:shards]
-    fruitless = zeros(Int, shards)
-    progress("  ", sum(length, todo), " of ", departure_count(handed),
-        " departures handed to ", count(!isnothing, handles), " jobs")
-    lacking = Int[]
-    while any(!isnothing, handles)
-        sleep(poll_seconds(jobs))
-        alive = running(jobs, filter(!isnothing, handles))
-        for shard in 1:shards
-            handle = handles[shard]
-            (isnothing(handle) || handle in alive) && continue
-            missed = shard_missing(handed, shard, shards)
-            fruitless[shard] =
-                length(missed) < length(todo[shard]) ? 0 : fruitless[shard] + 1
-            todo[shard] = missed
-            progress("  job of shard ", shard, " ended, ", length(missed), " of its ",
-                "departures missing")
-            handles[shard] = isempty(missed) || fruitless[shard] > retries(jobs) ? nothing :
-                             launch(jobs, batch, shard, shards)
-            isnothing(handles[shard]) && append!(lacking, missed)
-        end
+    handed = (; cases, directories, departures,
+              units=1:(length(cases) * length(departures)))
+    request = Request(cases, directories, departures, missing_departures(handed),
+        String[], Channel{Any}(1))
+    handout = jobs.handout
+    @lock handout.lock begin
+        push!(handout.requests, request)
+        isnothing(handout.task) && (handout.task = Threads.@spawn hand_out!(jobs))
     end
-    isempty(lacking) || error("no entry in the case store for ", length(lacking),
-        " departures of batch ", batch, ":\n",
-        join(departure_labels.(Ref(handed), sort(lacking)), "\n"))
+    answer = take!(request.answer)
+    isnothing(answer) || throw(answer)
 end
 
 """
-    take_over(jobs, batch, shard, shards)
+    hand_out!(jobs)
 
-Handle of the job a stopped run left on shard `shard` of the batch file `batch`
-([`left_running`](@ref)), else of one launched on it.
+Every `poll_seconds(jobs)`, while requests wait or jobs run: launch again or give up the
+jobs that ended ([`ended_jobs!`](@ref)), answer the requests whose jobs have all ended
+([`answered_requests!`](@ref)) and pack the departures waiting into jobs
+([`packed_jobs!`](@ref)), starting from the jobs a stopped run left running. Any error
+answers every request waiting.
 """
-function take_over(jobs, batch, shard, shards)
-    handle = left_running(jobs, batch, shard)
-    return isnothing(handle) ? launch(jobs, batch, shard, shards) : handle
+function hand_out!(jobs)
+    handout = jobs.handout
+    try
+        @lock handout.lock append!(handout.jobs, left_jobs(jobs))
+        while true
+            sleep(poll_seconds(jobs))
+            @lock handout.lock begin
+                ended_jobs!(jobs)
+                answered_requests!(handout)
+                packed_jobs!(jobs)
+                if isempty(handout.requests) && isempty(handout.jobs)
+                    handout.task = nothing
+                    return
+                end
+            end
+        end
+    catch failure
+        @lock handout.lock begin
+            foreach(request -> put!(request.answer, failure), handout.requests)
+            empty!(handout.requests)
+            empty!(handout.jobs)
+            handout.task = nothing
+        end
+        rethrow()
+    end
+end
+
+"""
+    ended_jobs!(jobs)
+
+Launch again each job of `jobs`' hand-out that ended with departures of its batch missing,
+until `retries(jobs)` launches in a row stored none, then give it up, its departures still
+missing lacking in each request waiting for it; drop the others.
+"""
+function ended_jobs!(jobs)
+    handout = jobs.handout
+    isempty(handout.jobs) && return
+    alive = running(jobs, [job.handle for job in handout.jobs])
+    for job in filter(job -> !(job.handle in alive), handout.jobs)
+        missed = missing_departures(job.handed)
+        job.fruitless = length(missed) < length(job.todo) ? 0 : job.fruitless + 1
+        job.todo = missed
+        if !isempty(missed) && job.fruitless <= retries(jobs)
+            progress("  job of ", basename(job.batch), " ended with ", length(missed),
+                " departures missing; launched again")
+            job.handle = launch(jobs, job.batch)
+            continue
+        end
+        for request in job.requests
+            append!(request.lacking, departure_labels.(Ref(job.handed), missed))
+        end
+        filter!(other -> other !== job, handout.jobs)
+    end
+end
+
+"""
+    answered_requests!(handout)
+
+Answer and drop each request of `handout` whose departures are all in jobs that ended:
+with nothing, or the error naming those of its departures still missing.
+"""
+function answered_requests!(handout)
+    for request in handout.requests
+        isempty(request.units) || continue
+        any(job -> any(other -> other === request, job.requests), handout.jobs) && continue
+        put!(request.answer, isempty(request.lacking) ? nothing :
+                             ErrorException(string("no entry in the case store for ",
+                                 length(request.lacking), " departures:\n",
+                                 join(sort(request.lacking), "\n"))))
+    end
+    filter!(request -> !isready(request.answer), handout.requests)
+end
+
+"""
+    packed_jobs!(jobs)
+
+Put each departure a request of `jobs`' hand-out waits for that a job routes already in
+the care of that job, and launch the others, in the order asked, as jobs of up to
+`cores(jobs)` departures each over the same departure times, while fewer than
+`job_count(jobs) - 1` jobs run.
+"""
+function packed_jobs!(jobs)
+    handout = jobs.handout
+    routing = Dict(departure_key(job.handed, k) => job
+                   for job in handout.jobs for k in job.todo)
+    for request in handout.requests
+        taken = filter(k -> haskey(routing, departure_key(request, k)), request.units)
+        foreach(k -> union!(routing[departure_key(request, k)].requests, [request]), taken)
+        setdiff!(request.units, taken)
+    end
+    waiting = [(request, k) for request in handout.requests for k in request.units]
+    launched = 0
+    while !isempty(waiting) && length(handout.jobs) < job_count(jobs) - 1
+        departures = first(first(waiting)).departures
+        picked = first(findall(((request, _),) -> request.departures == departures,
+            waiting), cores(jobs))
+        packed = waiting[picked]
+        deleteat!(waiting, picked)
+        push!(handout.jobs, launched_job(jobs, packed))
+        foreach(((request, k),) -> filter!(!=(k), request.units), packed)
+        launched += 1
+    end
+    launched > 0 && progress("  ", launched, " jobs launched, ", length(handout.jobs),
+        " running, ", sum(request -> length(request.units), handout.requests; init=0),
+        " departures waiting for a job")
+end
+
+"""
+    launched_job(jobs, packed)
+
+Job of `jobs` launched on a batch file of the departures `packed`, each a request and the
+index of one of its departures ([`departure_case`](@ref)), all over the same departure
+times.
+"""
+function launched_job(jobs, packed)
+    departures = first(first(packed)).departures
+    cases, directories, units = Any[], String[], Int[]
+    for (request, k) in packed
+        case, departure = departure_case(request, k)
+        directory = request.directories[case]
+        if !(directory in directories)
+            push!(directories, directory)
+            push!(cases, request.cases[case])
+        end
+        push!(units, (findfirst(==(directory), directories) - 1) * length(departures) +
+                     departure)
+    end
+    batch = write_batch(cases, directories, departures, units)
+    return BatchJob(batch, (; cases, directories, departures, units),
+        launch(jobs, batch), units, 0, unique(first.(packed)))
+end
+
+"""
+    left_jobs(jobs)
+
+Jobs of `jobs` that a stopped run of the run in use left running on a batch file of its
+round-trip code ([`left_running`](@ref)), waited for rather than launched again.
+"""
+function left_jobs(jobs)
+    directory = jobs_directory(paper_run.directory)
+    isdir(directory) || return BatchJob[]
+    batches = written_by(directory, paper_run.trip_model)
+    left = BatchJob[]
+    for (batch, handle) in zip(batches, left_running(jobs, batches))
+        isnothing(handle) && continue
+        handed = deserialize(batch)
+        push!(left, BatchJob(batch, (; handed.cases, handed.directories, handed.departures,
+                handed.units), handle, missing_departures(handed), 0, Request[]))
+    end
+    return left
 end
 
 """
@@ -273,46 +454,46 @@ job_command(cores, arguments...) = `$(Base.julia_cmd()) --project=$(@__DIR__) -t
     $(joinpath(@__DIR__, "cluster.jl")) $arguments`
 
 """
-    launch(jobs, batch, shard, shards)
+    launch(jobs, batch)
 
-Submit a job routing the missing departures of shard `shard` of `shards` of the batch file
-`batch`, its id written to its [`job_file`](@ref); return the id.
+Submit a job routing the missing departures of the batch file `batch`, its id written to
+its [`job_file`](@ref); return the id.
 """
-function launch(jobs::SlurmJobs, batch, shard, shards)
-    log = string(batch, "-", shard, "-%j.log")
+function launch(jobs::SlurmJobs, batch)
+    log = string(batch, "-%j.log")
     command = slurm_command(jobs.settings, :cases, log,
-        job_command(cores(jobs), "shard", batch, shard, shards))
+        job_command(cores(jobs), "batch", batch))
     id = strip(read(command, String))
-    write(job_file(batch, shard), id)
+    write(job_file(batch), id)
     return id
 end
 
 """
-    launch(jobs::LocalJobs, batch, shard, shards)
+    launch(jobs::LocalJobs, batch)
 
-Start a task routing the missing departures of shard `shard` of `shards` of the batch file
-`batch` in the run in use; return it.
+Start a task routing the missing departures of the batch file `batch` in the run in use;
+return it.
 """
-launch(::LocalJobs, batch, shard, shards) =
-    Threads.@spawn shard_trips(batch, shard, shards)
+launch(::LocalJobs, batch) = Threads.@spawn batch_trips(batch)
 
-"file holding the id of the last job launched on shard `shard` of the batch file `batch`"
-job_file(batch, shard) = string(batch, "-", shard, ".job")
+"file holding the id of the last job launched on the batch file `batch`"
+job_file(batch) = string(batch, ".job")
 
 """
-    left_running(jobs, batch, shard)
+    left_running(jobs, batches)
 
-Id of the job last launched on shard `shard` of the batch file `batch` while it is queued or
-running, else nothing.
+For each of the batch files `batches`, the id of the job last launched on it while it is
+queued or running, else nothing.
 """
-function left_running(jobs::SlurmJobs, batch, shard)
-    isfile(job_file(batch, shard)) || return nothing
-    id = read(job_file(batch, shard), String)
-    return isempty(running(jobs, [id])) ? nothing : id
+function left_running(jobs::SlurmJobs, batches)
+    ids = [isfile(job_file(batch)) ? read(job_file(batch), String) : ""
+           for batch in batches]
+    alive = running(jobs, filter(!isempty, ids))
+    return [id in alive ? id : nothing for id in ids]
 end
 
 "no task of a stopped run outlives its process"
-left_running(::LocalJobs, batch, shard) = nothing
+left_running(::LocalJobs, batches) = fill(nothing, length(batches))
 
 """
     running(jobs, handles)

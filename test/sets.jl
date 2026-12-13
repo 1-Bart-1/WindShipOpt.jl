@@ -4071,39 +4071,51 @@ end
 end
 
 """
-    StubJobs
+    StubJobs(wall, retries; poll=0.01, left=Dict{String, Task}(), held=Set{Int}())
 
-Jobs routing in tasks of this process the square of each case's `label` for each departure:
-each launch on a shard in `wall` stores at most that many departures and ends, as a job at
-its wall time does, and a shard in `left` has a task a stopped run left running on it.
+Jobs routing in tasks of this process the square of each case's `label` for each departure.
+A job's `n`-th launch stores no departure of a case whose label `wall` maps to `n` or more,
+as a job ended at its wall time does. A departure of a case whose label is in `held` waits
+for `release`. `left` maps batch files to the tasks a stopped run left running on them.
 """
 struct StubJobs
     wall::Dict{Int, Int}
     retries::Int
-    left::Dict{Int, Task}
-    launches::Dict{Int, Int}
+    poll::Float64
+    left::Dict{String, Task}
+    held::Set{Int}
+    release::Base.Event
+    launches::Dict{Vector{Int}, Int}
     computed::Threads.Atomic{Int}
+    peak::Threads.Atomic{Int}
+    handout::PaperRuns.HandOut
 end
 
-StubJobs(wall, retries; left=Dict{Int, Task}()) =
-    StubJobs(wall, retries, left, Dict{Int, Int}(), Threads.Atomic{Int}(0))
+StubJobs(wall, retries; poll=0.01, left=Dict{String, Task}(), held=Set{Int}()) =
+    StubJobs(wall, retries, poll, left, held, Base.Event(), Dict{Vector{Int}, Int}(),
+        Threads.Atomic{Int}(0), Threads.Atomic{Int}(0), PaperRuns.HandOut())
 
 PaperRuns.cores(::StubJobs) = 3
 PaperRuns.job_count(::StubJobs) = 5
 PaperRuns.retries(jobs::StubJobs) = jobs.retries
-PaperRuns.poll_seconds(::StubJobs) = 0.01
+PaperRuns.poll_seconds(jobs::StubJobs) = jobs.poll
 PaperRuns.running(::StubJobs, handles) = filter(!istaskdone, handles)
-PaperRuns.left_running(jobs::StubJobs, batch, shard) = get(jobs.left, shard, nothing)
+PaperRuns.left_running(jobs::StubJobs, batches) = [get(jobs.left, batch, nothing)
+                                                    for batch in batches]
+
+"label of the case of the `k`-th departure of `batch`"
+departure_label(batch, k) = batch.cases[first(PaperRuns.departure_case(batch, k))].label
 
 """
     store_squares(jobs, batch, todo)
 
 Task storing the square of the `label` of the case of each departure `todo` of the batch
-file `batch`, counted in `jobs.computed`.
+`batch`, counted in `jobs.computed`, once `jobs.release` is notified for one in `jobs.held`.
 """
 function store_squares(jobs, batch, todo)
     return Threads.@spawn for k in todo
         case, departure = PaperRuns.departure_case(batch, k)
+        batch.cases[case].label in jobs.held && wait(jobs.release)
         PaperRuns.stored_trip(() -> batch.cases[case].label^2,
             PaperRuns.departure_directory(batch.directories[case],
                 batch.departures[departure]), batch.cases[case])
@@ -4111,11 +4123,15 @@ function store_squares(jobs, batch, todo)
     end
 end
 
-function PaperRuns.launch(jobs::StubJobs, path, shard, shards)
-    jobs.launches[shard] = get(jobs.launches, shard, 0) + 1
+function PaperRuns.launch(jobs::StubJobs, path)
     batch = PaperRuns.deserialize(path)
-    todo = PaperRuns.shard_missing(batch, shard, shards)
-    return store_squares(jobs, batch, first(todo, get(jobs.wall, shard, length(todo))))
+    labels = [case.label for case in batch.cases]
+    launches = jobs.launches[labels] = get(jobs.launches, labels, 0) + 1
+    Threads.atomic_max!(jobs.peak, count(!istaskdone, (job.handle
+        for job in jobs.handout.jobs)) + 1)
+    todo = filter(k -> launches > get(jobs.wall, departure_label(batch, k), 0),
+        PaperRuns.missing_departures(batch))
+    return store_squares(jobs, batch, todo)
 end
 
 handed_cases = [(; assumptions, label) for label in 1:10]
@@ -4128,31 +4144,33 @@ stored_departures(directories) =
 "a fresh case directory for each of `handed_cases`, with a draft run of code `code` in use"
 handed_directories() = (store_run(:draft, "code"); [mktempdir() for _ in handed_cases])
 
-@testset "a job ended at its wall time is launched again until its shard is stored" begin
-    jobs = StubJobs(Dict(1 => 1, 3 => 1), 0)
+"the batch files of the run in use"
+run_batches() = filter(endswith(".bin"),
+    readdir(PaperRuns.jobs_directory(PaperRuns.paper_run.directory); join=true))
+
+@testset "a job ended at its wall time is launched again until its departures are in" begin
+    jobs = StubJobs(Dict(2 => 1, 7 => 1), 0)
     directories = handed_directories()
     PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     @test stored_departures(directories) == (1:10) .^ 2
-    @test jobs.launches == Dict(1 => 2, 2 => 1, 3 => 2, 4 => 1)
-    batch = only(filter(endswith(".bin"),
-        readdir(PaperRuns.jobs_directory(PaperRuns.paper_run.directory); join=true)))
-    @test PaperRuns.stored_count(batch) == 10
+    @test jobs.launches == Dict([1, 2, 3] => 2, [4, 5, 6] => 1, [7, 8, 9] => 2, [10] => 1)
+    @test sum(PaperRuns.stored_count, run_batches()) == 10
     foreach(rm, filter(isfile, readdir(directories[2]; join=true)))
     foreach(rm, readdir(PaperRuns.departure_directory(directories[2], 24.0); join=true))
-    @test PaperRuns.stored_count(batch) == 9
+    @test sum(PaperRuns.stored_count, run_batches()) == 9
 end
 
-@testset "a batch whose job stores nothing stops the run naming its departures lacking" begin
-    jobs = StubJobs(Dict(2 => 0), 1)
+@testset "a job that stores nothing stops the run naming its departures lacking" begin
+    jobs = StubJobs(Dict(4 => 10, 5 => 10), 1)
     directories = handed_directories()
     lacking = try
         PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     catch error
         error.msg
     end
-    @test contains(lacking, "for 3 departures") &&
+    @test contains(lacking, "for 2 departures") &&
           contains(lacking, "label=4 departure=24.0\nlabel=5 departure=24.0")
-    @test jobs.launches[2] == 2
+    @test jobs.launches[[4, 5, 6]] == 3
 end
 
 @testset "a run job hands even one departure to the jobs, routing none itself" begin
@@ -4163,23 +4181,54 @@ end
 
 @testset "a resumed run routes only the departures its stopped run did not store" begin
     directories = handed_directories()
-    @test_throws ErrorException PaperRuns.job_trips(StubJobs(Dict(2 => 0), 0),
+    @test_throws ErrorException PaperRuns.job_trips(StubJobs(Dict(4 => 10), 0),
         handed_cases, directories, [24.0])
     jobs = StubJobs(Dict{Int, Int}(), 0)
     PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     @test stored_departures(directories) == (1:10) .^ 2
-    @test jobs.computed[] == 3 && jobs.launches == Dict(2 => 1)
+    @test jobs.computed[] == 1 && jobs.launches == Dict([4] => 1)
 end
 
 @testset "a job a stopped run left running is waited for rather than launched again" begin
     directories = handed_directories()
-    left = StubJobs(Dict{Int, Int}(), 0)
-    batch = (; cases=handed_cases, directories, departures=[24.0])
+    batch = PaperRuns.write_batch(handed_cases[3:4], directories[3:4], [24.0], [1, 2])
+    left = StubJobs(Dict{Int, Int}(), 0; held=Set([3, 4]))
     jobs = StubJobs(Dict{Int, Int}(), 0;
-        left=Dict(3 => store_squares(left, batch, PaperRuns.shard_missing(batch, 3, 4))))
+        left=Dict(batch => store_squares(left, PaperRuns.deserialize(batch), [1, 2])))
+    Timer(_ -> notify(left.release), 0.2)
     PaperRuns.job_trips(jobs, handed_cases, directories, [24.0])
     @test stored_departures(directories) == (1:10) .^ 2
-    @test !haskey(jobs.launches, 3) && left.computed[] == 2
+    @test left.computed[] == 2 && !any(labels -> 3 in labels || 4 in labels,
+        keys(jobs.launches))
+end
+
+@testset "round trips asked for at once go out together in full jobs" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0; poll=0.3)
+    directories = handed_directories()
+    asked = Threads.@spawn PaperRuns.job_trips(jobs, handed_cases[1:2], directories[1:2],
+        [24.0])
+    PaperRuns.job_trips(jobs, handed_cases[3:4], directories[3:4], [24.0])
+    wait(asked)
+    @test sort(length.(keys(jobs.launches))) == [1, 3]
+end
+
+@testset "a run has no more jobs running than its jobs setting allows besides its own" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0; held=Set(1:10))
+    Timer(_ -> notify(jobs.release), 0.2)
+    PaperRuns.job_trips(jobs, handed_cases, handed_directories(), [24.0, 48.0])
+    @test length(jobs.launches) == 7 && jobs.peak[] == PaperRuns.job_count(jobs) - 1
+end
+
+@testset "a round trip is answered once its departures are in, beside one still out" begin
+    jobs = StubJobs(Dict{Int, Int}(), 0; held=Set(4:6))
+    directories = handed_directories()
+    held = Threads.@spawn PaperRuns.job_trips(jobs, handed_cases[4:6], directories[4:6],
+        [24.0])
+    PaperRuns.job_trips(jobs, handed_cases[1:3], directories[1:3], [24.0])
+    @test stored_departures(directories[1:3]) == (1:3) .^ 2 && !istaskdone(held)
+    notify(jobs.release)
+    wait(held)
+    @test stored_departures(directories[1:6]) == (1:6) .^ 2
 end
 
 @testset "a run beside bin/local_slurm routes its jobs in tasks of its own process" begin
@@ -4192,26 +4241,17 @@ end
         @test isnothing(PaperRuns.case_jobs_of(merge(settings, Dict("jobs" => 1))))
     end
     jobs = PaperRuns.LocalJobs(settings)
-    @test isnothing(PaperRuns.left_running(jobs, "batch.bin", 1))
+    @test PaperRuns.left_running(jobs, ["batch.bin"]) == [nothing]
     failed = Threads.@spawn error("routing failed")
     timedwait(() -> istaskdone(failed), 60)
     @test_throws TaskFailedException PaperRuns.running(jobs, [failed])
 end
 
-@testset "a shard holds the departures of a few cases, each departure in one shard" begin
-    batch = (; cases=handed_cases, departures=[24.0, 48.0, 72.0])
-    shards = [PaperRuns.shard_departures(batch, shard, 4) for shard in 1:4]
-    @test reduce(vcat, shards) == 1:30
-    @test all(shard -> length(shard) in (7, 8), shards)
-    cases(shard) = unique(first(PaperRuns.departure_case(batch, k)) for k in shard)
-    @test all(shard -> length(cases(shard)) <= 4, shards)
-end
-
 @testset "a stored round trip leaves its departures unrouted" begin
     directories = handed_directories()
-    batch = (; cases=handed_cases, directories, departures=[24.0])
+    batch = (; cases=handed_cases, directories, departures=[24.0], units=[1, 2])
     PaperRuns.stored_trip(() -> 1.0, directories[1], handed_cases[1])
-    @test PaperRuns.shard_missing(batch, 1, 4) == [2]
+    @test PaperRuns.missing_departures(batch) == [2]
 end
 
 @testset "a final run takes its round trips from the one processor it records" begin
@@ -4259,12 +4299,12 @@ end
 
 @testset "a run resumed on new round-trip code hands out a batch of its own" begin
     directories = handed_directories()
-    batch = PaperRuns.write_batch(handed_cases, directories, [24.0])
-    @test PaperRuns.write_batch(handed_cases, directories, [24.0]) == batch
+    batch = PaperRuns.write_batch(handed_cases, directories, [24.0], 1:10)
+    @test PaperRuns.write_batch(handed_cases, directories, [24.0], 1:10) == batch
     PaperRuns.paper_run = PaperRuns.PaperRun(PaperRuns.paper_run.directory, :draft,
         PaperRuns.paper_run.record, nothing, Dict{Symbol, Vector{Any}}(), "newer code",
         PaperRuns.StepTally())
-    newer = PaperRuns.write_batch(handed_cases, directories, [24.0])
+    newer = PaperRuns.write_batch(handed_cases, directories, [24.0], 1:10)
     @test newer != batch && PaperRuns.deserialize(newer).trip_model == "newer code"
 end
 
@@ -4389,7 +4429,6 @@ end
         @test cores <= 64 ÷ 4
         @test cores * megabytes(sbatch_option(command, "mem-per-cpu")) <= 250 * 1024 ÷ 4
     end
-    @test PaperRuns.shard_count(PaperRuns.SlurmJobs(settings), 10^6) == settings["jobs"] - 1
     @test sbatch_option(commands.run, "dependency") == "afterany:7"
     @test sbatch_option(commands.cases, "cpus-per-task") == string(settings["cores"])
 end
@@ -4644,7 +4683,7 @@ end
 
 @testset "a job computing round trips loads their code without the plotting packages" begin
     @test !any(package -> nameof(package) == :CairoMakie, Base.loaded_modules_array())
-    @test all(name -> isdefined(JobTrips, name), (:shard_trips, :trip_case, :case_trip))
+    @test all(name -> isdefined(JobTrips, name), (:batch_trips, :trip_case, :case_trip))
 end
 
 @testset "a session loading trips.jl names the inputs a step read at another value" begin
@@ -4735,12 +4774,13 @@ end
     store_run(:draft, "code"; runs=JobTrips)
     case = JobTrips.trip_case(ShipDesign(:vlsfo, 100.0; rotor_area=200.0); scale=8.0)
     directories = [mktempdir(), mktempdir()]
-    batch = JobTrips.write_batch([case, case], directories, JobTrips.departures[1:2])
+    batch(units) = JobTrips.write_batch([case, case], directories, JobTrips.departures[1:2],
+        units)
     combined() = [!ismissing(JobTrips.stored_entry(directory, case))
                   for directory in directories]
-    redirect_stdout(() -> JobTrips.shard_trips(batch, 1, 3), devnull)
+    redirect_stdout(() -> JobTrips.batch_trips(batch([1])), devnull)
     @test combined() == [false, false]
-    redirect_stdout(() -> JobTrips.shard_trips(batch, 2, 3), devnull)
+    redirect_stdout(() -> JobTrips.batch_trips(batch([2, 3])), devnull)
     @test combined() == [true, false]
 end
 
@@ -6839,6 +6879,23 @@ fake_search(key, grid, guess) = (; grid, starts=PaperData.start_sizes(guess, gri
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
     @test any(isnothing, trips) == any(case -> case.area < 700, cases)
+end
+
+@testset "a size search routes its next sizes while another's are still routing" begin
+    grid = PaperData.size_grid(500.0, 16000.0)
+    searches = Dict(key => fake_search(key, grid, 2000.0) for key in (:held, :free))
+    released, counting = Base.Event(), ReentrantLock()
+    rounds = Dict(:held => 0, :free => 0)
+    function routed(cases)
+        any(case -> case.key == :held, cases) && wait(released)
+        @lock counting foreach(key -> rounds[key] += 1, unique(case.key for case in cases))
+        return costed((key, area) -> log2(area / 1024)^2)(cases)
+    end
+    searching = Threads.@spawn PaperData.search_sizes!([], [], searches; routed)
+    timedwait(() -> @lock(counting, rounds[:free]) > 1, 30)
+    @test @lock(counting, rounds[:free] > 1 && rounds[:held] == 0)
+    notify(released)
+    @test fetch(searching) == Dict(:held => 1024.0, :free => 1024.0)
 end
 
 @testset "a smoke run's size search tries only the middle of its starting sizes" begin
