@@ -994,14 +994,14 @@ end
 @testset "a canopy costs the surveyed fabric, sewn less per m^2 as it grows, and its load \
           path by material" begin
     cloth = 1.17 * (2.05 + 0.101 * 16)
-    sewing = (1.16 * 25 / 18 * 45 - cloth * (0.6 * 11 + 0.013 * 100)) * 0.15 *
+    sewing = (1.16 * 25 / 18 * 45 - cloth * (0.6 * 11.4 + 0.013 * 100)) * 0.15 *
              (1000 / 50)^log2(1 - 0.12)
     load_path(area) = WindShipOpt.load_path_mass(assumptions, area, 3.0, 0.9)
     lines_and_tape(mass) = mass * (0.32 * 93 + 0.68 * 8.2)
     cost(area) = WindShipOpt.Canopy(assumptions, area, 3.0).cost_per_area
-    @test cost(200.0) ≈ cloth * (0.6 * 11 + 0.013 * 100) + sewing +
+    @test cost(200.0) ≈ cloth * (0.6 * 11.4 + 0.013 * 100) + sewing +
                         lines_and_tape(load_path(200.0))
-    @test cost(3200.0) ≈ cloth * (0.6 * 11 + 0.013 * 100) + sewing / 4 +
+    @test cost(3200.0) ≈ cloth * (0.6 * 11.4 + 0.013 * 100) + sewing / 4 +
                          lines_and_tape(load_path(3200.0))
     stronger = with_value(assumptions, :kite_max_force_per_area,
         2assumptions[:kite_max_force_per_area])
@@ -1009,7 +1009,7 @@ end
     heavier = WindShipOpt.cloth_weight(stronger, chord) - 100
     @test heavier > 0
     @test WindShipOpt.Canopy(stronger, 16000.0, 3.0).cost_per_area ≈
-          cloth * (0.6 * 11 + 0.013 * (100 + heavier)) + sewing * sqrt(200 / 16000) +
+          cloth * (0.6 * 11.4 + 0.013 * (100 + heavier)) + sewing * sqrt(200 / 16000) +
           lines_and_tape(2load_path(16000.0))
     @test WindShipOpt.canopy_price(assumptions, 800.0, 3.0) ≈
           assumptions[:market_price_factor] * cost(800.0)
