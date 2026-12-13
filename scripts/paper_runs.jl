@@ -49,14 +49,14 @@ function draft_marker()
 end
 
 """
-    mark_fidelity(path, fidelity, steps, figures)
+    mark_fidelity(path, fidelity, steps, failed, figures)
 
 Keep the paper's draft marker at `path` true of its `figures`: a draft call drawing any of
-them sets it, a final call drawing them all clears it, and any other call of `steps` leaves
-it alone.
+them sets it, a final call drawing them all clears it, and any other call of `steps`, those
+`failed` ([`run_steps`](@ref)) not drawn, leaves it alone.
 """
-function mark_fidelity(path, fidelity, steps, figures)
-    drawn = intersect(steps, figures)
+function mark_fidelity(path, fidelity, steps, failed, figures)
+    drawn = setdiff(intersect(steps, figures), first.(failed))
     if fidelity == :final
         issetequal(drawn, figures) && write(path, "")
     elseif !isempty(drawn)
