@@ -369,9 +369,10 @@ end
     packed_jobs!(jobs)
 
 Put each departure a request of `jobs`' hand-out waits for that a job routes already in
-the care of that job, and launch the others, in the order asked, as jobs of up to
-`cores(jobs)` departures each over the same departure times, while fewer than
-`job_count(jobs) - 1` jobs run.
+the care of that job, and launch the others, in the order asked, as jobs over the same
+departure times while fewer than `job_count(jobs) - 1` jobs run: those waiting over the
+departure times asked first are spread evenly over the job slots free, at least
+`cores(jobs)` departures to a job, so a job's start-up is paid over all it can take.
 """
 function packed_jobs!(jobs)
     handout = jobs.handout
@@ -386,8 +387,9 @@ function packed_jobs!(jobs)
     launched = 0
     while !isempty(waiting) && length(handout.jobs) < job_count(jobs) - 1
         departures = first(first(waiting)).departures
-        picked = first(findall(((request, _),) -> request.departures == departures,
-            waiting), cores(jobs))
+        alike = findall(((request, _),) -> request.departures == departures, waiting)
+        free = job_count(jobs) - 1 - length(handout.jobs)
+        picked = first(alike, max(cores(jobs), cld(length(alike), free)))
         packed = waiting[picked]
         deleteat!(waiting, picked)
         push!(handout.jobs, launched_job(jobs, packed))

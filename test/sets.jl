@@ -4212,11 +4212,14 @@ end
     @test sort(length.(keys(jobs.launches))) == [1, 3]
 end
 
-@testset "a run has no more jobs running than its jobs setting allows besides its own" begin
+@testset "departures are spread over the jobs a run may have running besides its own" begin
     jobs = StubJobs(Dict{Int, Int}(), 0; held=Set(1:10))
     Timer(_ -> notify(jobs.release), 0.2)
-    PaperRuns.job_trips(jobs, handed_cases, handed_directories(), [24.0, 48.0])
-    @test length(jobs.launches) == 7 && jobs.peak[] == PaperRuns.job_count(jobs) - 1
+    directories = handed_directories()
+    PaperRuns.job_trips(jobs, handed_cases, directories, [24.0, 48.0])
+    @test stored_departures(directories) == (1:10) .^ 2
+    @test sort(collect(keys(jobs.launches))) == [[1, 2, 3], [3, 4, 5], [6, 7, 8], [8, 9, 10]]
+    @test jobs.peak[] == PaperRuns.job_count(jobs) - 1
 end
 
 @testset "a round trip is answered once its departures are in, beside one still out" begin
