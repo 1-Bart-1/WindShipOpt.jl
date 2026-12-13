@@ -17,9 +17,6 @@ function draw_land!(axis, mask; lons=-75:0.25:10, lats=5:0.25:56)
         colorrange=(0, 1), rasterize=4)
 end
 
-"style of the arrows of [`draw_wind!`](@ref) and of their [`wind_key!`](@ref)"
-wind_arrow_style = (; color=(:black, 0.35), shaftwidth=0.6, tiplength=2.8, tipwidth=2.6)
-
 """
     draw_wind!(axis, weather, time; scale, lons=-74:4:8, lats=8:4:54)
 
@@ -29,22 +26,21 @@ and `lats` [deg].
 function draw_wind!(axis, weather, time; scale, lons=-74:4:8, lats=8:4:54)
     points = [Point2f(lon, lat) for lon in lons for lat in lats]
     vectors = [Vec2f(wind(weather, point[2], point[1], time)...) for point in points]
-    arrows2d!(axis, points, vectors .* Float32(scale); wind_arrow_style...,
-        minshaftlength=0)
+    arrows2d!(axis, points, vectors .* Float32(scale); wind_arrow_style...)
 end
 
 """
-    wind_key!(axis, corner, speed, scale, height; style=wind_arrow_style)
+    wind_key!(axis, corner, speed, scale, height)
 
 A white box of `height` [deg] with its lower left at `corner` [deg] in the map `axis`,
-holding a wind arrow of `speed` [m/s] in `style` at `scale` [deg per m/s], labelled with
-that speed.
+holding a wind arrow of `speed` [m/s] at `scale` [deg per m/s], labelled with that
+speed.
 """
-function wind_key!(axis, corner, speed, scale, height; style=wind_arrow_style)
+function wind_key!(axis, corner, speed, scale, height)
     poly!(axis, Rect2f(corner, Vec2f(speed * scale + 2.8height, height)); color=:white,
         strokecolor=:gray55, strokewidth=rule_width)
     start = corner .+ Point2f(height / 3, height / 2)
-    arrows2d!(axis, [start], [Vec2f(speed * scale, 0)]; style...)
+    arrows2d!(axis, [start], [Vec2f(speed * scale, 0)]; wind_arrow_style...)
     text!(axis, start .+ Point2f(speed * scale, 0); text="$speed m/s",
         align=(:left, :center), offset=clear_offset((:left, :center), pt(2.5)),
         fontsize=note_size)

@@ -150,12 +150,6 @@ label_width = 13.0
 "distance [mm] between the labels of a column in [`force_balance_figure`](@ref)"
 label_pitch = 3.4
 
-"""
-sizes [m] of the rig pictures of paper/figure_pics.tex that [`force_balance_figure`](@ref)
-scales: the wing sail's chord and the rotor's diameter
-"""
-picture_sizes = (wing_chord=14.1, rotor_diameter=5.78)
-
 "half the beam [mm] of the ship as [`force_balance_figure`](@ref) draws it"
 half_beam() = paper_ship.half_beam * force_balance_scale.length
 
@@ -528,15 +522,15 @@ function draw_plan_rig(io, rig::WingRig, ship, (speed, wind, angle))
     chord = rig.area / rig.height
     _, _, apparent = WindShipOpt.centre_wind(rig, ship.env, wind, angle, speed)
     for (position, offset) in WindShipOpt.unit_positions(rig, ship.hull, assumptions)
-        @printf(io, "\\pic[rotate=%.2f, scale=%.3f] at (%.2f,%.2f) {wing above};\n",
-            rad2deg(apparent), chord / picture_sizes.wing_chord, position, -offset)
+        @printf(io, "\\pic[rotate=%.2f] at (%.2f,%.2f) {wing above=%.2f};\n",
+            rad2deg(apparent), position, -offset, chord)
     end
 end
 
 function draw_plan_rig(io, rig::WindShipOpt.RotorRig, ship, conditions)
     for (position, offset) in WindShipOpt.unit_positions(rig, ship.hull, assumptions)
-        @printf(io, "\\pic[scale=%.3f] at (%.2f,%.2f) {rotor above};\n",
-            rig.diameter / picture_sizes.rotor_diameter, position, -offset)
+        @printf(io, "\\pic at (%.2f,%.2f) {rotor above=%.2f};\n", position, -offset,
+            rig.diameter)
     end
 end
 
@@ -615,6 +609,10 @@ function corner_brightness(faces)
     end
 end
 
+"aspect ratio [-] of each kind of kite of [`rig_names`](@ref)"
+kite_aspect_ratios = Dict("kite" => design_aspect_ratio,
+    "lei" => assumptions[:lei_aspect_ratio], "vtol" => assumptions[:rigid_aspect_ratio])
+
 """
     launch_mast_height(area)
 
@@ -624,48 +622,52 @@ and Airseas masts: 1.3 times the square root of the area, up to Airseas' 35 m.
 launch_mast_height(area) = min(1.3sqrt(area), 35.0)
 
 """
-    side_kite(area, hull)
+    side_kite(kind, area, hull)
 
-Heights [m] above the waterline and span [m] of the side view of a kite of projected
-`area` [m^2] at the design aspect ratio on `hull`: its deck, launch mast top, the foot of
-its control unit, drawn just above the mast, and the top of its canopy.
+Heights [m] above the waterline and span [m] of the side view of a kite of the `kind` of
+[`kite_aspect_ratios`](@ref) and `area` [m^2] on `hull`: its deck, the top of its launch
+mast, which a VTOL kite has none of, its foot, drawn just above, and its top.
 """
-function side_kite(area, hull)
-    span = sqrt(area * design_aspect_ratio)
-    deck = assumptions[:deck_mount_height] * hull.length / assumptions[:reference_length]
-    mast_top = deck + launch_mast_height(area)
+function side_kite(kind, area, hull)
+    span = sqrt(area * kite_aspect_ratios[kind])
+    deck = WindShipOpt.foot_height(hull, assumptions)
+    mast_top = deck + (kind == "vtol" ? 0.0 : launch_mast_height(area))
     foot = mast_top + 20
     return (; span, deck, mast_top, foot, top=foot + last(kite_extent) * span)
 end
 
 """
-    draw_side_kite!(axis, area, hull, offset)
+    draw_side_kite!(axis, kind, area, hull, offset)
 
 Side view of the kite of [`side_kite`](@ref) towed by `hull` shifted by `offset` [m]: its
 launch mast at the towing point and the kite seen from ahead, to scale, on a tether not
 drawn to length.
 """
-function draw_side_kite!(axis, area, hull, offset)
-    (; span, deck, mast_top, foot) = side_kite(area, hull)
+function draw_side_kite!(axis, kind, area, hull, offset)
+    (; span, deck, mast_top, foot) = side_kite(kind, area, hull)
     mast_foot = Point2f(offset) +
                 Point2f(WindShipOpt.launch_mast_position(hull, assumptions), deck)
     mast = mast_foot + Point2f(0, mast_top - deck)
     lines!(axis, [mast_foot, mast]; color=style_colour("keel"), linewidth=1)
     kite_foot = Point2f(mast_foot[1], offset[2] + foot)
     lines!(axis, [mast, kite_foot]; color=:gray50, linewidth=0.6, linestyle=:dash)
-    draw_kite!(axis, kite_foot, span)
+    draw_kite!(axis, kind, kite_foot, span)
 end
 
 """
-    draw_kite!(axis, foot, span)
+    draw_kite!(axis, kind, foot, span)
 
-Draw on `axis` the kite of [`kite_parts`](@ref) seen from ahead, `span` across in the
-axis's units, the foot of its control unit at `foot`.
+Draw on `axis` the kite `kind` seen from ahead in its colour, `span` across in the axis's
+units: a VTOL kite as a straight wing at `foot`, another as the [`kite_parts`](@ref) with
+the foot of its control unit there.
 """
-function draw_kite!(axis, foot, span)
+function draw_kite!(axis, kind, foot, span)
+    half = Point2f(span / 2, 0)
+    kind == "vtol" &&
+        return lines!(axis, [foot - half, foot + half]; color=rig_colour(kind))
     for (class, subpaths) in kite_parts
         name, share, size = kite_part_styles[class]
-        base = name == "rig" ? style_colour("kite") :
+        base = name == "rig" ? rig_colour(kind) :
                name == "white" ? white : style_colour(name)
         tint = Makie.Colors.weighted_color_mean(share, base, white)
         for subpath in subpaths
@@ -706,7 +708,7 @@ function ship_classes_figure()
     pitch = longest + (label_room + gap) * metres_per_unit
     half_name = line_height(text_size) / 2 * metres_per_unit
     margin = pt(4) * metres_per_unit
-    tops = cumsum([draw_height(hull, sides, first(areas)) + max(hull.draft, half_name) +
+    tops = cumsum([draw_height(hull, sides, kinds, areas) + max(hull.draft, half_name) +
                    margin for (_, hull, sides, areas) in rows])
     top = margin + (line_height(text_size) + 3label_clearance) * metres_per_unit
     bottom = -last(tops) + margin
@@ -725,7 +727,8 @@ function ship_classes_figure()
             text!(axis, offset[1] + bow, y; text=labels[row][column],
                 align=(:left, :center), offset=(pt(3), 0), fontsize=note_size,
                 color=:gray40)
-            kind == "kite" && isfinite(area) && draw_side_kite!(axis, area, hull, offset)
+            haskey(kite_aspect_ratios, kind) && isfinite(area) &&
+                draw_side_kite!(axis, kind, area, hull, offset)
         end
         text!(axis, left, y; text=name, align=(:left, :center))
     end
@@ -734,8 +737,8 @@ function ship_classes_figure()
     end
     bar = Point2f(left, margin)
     lines!(axis, [bar, bar + Point2f(100, 0)]; color=:black, linewidth=1.5)
-    text!(axis, bar + Point2f(50, 0); text="100 m", align=(:center, :bottom),
-        offset=(0, 2), fontsize=note_size)
+    text!(axis, bar; text="100 m", align=(:left, :bottom), offset=(0, 2),
+        fontsize=note_size)
     limits!(axis, left, columns * pitch - gap * metres_per_unit, bottom, top)
     save_figure("ship_classes", figure)
 end
@@ -781,8 +784,8 @@ of it, or "no data yet" where the study has no area.
 """
 function cell_label(kind, area, rig)
     isfinite(area) || return "no data yet"
-    digits = digit_groups(string(Int(round(area; sigdigits=3))))
-    built = kind == "kite" || !isnothing(rig)
+    digits = digit_groups(string(round(Int, round(area; sigdigits=3))))
+    built = haskey(kite_aspect_ratios, kind) || !isnothing(rig)
     return built ? L"%$(digits)\,\mathrm{m^2}" : L"(%$(digits)\,\mathrm{m^2})"
 end
 
@@ -799,26 +802,16 @@ function mean_best_area(table, class, routes, rig)
 end
 
 """
-    built_rig(class, kind, area)
-
-Rig the model builds of `area` [m^2] of rig `kind` on a VLSFO ship of `class`, in the layout
-it chooses; `nothing` for the kite, an area not searched or one that does not fit.
-"""
-function built_rig(class, kind, area)
-    (kind == "kite" || !isfinite(area)) && return nothing
-    ship = Ship(ShipDesign(:vlsfo, class; rig_size(kind, area)...), assumptions)
-    return isnothing(ship) ? nothing : ship.rig
-end
-
-"""
-    draw_height(hull, sides, kite_area)
+    draw_height(hull, sides, kinds, areas)
 
 Height [m] above the waterline of the top of what [`ship_classes_figure`](@ref) draws of
-`hull`: its projected faces with each rig, `sides`, and the kite of `kite_area` [m^2].
+`hull`: its projected faces with each rig, `sides`, and the kites among the rigs `kinds` of
+`areas` [m^2].
 """
-function draw_height(hull, sides, kite_area)
+function draw_height(hull, sides, kinds, areas)
     tops = [maximum(last, corners) for faces in sides for (corners, _, _) in faces]
-    isfinite(kite_area) && push!(tops, side_kite(kite_area, hull).top)
+    append!(tops, side_kite(kind, area, hull).top for (kind, area) in zip(kinds, areas)
+                  if haskey(kite_aspect_ratios, kind) && isfinite(area))
     return maximum(tops; init=0.0)
 end
 
@@ -845,7 +838,7 @@ function site_ship_files()
         side = projected([faces; rig_faces(deck_rig, form, hull)], :side)
         site_drawing() do axis
             draw_ship!(axis, side, (0.0, 0.0))
-            rig == "kite" && draw_side_kite!(axis, area, hull, (0.0, 0.0))
+            rig == "kite" && draw_side_kite!(axis, rig, area, hull, (0.0, 0.0))
         end
     end
     rigged = [last(drawing) for ((rig, _), drawing) in zip(rigs, drawings) if rig != "none"]

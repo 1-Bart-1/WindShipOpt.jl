@@ -13,12 +13,14 @@
   % a Flettner rotor from the side or ahead: its cylinder between two end plates
   rotor/.pic={
     \fill[rotors] (-2.89,0.4) rectangle (2.89,34.2);
-    \fill[rotors] (0,34.2) ellipse (4.6 and 0.9);
-    \fill[rotors] (0,0.9) ellipse (4.6 and 0.9);},
-  % a Flettner rotor from above: its cylinder within its larger top end plate
+    \fill[rotors] (0,34.2) ellipse (5.78 and 0.9);
+    \fill[rotors] (0,0.9) ellipse (5.78 and 0.9);},
+  % a Flettner rotor from above, its argument the diameter: its cylinder within its top end
+  % plate of twice that
   rotor above/.pic={
-    \fill[rotors!45] (0,0) circle (4.6);
-    \fill[rotors] (0,0) circle (2.89);},
+    \fill[rotors!45] (0,0) circle (#1);
+    \fill[rotors] (0,0) circle (#1/2);},
+  pics/rotor above/.default=5.78,
   % a wing sail from the side, 40 m tall: one wing tapering to its rounded tip, its leading
   % edge forward and its flap aft of the hinge line
   wing/.pic={
@@ -31,11 +33,15 @@
       \fill[wings!55] (-8,0) -- (-3.2,0) -- (-2.3,41) -- (-8,41) -- cycle;
     \end{scope}
     \draw[wingstext] (-3.2,0.4) -- (-2.32,40.4);},
-  % a wing sail from above: the aerofoil section with its flap, leading edge to the right
+  % a wing sail from above, its argument the chord: the aerofoil section with its flap,
+  % leading edge to the right
   wing above/.pic={
-    \fill[wings] (7.05,0) .. controls (7.05,1.4) and (4,1.9) .. (1,1.6) -- (-2.8,0.9)
-      -- (-2.8,-0.9) -- (1,-1.6) .. controls (4,-1.9) and (7.05,-1.4) .. cycle;
-    \fill[wings!55] (-3.5,0.7) -- (-7.05,0.15) -- (-7.05,-0.15) -- (-3.5,-0.7) -- cycle;},
+    \begin{scope}[scale=#1/14.1]
+      \fill[wings] (7.05,0) .. controls (7.05,1.4) and (4,1.9) .. (1,1.6) -- (-2.8,0.9)
+        -- (-2.8,-0.9) -- (1,-1.6) .. controls (4,-1.9) and (7.05,-1.4) .. cycle;
+      \fill[wings!55] (-3.5,0.7) -- (-7.05,0.15) -- (-7.05,-0.15) -- (-3.5,-0.7) -- cycle;
+    \end{scope}},
+  pics/wing above/.default=14.1,
   % the kite's telescopic launch mast, 35 m up from the deck at its foot, the origin, dashed
   % as it stands only for launch and landing, with the docking head that grips the kite on top
   launch mast/.pic={
