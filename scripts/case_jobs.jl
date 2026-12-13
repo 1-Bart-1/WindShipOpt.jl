@@ -95,10 +95,11 @@ function write_batch(cases, directories, departures)
     run = paper_run
     record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
         run.record)
-    inputs = [sort([name => entry.value for (name, entry) in case.assumptions.entries])
-              for case in cases]
+    inputs = [sort!([name => entry.value for (name, entry) in case.assumptions.entries];
+                  by=first) for case in cases]
     path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
-        content_hash((directories, inputs, run.only, sort(collect(record)))), ".bin"))
+        content_hash((directories, inputs, run.only, sort(collect(record); by=first))),
+        ".bin"))
     isfile(path) && return path
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
         directories, departures))
