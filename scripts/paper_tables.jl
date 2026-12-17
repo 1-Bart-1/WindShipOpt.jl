@@ -1754,16 +1754,28 @@ function kept_cell(table, rig, plan)
 end
 
 """
-    forecast_ratios(table, rig, plan)
+    forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
 
-Cost of `rig` over that of the ship without a rig on `plan`, per departure of forecast table
-`table`; empty where the two cannot be paired, as a departure without a feasible round trip
-is no row of the table.
+Cost of `rig` over that of the ship without a rig on `plan`, per departure of `departures`
+of forecast table `table`.
 """
-function forecast_ratios(table, rig, plan)
-    cost(name) = table["cost"][rows(table, "rig" => name, "plan" => plan)]
-    length(cost(rig)) == length(cost("none")) || return Float64[]
-    return cost(rig) ./ cost("none")
+function forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
+    cost(name) = Dict(table["departure"][row] => table["cost"][row]
+                      for row in rows(table, "rig" => name, "plan" => plan))
+    rigged, bare = cost(rig), cost("none")
+    return Float64[rigged[departure] / bare[departure] for departure in departures]
+end
+
+"""
+    forecast_departures(table, rigs...)
+
+Departures of forecast table `table` on which the ship without a rig and with each of `rigs`
+has a feasible round trip on every plan, as a departure without one is no row of the table.
+"""
+function forecast_departures(table, rigs...)
+    held(rig, plan) = table["departure"][rows(table, "rig" => rig, "plan" => plan)]
+    return sort(intersect((held(rig, plan)
+                           for rig in ("none", rigs...), plan in unique(table["plan"]))...))
 end
 
 """
@@ -1777,12 +1789,14 @@ forecast_saving(table, rig, plan) = 100 * (1 - mean(forecast_ratios(table, rig, 
 """
     forecast_lead_cell(table, plan)
 
-Mean over the departures of forecast table `table` of the kite's cost saving on `plan` less
-the rotors' [points], signed, with its [`jackknife_error`](@ref), as a LaTeX cell.
+Mean over the [`forecast_departures`](@ref) of both rigs of forecast table `table` of the
+kite's cost saving on `plan` less the rotors' [points], signed, with its
+[`jackknife_error`](@ref), as a LaTeX cell.
 """
 function forecast_lead_cell(table, plan)
-    leads = 100 .* (forecast_ratios(table, "rotors", plan) .-
-                    forecast_ratios(table, "kite", plan))
+    paired = forecast_departures(table, "rotors", "kite")
+    leads = 100 .* (forecast_ratios(table, "rotors", plan, paired) .-
+                    forecast_ratios(table, "kite", plan, paired))
     spread = jackknife_error(departures -> mean(leads[departures]), length(leads))
     return @sprintf("\\(%+d \\pm %.0f\\)", round(Int, mean(leads)), spread)
 end
@@ -2585,6 +2599,13 @@ rig_subjects = Dict("kite" => ("the kite", "leads"), "wings" => ("the wing sails
 trailing_reasons = Dict("wings" => "a square metre of wing sail pulls about a fifth as \
         hard as one of rotor, so on the deck they can take they save less fuel\
         \\inpaper{ (\\cref{sec:res_forces})}",
+    "suction" => "a suction sail's highest lift coefficient, \\given{4.9}, is about half \
+        a rotor's \\given{9.1}, so a square metre of it pulls half to two thirds as hard \
+        as one of rotor, and its fan takes back part of what that saves\
+        \\inpaper{ (\\cref{sec:deck_rigs})}",
+    "vtol" => "its wing weighs about \\given{60} times a soft kite of its area and grows \
+        heavier with its span to the power \\given{2.5}, so its best size is far smaller \
+        than the ram-air kite's and pulls far less\\inpaper{ (\\cref{sec:rigid_kite})}",
     "lei" => "its tubes' mass grows with \$A^{3/2}\$, so it is heavier and pulls less per \
         square metre than the ram-air kite at every size, the more so the larger it grows\
         \\inpaper{ (\\cref{sec:lei_kite})}")

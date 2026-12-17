@@ -5661,6 +5661,19 @@ end
     @test in_force(:final) == WindShipOpt.ROUTER_SETTINGS[]
 end
 
+@testset "figures of a source run draw at the input values its data steps ran on" begin
+    steps = [Dict("name" => "force_limit", "inputs" => Dict("canopy_life" => 1.0)),
+        Dict("name" => "routes",
+            "inputs" => Dict("canopy_cloth_base_price" => 9.0, "gone" => 2.0))]
+    @eval PaperData paper_run = (; source="run", record=Dict("steps" => $steps))
+    inputs = PaperData.source_inputs(assumptions)
+    @test inputs[:canopy_cloth_base_price] == 9.0
+    @test inputs[:canopy_life] == assumptions[:canopy_life]
+    @eval PaperData paper_run = (; source=nothing)
+    @test PaperData.source_inputs(assumptions) === assumptions
+    @eval PaperData paper_run = (; fidelity=:final)
+end
+
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
     archive = small_archive(joinpath(mktempdir(), "forecast"), era5, year -> 0.0)
     leads = 6.0:6.0:24.0
@@ -6595,6 +6608,11 @@ end
         the best rig than 5 points: ", PaperData.trailing_text(cells))
 end
 
+@testset "every rig but the kite and the rotors has a reason why it may trail" begin
+    @test all(haskey(PaperData.trailing_reasons, rig)
+              for rig in PaperData.rig_names if rig ∉ ("kite", "rotors"))
+end
+
 "rig lead row of the made-up outcome of `rig` against `rival` on ship type `word`"
 function lead_row(word, drive, verdict, margin, rig="kite", rival="rotors")
     label = only(label for (type, label, _) in PaperData.ship_types if type == word)
@@ -6666,10 +6684,13 @@ end
 
 @testset "the forecast lead of the kite over the rotors is signed and paired" begin
     rigs = ["none", "kite", "rotors"]
-    costs = Dict("none" => [10.0, 10.0], "kite" => [8.0, 9.0], "rotors" => [9.0, 9.0])
-    table = Dict("rig" => repeat(rigs; inner=2), "plan" => fill("live", 6),
+    costs = Dict("none" => [10.0, 10.0, 10.0], "kite" => [8.0, 9.0, 5.0],
+        "rotors" => [9.0, 9.0])
+    table = Dict("rig" => reduce(vcat, fill(rig, length(costs[rig])) for rig in rigs),
+        "departure" => [1, 2, 3, 1, 2, 3, 1, 2], "plan" => fill("live", 8),
         "cost" => reduce(vcat, costs[rig] for rig in rigs))
-    @test PaperData.forecast_saving(table, "kite", "live") ≈ 15
+    @test PaperData.forecast_saving(table, "kite", "live") ≈ 100 * 8 / 30
+    @test PaperData.forecast_saving(table, "rotors", "live") ≈ 10
     @test PaperData.forecast_lead_cell(table, "live") == "\\(+5 \\pm 5\\)"
     @test isnan(PaperData.forecast_saving(table, "wings", "live"))
 end

@@ -2347,12 +2347,12 @@ end
     step_assumptions(name)
 
 The assumptions step `name` of the run in use runs on: for any step but the force limit
-step, those of `data/assumptions.yaml` with the kite's force limit per area the latest force
-limit step ([`latest_step`](@ref)) chose ([`chosen_force_limit`](@ref)), else as the file
-gives them.
+step, those of `data/assumptions.yaml` ([`source_inputs`](@ref)) with the kite's force limit
+per area the latest force limit step ([`latest_step`](@ref)) chose
+([`chosen_force_limit`](@ref)), else as the file gives them.
 """
 function step_assumptions(name)
-    base = Assumptions()
+    base = source_inputs(Assumptions())
     name == :force_limit && return base
     found = latest_step(:force_limit)
     if isnothing(found)
@@ -2362,6 +2362,22 @@ function step_assumptions(name)
     end
     savings = force_limit_savings(file -> joinpath(first(found), file))
     return with_value(base, :kite_max_force_per_area, chosen_force_limit(savings).value)
+end
+
+"""
+    source_inputs(assumptions)
+
+`assumptions` with each of its inputs that a data step of the source run of the run in use
+ran on at the value it ran on, the force limit step's aside; unchanged without a source run.
+"""
+function source_inputs(assumptions)
+    isnothing(paper_run.source) && return assumptions
+    for step in paper_run.record["steps"], (input, value) in get(step, "inputs", Dict())
+        name = Symbol(input)
+        step["name"] != "force_limit" && haskey(assumptions, name) &&
+            (assumptions = with_value(assumptions, name, value))
+    end
+    return assumptions
 end
 
 """
