@@ -2606,44 +2606,46 @@ struct FixedForecast{W}
 end
 WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
 
+gale_corridor = first(route_corridors(:caribbean, north_atlantic_mask();
+    ocean_spacing=720.0, lateral_spacing=480.0))
+
+"cost of an hour the ship of `table` holds on its hotel load [USD/h]"
+held_hourly = 3600WindShipOpt.fuel_power(table.table.ship.powertrain, 0.0) *
+              table.table.ship.fuel.price + hourly
+
 @testset "a ship on a forecast holds through a gale it cannot sail in, and its leg's trace \
           sails on after" begin
-    corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
-        lateral_spacing=480.0)
     departure = 24.0 * 31
     weather = GaleWeather(SyntheticWeather(), departure + 10.0)
-    @test isnothing(route(corridor, table, weather, departure; time_cost=hourly))
-    after = route(corridor, table, weather, departure + 12.0; time_cost=hourly)
-    ship = table.table.ship
-    hotel = 3600WindShipOpt.fuel_power(ship.powertrain, 0.0) * ship.fuel.price
-    held = 12.0 * (hotel + hourly)
-    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
-    planned = forecast_route(corridor, table, weather, departure; time_cost=hourly,
+    @test isnothing(route(gale_corridor, table, weather, departure; time_cost=hourly))
+    after = route(gale_corridor, table, weather, departure + 12.0; time_cost=hourly)
+    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    planned = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
         forecast=FixedForecast(SyntheticWeather()))
     for (leg, tolerance) in ((sailed, 0.005), (planned, 0.02))
-        @test length(leg.path) == size(corridor.lat, 1)
+        @test length(leg.path) == size(gale_corridor.lat, 1)
         @test leg.path[2][3] > 12.0
-        @test leg.objective - held ≈ after.objective rtol = tolerance
+        @test leg.objective - 12.0 * held_hourly ≈ after.objective rtol = tolerance
     end
     trace = LegTrace(table.table, sailed, weather, departure)
     @test all(isfinite, trace.hours)
     @test first(trace.time) == 12.0
     @test sum(trace.hours) ≈ sailed.duration - 12.0
     endless = GaleWeather(SyntheticWeather(), Inf, departure + 24.0)
-    @test isnothing(forecast_route(corridor, table, endless, departure; time_cost=hourly))
+    @test isnothing(forecast_route(gale_corridor, table, endless, departure;
+        time_cost=hourly))
 end
 
 @testset "a ship waits in port through a gale however long it lasts, and sails after" begin
-    corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
-        lateral_spacing=480.0)
     departure = 24.0 * 31
     calm_from = departure + 4WindShipOpt.LONGEST_HOLD / 3
     weather = GaleWeather(SyntheticWeather(), calm_from)
-    after = forecast_route(corridor, table, weather, calm_from; time_cost=hourly)
-    waited = forecast_route(corridor, table, weather, departure; time_cost=hourly)
-    @test length(waited.path) == size(corridor.lat, 1)
+    after = forecast_route(gale_corridor, table, weather, calm_from; time_cost=hourly)
+    waited = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    @test length(waited.path) == size(gale_corridor.lat, 1)
     @test first(waited.held) == calm_from - departure
     @test waited.duration ≈ after.duration + calm_from - departure
+    @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
 end
 
 """

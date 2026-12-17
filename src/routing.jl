@@ -308,7 +308,7 @@ const STOWED, FLYING = 0, 1
 "hours between the forecasts a ship plans on, and that it holds when no plan leaves it [h]"
 const FORECAST_INTERVAL = 6.0
 
-"longest a ship on a forecast holds at one node at sea before its passage fails [h]"
+"longest a ship on a forecast holds at sea, on a node or an edge, before its leg fails [h]"
 const LONGEST_HOLD = 72.0
 
 """
