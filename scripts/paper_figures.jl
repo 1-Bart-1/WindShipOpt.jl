@@ -3254,36 +3254,37 @@ rig_patch(k, n) = Point2f[((k - 1) / n, 0), (k / n, 0), (k / n, 1), ((k - 1) / n
 """
     forecast_figure()
 
-(a) Mean cost saving over its [`forecast_departures`](@ref), with its standard error, of
-each rig on a 140 m e-ammonia ship per plan of [`forecast_figure_plans`](@ref), a rig with
-none marked "none" in place of its bars; (b, c) root mean square error along the route
-against lead time of the archived forecasts' wind and wave height, of their blend with the
-climatology and of the climatology; (d) the forecast's mean weight in the blend; the wave
-height at the leads where [`waves_stored`](@ref) holds.
+(a) Mean cost saving over the [`forecast_departures`](@ref) of every rig with one, with its
+standard error, of each rig on a 140 m e-ammonia ship per plan of
+[`forecast_figure_plans`](@ref), a rig with none marked "none" in place of its bars; (b, c)
+root mean square error along the route against lead time of the archived forecasts' wind
+and wave height, of their blend with the climatology and of the climatology; (d) the
+forecast's mean weight in the blend; the wave height at the leads where
+[`waves_stored`](@ref) holds.
 """
 function forecast_figure()
     table = read_table(data_file("forecast_result.csv"))
     rigs = study_rigs(table)
+    routed = .!isempty.(forecast_departures.(Ref(table), last.(rigs)))
+    paired = forecast_departures(table, last.(rigs[routed])...)
     figure = Figure(size=(page_width, 300))
     axis = Axis(figure[1, 1]; xticks=(eachindex(rigs), rig_short_label.(last.(rigs))),
         ylabel="cost saving [%]", title="(a) saving")
     plan_alphas = (1.0, 0.6)
     tops = Float64[]
     for (j, (plan, _)) in enumerate(forecast_figure_plans)
-        savings = [forecast_saving(table, rig, plan) for (_, rig) in rigs]
-        spreads = [100std(ratios) / sqrt(length(ratios))
-                   for ratios in forecast_ratios.(Ref(table), last.(rigs), plan)]
-        positions = eachindex(rigs) .+
-                    (j - (length(forecast_figure_plans) + 1) / 2) * 0.27
-        routed = isfinite.(savings)
-        means, errors = savings[routed], spreads[routed]
-        barplot!(axis, positions[routed], means; width=0.25,
+        means = [forecast_saving(table, rig, plan, paired) for (_, rig) in rigs[routed]]
+        errors = [100std(ratios) / sqrt(length(ratios))
+                  for ratios in forecast_ratios.(Ref(table), last.(rigs[routed]), plan,
+                      Ref(paired))]
+        positions = findall(routed) .+ (j - (length(forecast_figure_plans) + 1) / 2) * 0.27
+        barplot!(axis, positions, means; width=0.25,
             color=[(palette[k], plan_alphas[j]) for (k, _) in rigs[routed]])
-        errorbars!(axis, positions[routed], means, errors; color=:black,
+        errorbars!(axis, positions, means, errors; color=:black,
             whiskerwidth=whisker_width, linewidth=rule_width)
         append!(tops, means .+ errors)
     end
-    unrouted = findall(isempty, forecast_departures.(Ref(table), last.(rigs)))
+    unrouted = findall(.!routed)
     text!(axis, unrouted, zeros(length(unrouted)); text=fill("none", length(unrouted)),
         rotation=pi / 2, align=(:left, :center), fontsize=note_size, color=:gray30)
     ylims!(axis, 0, 1.7 * maximum(tops))
@@ -3409,23 +3410,22 @@ recorded_limits = ["no flight drag on the kite" => [effect("kite", 1.4, 2.0)],
     departure_errors()
 
 Standard error [points] of the mean cost saving over the departures of each of
-[`effect_rigs`](@ref) on the 140 m e-ammonia ship to Guadeloupe, at its reference size or,
-where that has no round trip, the size of route_departures.csv nearest it, as an
-[`effect`](@ref) with no direction.
+[`effect_rigs`](@ref) at its reference size on the 140 m e-ammonia ship to Guadeloupe, as an
+[`effect`](@ref) with no direction; none for a rig with no round trip at that size.
 """
 function departure_errors()
     table = read_table(data_file("route_departures.csv"))
     ship = ("route" => "caribbean", "drive" => "ammonia", "length" => 140.0)
     bare = departure_costs(table, ship..., "rig" => "none")
-    return map(effect_rigs) do rig
-        areas = unique(table["area"][rows(table, ship..., "rig" => rig)])
-        reference = Dict(reference_rigs)[rig]
+    errors = map(effect_rigs) do rig
         costs = departure_costs(table, ship..., "rig" => rig,
-            "area" => areas[argmin(abs.(log.(areas ./ reference)))])
+            "area" => Dict(reference_rigs)[rig])
+        isempty(costs) && return nothing
         savings = [percent_saving(costs[date], bare[date]) for date in keys(costs)]
         spread = std(savings) / sqrt(length(savings))
         effect(rig, -spread, spread; centre=0.0, directed=false)
     end
+    return filter(!isnothing, errors)
 end
 
 """

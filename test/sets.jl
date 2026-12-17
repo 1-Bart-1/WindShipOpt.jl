@@ -5033,7 +5033,7 @@ end
         shear.high + 0.01, shear.unit, shear.source, shear.today, shear.estimate)
     @eval PaperRuns assumptions = $(WindShipOpt.Assumptions(entries))
     @test PaperRuns.moved_ranges(entry) == ["wind_shear_exponent"]
-    @test isempty(PaperRuns.changed_inputs(entry))
+    @test isempty(PaperRuns.changed_inputs(entry, PaperRuns.assumptions))
     @eval PaperRuns assumptions = $assumptions
 end
 
@@ -6609,7 +6609,7 @@ end
 end
 
 @testset "every rig but the kite and the rotors has a reason why it may trail" begin
-    @test all(haskey(PaperData.trailing_reasons, rig)
+    @test all(haskey(PaperData.trailing_reasons(), rig)
               for rig in PaperData.rig_names if rig ∉ ("kite", "rotors"))
 end
 
@@ -6689,10 +6689,12 @@ end
     table = Dict("rig" => reduce(vcat, fill(rig, length(costs[rig])) for rig in rigs),
         "departure" => [1, 2, 3, 1, 2, 3, 1, 2], "plan" => fill("live", 8),
         "cost" => reduce(vcat, costs[rig] for rig in rigs))
-    @test PaperData.forecast_saving(table, "kite", "live") ≈ 100 * 8 / 30
-    @test PaperData.forecast_saving(table, "rotors", "live") ≈ 10
+    paired = PaperData.forecast_departures(table, "kite", "rotors")
+    @test paired == [1, 2]
+    @test PaperData.forecast_saving(table, "kite", "live", paired) ≈ 15
+    @test PaperData.forecast_saving(table, "rotors", "live", paired) ≈ 10
     @test PaperData.forecast_lead_cell(table, "live") == "\\(+5 \\pm 5\\)"
-    @test isnan(PaperData.forecast_saving(table, "wings", "live"))
+    @test isempty(PaperData.forecast_departures(table, "wings"))
 end
 
 @testset "the highlight of the advice fits the journal for any kind of advice" begin

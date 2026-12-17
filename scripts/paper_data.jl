@@ -2346,13 +2346,20 @@ end
 """
     step_assumptions(name)
 
-The assumptions step `name` of the run in use runs on: for any step but the force limit
-step, those of `data/assumptions.yaml` ([`source_inputs`](@ref)) with the kite's force limit
-per area the latest force limit step ([`latest_step`](@ref)) chose
-([`chosen_force_limit`](@ref)), else as the file gives them.
+The assumptions step `name` of the run in use runs on: its [`branch_assumptions`](@ref) at
+the values the source run's data steps ran on ([`source_inputs`](@ref)).
 """
-function step_assumptions(name)
-    base = source_inputs(Assumptions())
+step_assumptions(name) = source_inputs(branch_assumptions(name))
+
+"""
+    branch_assumptions(name)
+
+The assumptions of `data/assumptions.yaml` for step `name`: for any step but the force limit
+step with the kite's force limit per area the latest force limit step
+([`latest_step`](@ref)) chose ([`chosen_force_limit`](@ref)), else as the file gives them.
+"""
+function branch_assumptions(name)
+    base = Assumptions()
     name == :force_limit && return base
     found = latest_step(:force_limit)
     if isnothing(found)
@@ -2367,8 +2374,9 @@ end
 """
     source_inputs(assumptions)
 
-`assumptions` with each of its inputs that a data step of the source run of the run in use
-ran on at the value it ran on, the force limit step's aside; unchanged without a source run.
+`assumptions` with each input a data step of the source run of the run in use ran on, the
+force limit step's aside, at the value the latest such step in its record ran on; unchanged
+without a source run.
 """
 function source_inputs(assumptions)
     isnothing(paper_run.source) && return assumptions
