@@ -2413,6 +2413,16 @@ end
     @test sailed.duration > 0 && sailed.fuel_energy > 0
 end
 
+@testset "a kind's first leg, routed alone, sails as its later legs do" begin
+    weather, departure = SyntheticWeather(), 24.0 * 31
+    empty!(WindShipOpt.ROUTED_KINDS)
+    first_leg = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    @test length(WindShipOpt.ROUTED_KINDS) == 1
+    later_leg = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    @test later_leg.path == first_leg.path
+    @test later_leg.objective == first_leg.objective
+end
+
 "the result of `call()` by a planner that plans on the whole corridor, as `route` does"
 on_whole_corridor(call) = WindShipOpt.with_router_settings(call,
     WindShipOpt.with_changed(WindShipOpt.ROUTER_SETTINGS[]; near_distance=Inf))

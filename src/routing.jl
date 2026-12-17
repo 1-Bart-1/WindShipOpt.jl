@@ -2473,16 +2473,18 @@ with the kite stowed on its hotel load until the next forecast, 6 h later, and p
 sailed live, it holds where it is on an edge it has left. Each plan arrives `arrival_by`
 [h] after `departure` as [`route`](@ref) does. A vector `live_steps` receives each
 [`LiveStep`](@ref) sailed live with its edge's `planned_speed`. Returns `nothing` after
-holding 72 h at one node or on one edge. The first call for each set of argument types
-routes while no other task routes a set not yet routed.
+holding 72 h at one node or on one edge.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
         options...)
     kinds = typeof((corridor, table, weather, values(options)))
-    if !is_routed(kinds)
-        first_passage = first_forecast_route(kinds, corridor, table, weather, departure;
-            options...)
-        isnothing(first_passage) || return something(first_passage)
+    # several threads compiling it at once may leave it slow (JuliaLang/julia#59861)
+    if !(@lock ROUTED_KINDS_LOCK kinds in ROUTED_KINDS)
+        @lock FIRST_ROUTE_LOCK if !(@lock ROUTED_KINDS_LOCK kinds in ROUTED_KINDS)
+            passage = forecast_passage(corridor, table, weather, departure; options...)
+            @lock ROUTED_KINDS_LOCK push!(ROUTED_KINDS, kinds)
+            return passage
+        end
     end
     return forecast_passage(corridor, table, weather, departure; options...)
 end
@@ -2495,24 +2497,6 @@ const ROUTED_KINDS_LOCK = ReentrantLock()
 
 "held by the one task routing a [`forecast_route`](@ref) of argument types not yet routed"
 const FIRST_ROUTE_LOCK = ReentrantLock()
-
-"whether a [`forecast_route`](@ref) of argument types `kinds` has run"
-is_routed(kinds) = @lock ROUTED_KINDS_LOCK kinds in ROUTED_KINDS
-
-"""
-    first_forecast_route(kinds, corridor, table, weather, departure; options...)
-
-The [`forecast_route`](@ref) of argument types `kinds` routed while no other task routes
-one of types not yet routed, as `Some`, or `nothing` if one of `kinds` has run meanwhile.
-"""
-function first_forecast_route(kinds, corridor, table, weather, departure; options...)
-    @lock FIRST_ROUTE_LOCK begin
-        is_routed(kinds) && return nothing
-        passage = forecast_passage(corridor, table, weather, departure; options...)
-        @lock ROUTED_KINDS_LOCK push!(ROUTED_KINDS, kinds)
-        return Some(passage)
-    end
-end
 
 """
     forecast_passage(corridor, table, weather, departure; time_cost, arrival_by=Inf,
