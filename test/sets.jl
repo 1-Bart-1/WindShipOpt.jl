@@ -37,8 +37,8 @@ shared_route_table(design) =
         RouteTable(PerformanceTable(Ship(design, assumptions), assumptions))
     end
 
+# Before any set compiles the router on threads, which can box its calls (julia#59861)
 include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
-# First: compiling on threads at once can leave calls boxed (JuliaLang/julia#59861)
 include("hot_path_checks.jl")
 
 @testset "Holtrop components match the published example at 25 kn" begin
