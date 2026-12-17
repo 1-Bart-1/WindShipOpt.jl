@@ -2528,15 +2528,21 @@ end
     @test !sail((0.0, Inf))[3]
 end
 
-"Synthetic weather with a gale from the south-west no ship can sail in before `calm_from`."
+"""
+Synthetic weather with a gale from the south-west no ship can sail in from `from` until
+`calm_from` [h], from the start where `from` is not given.
+"""
 struct GaleWeather
     calm::SyntheticWeather
     calm_from::Float64
+    from::Float64
 end
-WindShipOpt.wind(weather::GaleWeather, lat, lon, time) =
-    time < weather.calm_from ? (45.0, 45.0) : WindShipOpt.wind(weather.calm, lat, lon, time)
+GaleWeather(calm, calm_from) = GaleWeather(calm, calm_from, -Inf)
+in_gale(weather::GaleWeather, time) = weather.from <= time < weather.calm_from
+WindShipOpt.wind(weather::GaleWeather, lat, lon, time) = in_gale(weather, time) ?
+    (45.0, 45.0) : WindShipOpt.wind(weather.calm, lat, lon, time)
 WindShipOpt.waves(weather::GaleWeather, lat, lon, time) =
-    time < weather.calm_from ? (16.0, 14.0, 1.25π) : (0.0, 0.0, 0.0)
+    in_gale(weather, time) ? (16.0, 14.0, 1.25π) : (0.0, 0.0, 0.0)
 
 "Steady wind from the south on a sea whose waves push a ship heading east along."
 struct FollowingSeaWeather end
@@ -2623,8 +2629,21 @@ WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
     @test all(isfinite, trace.hours)
     @test first(trace.time) == 12.0
     @test sum(trace.hours) ≈ sailed.duration - 12.0
-    endless = GaleWeather(SyntheticWeather(), Inf)
+    endless = GaleWeather(SyntheticWeather(), Inf, departure + 24.0)
     @test isnothing(forecast_route(corridor, table, endless, departure; time_cost=hourly))
+end
+
+@testset "a ship waits in port through a gale however long it lasts, and sails after" begin
+    corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
+        lateral_spacing=480.0)
+    departure = 24.0 * 31
+    calm_from = departure + 4WindShipOpt.LONGEST_HOLD / 3
+    weather = GaleWeather(SyntheticWeather(), calm_from)
+    after = forecast_route(corridor, table, weather, calm_from; time_cost=hourly)
+    waited = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    @test length(waited.path) == size(corridor.lat, 1)
+    @test first(waited.held) == calm_from - departure
+    @test waited.duration ≈ after.duration + calm_from - departure
 end
 
 """

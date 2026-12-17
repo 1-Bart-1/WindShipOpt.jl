@@ -308,7 +308,7 @@ const STOWED, FLYING = 0, 1
 "hours between the forecasts a ship plans on, and that it holds when no plan leaves it [h]"
 const FORECAST_INTERVAL = 6.0
 
-"longest a ship on a forecast holds at one node before its passage fails [h]"
+"longest a ship on a forecast holds at one node at sea before its passage fails [h]"
 const LONGEST_HOLD = 72.0
 
 """
@@ -2473,7 +2473,8 @@ with the kite stowed on its hotel load until the next forecast, 6 h later, and p
 sailed live, it holds where it is on an edge it has left. Each plan arrives `arrival_by`
 [h] after `departure` as [`route`](@ref) does. A vector `live_steps` receives each
 [`LiveStep`](@ref) sailed live with its edge's `planned_speed`. Returns `nothing` after
-holding 72 h at one node or on one edge.
+holding 72 h at one node at sea or on one edge, or waiting in port to leave past
+`MAX_LEG_HOURS`.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
         time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
@@ -2540,7 +2541,7 @@ function forecast_route(corridor::Corridor, table::RouteTable, weather, departur
         end
         isnothing(plan) || (rest = rest_of_plan(plan, reached))
         blocked || continue
-        held_path[end] >= LONGEST_HOLD && return nothing
+        held_path[end] >= (stage == 1 ? MAX_LEG_HOURS : LONGEST_HOLD) && return nothing
         energy = 3600FORECAST_INTERVAL * fuel_power(ship_table.ship.powertrain, 0.0)
         objective += edge_objective(energy * prices.fuel, FORECAST_INTERVAL, prices)
         fuel_energy += energy
