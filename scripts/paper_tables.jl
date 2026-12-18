@@ -2183,8 +2183,8 @@ fleet_savings(cells) = Dict(rig => mean(cell.savings[rig] for cell in cells)
     kite_rotor_numbers(classes)
 
 Name and text, per drive, of the median over the [`fleet_cells`](@ref) of the bulk
-carriers and tankers in the class table `classes` of the kite's cost saving as a share [%]
-of the rotors' and of the rotors' lead over the kite [points].
+carriers and tankers in the class table `classes` of the rotors' lead over the kite
+[points].
 """
 function kite_rotor_numbers(classes)
     types = [type for (word, _, kinds) in ship_types if word in ("BulkCarrier", "Tanker")
@@ -2193,11 +2193,8 @@ function kite_rotor_numbers(classes)
     numbers = Pair{String, String}[]
     for (drive, word) in drive_words
         cells = filter(cell -> ships[cell.class].type in types, fleet_cells(classes, drive))
-        kite = [cell.savings["kite"] for cell in cells]
-        rotors = [cell.savings["rotors"] for cell in cells]
-        share, lead = median(kite ./ rotors), median(rotors .- kite)
-        push!(numbers, "KiteShareBulkTanker$word" => whole_number(100share),
-            "RotorLeadBulkTanker$word" => whole_number(lead))
+        lead = median(cell.savings["rotors"] - cell.savings["kite"] for cell in cells)
+        push!(numbers, "RotorLeadBulkTanker$word" => whole_number(lead))
     end
     return numbers
 end
@@ -2249,10 +2246,10 @@ end
     fleet_share_numbers(table)
 
 Name and text, per drive of the class table `table`, of the share [%] of the yearly cost of
-carrying the fleet's cargo of each band of a rig it holds on that drive, the total of that
-cost [billion USD] and, on VLSFO, the tank-to-wake CO2 that carrying it without a rig emits
-[million t a year]; and the shares of the IMO transport work and of shipping's CO2 in the
-IMO inventory the classes' size bins carry.
+carrying the fleet's cargo that each of its [`single_rigs`](@ref) leads on, the total of
+that cost [billion USD] and, on VLSFO, the tank-to-wake CO2 that carrying it without a rig
+emits [million t a year]; and the shares of the IMO transport work and of shipping's CO2 in
+the IMO inventory the classes' size bins carry.
 """
 function fleet_share_numbers(table)
     numbers = Pair{String, String}[]
@@ -2263,12 +2260,9 @@ function fleet_share_numbers(table)
         emitted = sum(cell.work * table["carbon"][cell.bare] for cell in cells)
         push!(numbers, "FleetBill$word" => whole_number(bill / 1e9))
         drive == "vlsfo" && push!(numbers, "FleetEmitted$word" => two_digits(1e-12emitted))
-        for band in fleet_bands
-            band in class_rigs && isempty(rows(table, "drive" => drive, "rig" => band)) &&
-                continue
-            band in ("level", "none") && continue
-            push!(numbers, "FleetShare$(word)$(macro_word(band))" =>
-                whole_number(100split[band].bill / bill))
+        for (_, rig) in single_rigs(table)
+            push!(numbers, "FleetShare$(word)$(macro_word(rig))" =>
+                whole_number(100split[rig].bill / bill))
         end
     end
     _, work_share = fleet_work()
@@ -2283,15 +2277,16 @@ end
     market_numbers(table)
 
 Name and text, per drive of the class table `table`, of the [`market_range`](@ref) of the
-sales of each rig's [`fleet_market`](@ref); and of what the best rig fitted wherever one
-clearly saves saves the fleet a year: the cost [billion USD], its share [%] of the yearly
-cost of carrying the fleet's cargo and, on VLSFO, the CO2 [million t].
+sales of the [`fleet_market`](@ref) of each of the [`single_rigs`](@ref); and of what the
+best rig fitted wherever one clearly saves saves the fleet a year: the cost [billion USD],
+its share [%] of the yearly cost of carrying the fleet's cargo and, on VLSFO, the CO2
+[million t].
 """
 function market_numbers(table)
     numbers = Pair{String, String}[]
     for (drive, word) in drive_words
         market = fleet_market(cell_markets(table, drive))
-        for (_, rig) in study_rigs(table)
+        for (_, rig) in single_rigs(table)
             push!(numbers, "Market$word$(macro_word(rig))Sales" =>
                 market_range(market[rig], :sales))
         end
@@ -2307,12 +2302,13 @@ end
 """
     margin_numbers(table)
 
-Name and text, per drive of the class table `table` and per rig of its
-[`fleet_margins`](@ref) there: the rig's margin over the next best with its error
-[billion USD a year] and in tank-to-wake CO2 on VLSFO, in fuel elsewhere [million t a
-year]; what its makers sell a year there, its [`rig_markets`](@ref) entry, with the error
-of the recurring part [billion USD a year], and the share [%] that recurs; and the share
-[%] of the rigs' saving against no rig that their margins make up.
+Name and text, per drive of the class table `table` and per one of its
+[`single_rigs`](@ref) leading somewhere in its [`fleet_margins`](@ref) there: the rig's
+margin over the next best with its error [billion USD a year] and in tank-to-wake CO2 on
+VLSFO, in fuel elsewhere [million t a year]; what its makers sell a year there, its
+[`rig_markets`](@ref) entry, with the error of the recurring part [billion USD a year],
+and the share [%] that recurs; and the share [%] of the saving against no rig of every rig
+leading somewhere, the pair included, that their margins make up.
 """
 function margin_numbers(table)
     numbers = Pair{String, String}[]
@@ -2321,7 +2317,9 @@ function margin_numbers(table)
         markets = rig_markets(table, margins)
         measure, measure_word, scale = drive == "vlsfo" ?
                                        (:carbon, "Carbon", 1e-12) : (:fuel, "Fuel", 1e-9)
-        for (rig, (; own, margin, margin_error)) in margins
+        for (_, rig) in single_rigs(table)
+            haskey(margins, rig) || continue
+            (; own, margin, margin_error) = margins[rig]
             name = word * macro_word(rig)
             kept = sum(getfield(cell_margin(table, cell, rig, next), measure)
                        for (cell, next) in own)
