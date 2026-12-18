@@ -195,7 +195,7 @@ function input_tables()
         println(io, input_header, "\n\\endfirsthead")
         println(io, "\\multicolumn{5}{@{}l}{\\cref{tab:inputs} (continued)}\\\\")
         println(io, input_header, "\n\\endhead\n\\bottomrule\n\\endfoot")
-        for (name, entry) in sort!(collect(assumptions.entries); by=first)
+        for (name, entry) in sort!(collect(branch_assumptions(:inputs).entries); by=first)
             write_input_row(io, entry, name)
         end
         println(io, "\\end{longtable}")
@@ -378,7 +378,8 @@ function development_table()
     table = read_table(data_file("sensitivity.csv"))
     ships = unique(table["ship"])
     step = data_step("sensitivity.csv", "sensitivity")
-    moved = Symbol.(union(changed_inputs(step), moved_ranges(step)))
+    moved = Symbol.(union(changed_inputs(step, branch_assumptions(:sensitivity)),
+        moved_ranges(step)))
     ragged = ">{\\raggedright\\arraybackslash}"
     write_whole(joinpath(sections, "development_table.tex")) do io
         println(io, "\\begin{longtable}{@{}", ragged, "p{2.5cm}", ragged, "p{2.6cm}rrrr",
@@ -1754,35 +1755,50 @@ function kept_cell(table, rig, plan)
 end
 
 """
-    forecast_ratios(table, rig, plan)
+    forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
 
-Cost of `rig` over that of the ship without a rig on `plan`, per departure of forecast table
-`table`; empty where the two cannot be paired, as a departure without a feasible round trip
-is no row of the table.
+Cost of `rig` over that of the ship without a rig on `plan`, per departure of `departures`
+of forecast table `table`.
 """
-function forecast_ratios(table, rig, plan)
-    cost(name) = table["cost"][rows(table, "rig" => name, "plan" => plan)]
-    length(cost(rig)) == length(cost("none")) || return Float64[]
-    return cost(rig) ./ cost("none")
+function forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
+    cost(name) = Dict(table["departure"][row] => table["cost"][row]
+                      for row in rows(table, "rig" => name, "plan" => plan))
+    rigged, bare = cost(rig), cost("none")
+    return Float64[rigged[departure] / bare[departure] for departure in departures]
 end
 
 """
-    forecast_saving(table, rig, plan)
+    forecast_departures(table, rigs...)
 
-Mean over the departures of forecast table `table` of the cost saving [%] of `rig` on
-`plan` by [`forecast_ratios`](@ref), `NaN` where they are empty.
+Departures of forecast table `table` on which the ship without a rig and with each of `rigs`
+has a feasible round trip on every plan, as a departure without one is no row of the table.
 """
-forecast_saving(table, rig, plan) = 100 * (1 - mean(forecast_ratios(table, rig, plan)))
+function forecast_departures(table, rigs...)
+    held(rig, plan) = table["departure"][rows(table, "rig" => rig, "plan" => plan)]
+    return sort(intersect((held(rig, plan)
+                           for rig in ("none", rigs...), plan in unique(table["plan"]))...))
+end
+
+"""
+    forecast_saving(table, rig, plan, departures)
+
+Mean over `departures` of forecast table `table` of the cost saving [%] of `rig` on `plan`
+by [`forecast_ratios`](@ref).
+"""
+forecast_saving(table, rig, plan, departures) =
+    100 * (1 - mean(forecast_ratios(table, rig, plan, departures)))
 
 """
     forecast_lead_cell(table, plan)
 
-Mean over the departures of forecast table `table` of the kite's cost saving on `plan` less
-the rotors' [points], signed, with its [`jackknife_error`](@ref), as a LaTeX cell.
+Mean over the [`forecast_departures`](@ref) of both rigs of forecast table `table` of the
+kite's cost saving on `plan` less the rotors' [points], signed, with its
+[`jackknife_error`](@ref), as a LaTeX cell.
 """
 function forecast_lead_cell(table, plan)
-    leads = 100 .* (forecast_ratios(table, "rotors", plan) .-
-                    forecast_ratios(table, "kite", plan))
+    paired = forecast_departures(table, "rotors", "kite")
+    leads = 100 .* (forecast_ratios(table, "rotors", plan, paired) .-
+                    forecast_ratios(table, "kite", plan, paired))
     spread = jackknife_error(departures -> mean(leads[departures]), length(leads))
     return @sprintf("\\(%+d \\pm %.0f\\)", round(Int, mean(leads)), spread)
 end
@@ -2581,10 +2597,23 @@ rig_subjects = Dict("kite" => ("the kite", "leads"), "wings" => ("the wing sails
     "vtol" => ("the VTOL kite", "leads"), "lei" => ("the LEI kite", "leads"),
     pair_rig => ("the kite and rotors", "lead"))
 
-"why each rig the Results explain trails the others where it leads nowhere"
-trailing_reasons = Dict("wings" => "a square metre of wing sail pulls about a fifth as \
+"""
+    trailing_reasons()
+
+Why each rig the Results explain trails the others where it leads nowhere, by rig, at the
+inputs in use.
+"""
+trailing_reasons() = Dict("wings" => "a square metre of wing sail pulls about a fifth as \
         hard as one of rotor, so on the deck they can take they save less fuel\
         \\inpaper{ (\\cref{sec:res_forces})}",
+    "suction" => "a suction sail's highest lift coefficient, \
+        \\given{$(assumptions[:suction_max_lift_coefficient])}, is about half a rotor's, \
+        so a square metre of it pulls half to two thirds as hard as one of rotor, and its \
+        fan takes back part of what that saves\\inpaper{ (\\cref{sec:deck_rigs})}",
+    "vtol" => "its wing weighs many times a soft kite of its area and grows heavier with \
+        its span to the power \\given{$(assumptions[:rigid_mass_exponent])}, so its best \
+        size is far smaller than the ram-air kite's and pulls far less\
+        \\inpaper{ (\\cref{sec:rigid_kite})}",
     "lei" => "its tubes' mass grows with \$A^{3/2}\$, so it is heavier and pulls less per \
         square metre than the ram-air kite at every size, the more so the larger it grows\
         \\inpaper{ (\\cref{sec:lei_kite})}")
@@ -2613,14 +2642,15 @@ trailing rig without one.
 function trailing_text(cells)
     trailing = trailing_rigs(cells)
     isempty(trailing) && return "Every rig leads, or is level with the leader, somewhere."
+    reasons = trailing_reasons()
     sentences = map(trailing) do (; rig, saving, gap)
         subject, verb = rig_subjects[rig]
-        haskey(trailing_reasons, rig) ||
+        haskey(reasons, rig) ||
             error("no reason in `trailing_reasons` why $subject trail the others")
         saves, comes = endswith(verb, "s") ? ("saves", "comes") : ("save", "come")
         return "$(uppercasefirst(subject)) $saves at most $(whole_number(saving))\\,\\% \
                 of the cost and $comes no closer to the best rig than \
-                $(whole_points(gap)): $(trailing_reasons[rig])."
+                $(whole_points(gap)): $(reasons[rig])."
     end
     return join(sentences, " ")
 end
