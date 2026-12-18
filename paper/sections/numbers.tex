@@ -1,99 +1,109 @@
 \newcommand{\NumCanopyLifeGoal}{\num{3000}}
-\newcommand{\NumCanopyPrice}{140}
+\newcommand{\NumCanopyPrice}{100}
 \newcommand{\NumKiteGapBias}{1.6}
 \newcommand{\NumDraftSpreadKite}{4.9}
 \newcommand{\NumDraftSpreadRotors}{3.7}
 \newcommand{\NumDraftSpreadGap}{2.8}
 \newcommand{\NumHighlightLimit}{85}
-\newcommand{\NumResultsRun}{the final run at commit \commit{770761c42391458d077c2ace9ccab85eb606de94}}
-\newcommand{\NumTrailing}{The wing sails save at most 19\,\% of the cost and come no closer to the best rig than 1 point: a square metre of wing sail pulls about a fifth as hard as one of rotor, so on the deck they can take they save less fuel\inpaper{ (\cref{sec:res_forces})}.}
-\newcommand{\NumTrailingSummary}{The wing sails trail the leader on every class, route and fuel}
-\newcommand{\NumKiteShareBulkTankerOil}{81}
-\newcommand{\NumRotorLeadBulkTankerOil}{2}
-\newcommand{\NumKiteShareBulkTankerAmmonia}{79}
-\newcommand{\NumRotorLeadBulkTankerAmmonia}{5}
-\newcommand{\NumMostUnitsRotors}{34}
-\newcommand{\NumSavingOilBulkKite}{6}
-\newcommand{\NumCarbonBulkKite}{32}
-\newcommand{\NumAdvice}{On e-ammonia, either the kite or the rotors are the best rig on container ships and the rotors on the other ship types. On fuel oil, the kite is the best rig on container ships, the rotors on tankers, and either the kite or the rotors on the other ship types.}
-\newcommand{\NumHighlightAdviceOil}{On fuel oil: kite on container ships, rotors on tankers, kite or rotors elsewhere.}
-\newcommand{\NumAnswerSharesOil}{2 to 8}
-\newcommand{\NumAnswerCarbonOil}{\num{680} to \num{8800}}
-\newcommand{\NumAnswerMoneyLowOil}{\num{0.047}}
+\newcommand{\NumResultsRun}{the final run at commit \commit{2f038b2daa2355f92dfcefe3c8d3f0b305d3375c}}
+\newcommand{\NumTrailing}{The wing sails save at most 20\,\% of the cost and come no closer to the best rig than 1 point: a square metre of wing sail pulls about a fifth as hard as one of rotor, so on the deck they can take they save less fuel\inpaper{ (\cref{sec:res_forces})}. The suction sails save at most 22\,\% of the cost and come no closer to the best rig than 1 point: a suction sail's highest lift coefficient, \given{4.9}, is about half a rotor's, so a square metre of it pulls half to two thirds as hard as one of rotor, and its fan takes back part of what that saves\inpaper{ (\cref{sec:deck_rigs})}. The VTOL kite saves at most 17\,\% of the cost and comes no closer to the best rig than 2 points: its wing weighs many times a soft kite of its area and grows heavier with its span to the power \given{2.5}, so its best size is far smaller than the ram-air kite's and pulls far less\inpaper{ (\cref{sec:rigid_kite})}. The LEI kite saves at most 11\,\% of the cost and comes no closer to the best rig than 2 points: its tubes' mass grows with $A^{3/2}$, so it is heavier and pulls less per square metre than the ram-air kite at every size, the more so the larger it grows\inpaper{ (\cref{sec:lei_kite})}.}
+\newcommand{\NumTrailingSummary}{The wing sails, the suction sails, the VTOL kite and the LEI kite trail the leader on every class, route and fuel}
+\newcommand{\NumKiteShareBulkTankerOil}{100}
+\newcommand{\NumRotorLeadBulkTankerOil}{0}
+\newcommand{\NumKiteShareBulkTankerAmmonia}{89}
+\newcommand{\NumRotorLeadBulkTankerAmmonia}{3}
+\newcommand{\NumMostUnitsRotors}{28}
+\newcommand{\NumSavingOilBulkKite}{10}
+\newcommand{\NumCarbonBulkKite}{40}
+\newcommand{\NumAdvice}{On e-ammonia, the kite is the best rig on container ships and general cargo ships and the rotors on the other ship types. On fuel oil, the kite is the best rig on container ships and general cargo ships and either the kite or the rotors on the other ship types.}
+\newcommand{\NumHighlightAdviceOil}{On fuel oil: kite on 2 ship types, kite or rotors on 3.}
+\newcommand{\NumAnswerSharesOil}{5 to 11}
+\newcommand{\NumAnswerCarbonOil}{\num{960} to \num{9200}}
+\newcommand{\NumAnswerMoneyLowOil}{\num{0.14}}
 \newcommand{\NumAnswerMoneyLowShipsOil}{general cargo ships}
-\newcommand{\NumAnswerMoneyHighOil}{\num{1.2}}
-\newcommand{\NumAnswerMoneyHighShipsOil}{car carriers}
-\newcommand{\NumHighlightAdviceAmmonia}{On e-ammonia: kite or rotors on container ships, rotors elsewhere.}
-\newcommand{\NumAnswerSharesAmmonia}{9 to 20}
-\newcommand{\NumAnswerMoneyLowAmmonia}{\num{0.48}}
+\newcommand{\NumAnswerMoneyHighOil}{\num{1.7}}
+\newcommand{\NumAnswerMoneyHighShipsOil}{container ships}
+\newcommand{\NumHighlightAdviceAmmonia}{On e-ammonia: kite on container ships and general cargo ships, rotors elsewhere.}
+\newcommand{\NumAnswerSharesAmmonia}{11 to 23}
+\newcommand{\NumAnswerMoneyLowAmmonia}{\num{0.59}}
 \newcommand{\NumAnswerMoneyLowShipsAmmonia}{general cargo ships}
-\newcommand{\NumAnswerMoneyHighAmmonia}{\num{3.9}}
+\newcommand{\NumAnswerMoneyHighAmmonia}{\num{4.4}}
 \newcommand{\NumAnswerMoneyHighShipsAmmonia}{car carriers}
-\newcommand{\NumVerdictCarCarrier}{the rotors lead the kite by 4 points on e-ammonia, and the kite and the rotors are level, 2 points apart, on fuel oil}
-\newcommand{\NumKiteLifeLimitOilContainer}{\num{2100}}
-\newcommand{\NumKiteLossLimitOilContainer}{0.27}
-\newcommand{\NumSplitTimeAmmoniaKite}{3}
-\newcommand{\NumSplitTimeAmmoniaRotors}{4}
+\newcommand{\NumVerdictCarCarrier}{the rotors lead the kite by 3 points on e-ammonia, and the kite and the rotors are level, less than 1 point apart, on fuel oil}
+\newcommand{\NumKiteLifeLimitOilContainer}{\num{1700}}
+\newcommand{\NumKiteLossLimitOilContainer}{0.53}
+\newcommand{\NumSplitTimeAmmoniaKite}{5}
+\newcommand{\NumSplitTimeAmmoniaRotors}{5}
 \newcommand{\NumFuelShort}{no rig}
-\newcommand{\NumPaybackOilKite}{\num{1.9} to \num{4.2} years}
-\newcommand{\NumPaybackOilRotors}{\num{4.4} to \num{9.6} years}
-\newcommand{\NumPaybackAmmoniaKite}{\num{0.96} to \num{1.7} years}
-\newcommand{\NumPaybackAmmoniaRotors}{\num{2.3} to \num{5.3} years}
+\newcommand{\NumPaybackOilKite}{\num{1.2} to \num{2.1} years}
+\newcommand{\NumPaybackOilRotors}{\num{4.1} to \num{8.4} years}
+\newcommand{\NumPaybackAmmoniaKite}{\num{0.56} to \num{0.95} years}
+\newcommand{\NumPaybackAmmoniaRotors}{\num{1.8} to \num{4.2} years}
 \newcommand{\NumPremiumNoRig}{35}
-\newcommand{\NumPremiumBestRig}{14}
+\newcommand{\NumPremiumBestRig}{10}
 \newcommand{\NumCostPerTeuKm}{\num{3.1} to \num{10}}
-\newcommand{\NumCostPerCarKm}{\num{2.5} to \num{4.1}}
+\newcommand{\NumCostPerCarKm}{\num{2.5} to \num{4.0}}
 \newcommand{\NumDesignPremium}{29 to 49}
-\newcommand{\NumDesignPremiumBestRig}{1 to 21}
-\newcommand{\NumFleetBillOil}{201}
+\newcommand{\NumDesignPremiumBestRig}{$-$1 to 16}
+\newcommand{\NumFleetBillOil}{200}
 \newcommand{\NumFleetEmittedOil}{\num{220}}
-\newcommand{\NumFleetShareOilKite}{40}
-\newcommand{\NumFleetShareOilRotors}{21}
-\newcommand{\NumFleetBillAmmonia}{270}
-\newcommand{\NumFleetShareAmmoniaKite}{23}
-\newcommand{\NumFleetShareAmmoniaRotors}{50}
+\newcommand{\NumFleetShareOilKite}{57}
+\newcommand{\NumFleetShareOilRotors}{15}
+\newcommand{\NumFleetBillAmmonia}{268}
+\newcommand{\NumFleetShareAmmoniaKiteRotors}{0}
+\newcommand{\NumFleetShareAmmoniaKite}{41}
+\newcommand{\NumFleetShareAmmoniaRotors}{32}
 \newcommand{\NumFleetWorkShare}{62}
 \newcommand{\NumFleetFuelShare}{39}
-\newcommand{\NumMarketOilKiteSales}{\num{9.8}--\num{29}}
-\newcommand{\NumMarketOilRotorsSales}{\num{60}--\num{140}}
-\newcommand{\NumFleetSavedOil}{\num{12}}
-\newcommand{\NumFleetSavedShareOil}{6}
-\newcommand{\NumFleetCarbonOil}{\num{81}}
-\newcommand{\NumMarketAmmoniaKiteSales}{\num{5.2}--\num{18}}
-\newcommand{\NumMarketAmmoniaRotorsSales}{\num{160}--\num{210}}
-\newcommand{\NumFleetSavedAmmonia}{\num{40}}
-\newcommand{\NumFleetSavedShareAmmonia}{15}
-\newcommand{\NumMarginOilRotors}{\(2.5 \pm 0.5\)}
-\newcommand{\NumMarginCarbonOilRotors}{\num{19}}
-\newcommand{\NumMakersOilRotors}{\(8.0\)}
+\newcommand{\NumMarketOilKiteSales}{\num{16}--\num{26}}
+\newcommand{\NumMarketOilRotorsSales}{\num{43}--\num{89}}
+\newcommand{\NumMarketOilKiteRotorsSales}{--}
+\newcommand{\NumFleetSavedOil}{\num{17}}
+\newcommand{\NumFleetSavedShareOil}{9}
+\newcommand{\NumFleetCarbonOil}{\num{94}}
+\newcommand{\NumMarketAmmoniaKiteSales}{\num{11}--\num{21}}
+\newcommand{\NumMarketAmmoniaRotorsSales}{\num{81}--\num{130}}
+\newcommand{\NumMarketAmmoniaKiteRotorsSales}{0--\num{6.5}}
+\newcommand{\NumFleetSavedAmmonia}{\num{48}}
+\newcommand{\NumFleetSavedShareAmmonia}{18}
+\newcommand{\NumMarginOilRotors}{\(1.5 \pm 0.2\)}
+\newcommand{\NumMarginCarbonOilRotors}{\num{11}}
+\newcommand{\NumMakersOilRotors}{\(4.5\)}
 \newcommand{\NumMakersRecurringShareOilRotors}{33}
-\newcommand{\NumMarginOilKite}{\(1.5 \pm 0.2\)}
-\newcommand{\NumMarginCarbonOilKite}{\num{4.4}}
-\newcommand{\NumMakersOilKite}{\(3.6 \pm 0.4\)}
+\newcommand{\NumMarginOilKite}{\(2.6 \pm 0.4\)}
+\newcommand{\NumMarginCarbonOilKite}{\num{1.3}}
+\newcommand{\NumMakersOilKite}{\(6.6 \pm 0.5\)}
 \newcommand{\NumMakersRecurringShareOilKite}{91}
-\newcommand{\NumMarginTotalShareOil}{34}
-\newcommand{\NumMarginAmmoniaRotors}{\(8.2 \pm 0.8\)}
-\newcommand{\NumMarginFuelAmmoniaRotors}{\num{9.8}}
-\newcommand{\NumMakersAmmoniaRotors}{\(11.9\)}
+\newcommand{\NumMarginTotalShareOil}{24}
+\newcommand{\NumMarginAmmoniaRotors}{\(5.0 \pm 0.4\)}
+\newcommand{\NumMarginFuelAmmoniaRotors}{\num{5.0}}
+\newcommand{\NumMakersAmmoniaRotors}{\(6.9\)}
 \newcommand{\NumMakersRecurringShareAmmoniaRotors}{33}
-\newcommand{\NumMarginAmmoniaKite}{\(1.2 \pm 0.2\)}
-\newcommand{\NumMarginFuelAmmoniaKite}{\num{-0.041}}
-\newcommand{\NumMakersAmmoniaKite}{\(2.9 \pm 0.2\)}
-\newcommand{\NumMakersRecurringShareAmmoniaKite}{94}
-\newcommand{\NumMarginTotalShareAmmonia}{23}
-\newcommand{\NumForecastKeptKite}{\(80 \pm 9\)}
-\newcommand{\NumForecastKeptWings}{\(82 \pm 3\)}
-\newcommand{\NumForecastKeptRotors}{\(90 \pm 2\)}
-\newcommand{\NumForecastLeadLive}{\(-5 \pm 1\)}
-\newcommand{\NumForecastLeadPerfect}{\(-4 \pm 1\)}
+\newcommand{\NumMarginAmmoniaKiteRotors}{\(0.2 \pm 0.3\)}
+\newcommand{\NumMarginFuelAmmoniaKiteRotors}{\num{0.48}}
+\newcommand{\NumMakersAmmoniaKiteRotors}{\(0.6\)}
+\newcommand{\NumMakersRecurringShareAmmoniaKiteRotors}{45}
+\newcommand{\NumMarginAmmoniaKite}{\(2.7 \pm 0.5\)}
+\newcommand{\NumMarginFuelAmmoniaKite}{\num{-0.29}}
+\newcommand{\NumMakersAmmoniaKite}{\(5.4 \pm 0.3\)}
+\newcommand{\NumMakersRecurringShareAmmoniaKite}{92}
+\newcommand{\NumMarginTotalShareAmmonia}{17}
+\newcommand{\NumForecastKeptKite}{\(76 \pm 3\)}
+\newcommand{\NumForecastKeptWings}{\(86 \pm 4\)}
+\newcommand{\NumForecastKeptRotors}{\(89 \pm 2\)}
+\newcommand{\NumForecastKeptSuction}{\(87 \pm 2\)}
+\newcommand{\NumForecastKeptVtol}{\(8 \pm 21\)}
+\newcommand{\NumForecastKeptLei}{\(42 \pm 10\)}
+\newcommand{\NumForecastLeadLive}{\(-2 \pm 1\)}
+\newcommand{\NumForecastLeadPerfect}{\(+2 \pm 1\)}
 \newcommand{\NumSideForceKite}{$-$3 to 1}
 \newcommand{\NumWeakHullKite}{0}
 \newcommand{\NumSideForceWings}{8 to 43}
 \newcommand{\NumWeakHullWings}{0 to 1}
 \newcommand{\NumSideForceRotors}{18 to 22}
 \newcommand{\NumWeakHullRotors}{1 to 2}
-\newcommand{\NumCombinationRun}{the final run at commit \commit{770761c42391458d077c2ace9ccab85eb606de94}}
+\newcommand{\NumCombinationRun}{the final run at commit \commit{14383decf5539eeb0c481c19567ecac14d7d1a9b}}
 \newcommand{\NumCombinationCases}{8}
-\newcommand{\NumCombinationLeading}{the Handysize bulk carrier to Guadeloupe on e-ammonia and the Kamsarmax bulk carrier to Guadeloupe on e-ammonia}
-\newcommand{\NumCombinationBestGain}{1 point}
-\newcommand{\NumCombinationOtherGains}{-1 to 0}
+\newcommand{\NumCombinationLeading}{the Neo-Panamax container ship to New York on e-ammonia}
+\newcommand{\NumCombinationBestGain}{3 points}
+\newcommand{\NumCombinationOtherGains}{0 to 2}
