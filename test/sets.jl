@@ -460,7 +460,8 @@ end
         assumptions[:kite_max_force_per_area])
     @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area + reinforcement
     @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area +
-                                        WindShipOpt.load_path_cost(assumptions, reinforcement)
+                                        sum(WindShipOpt.load_path_costs(assumptions,
+                                            reinforcement))
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
     @test strong_model.mass > base_model.mass
@@ -951,24 +952,30 @@ end
           sum(WindShipOpt.kite_deck_masses(rig.area, rig.max_force, assumptions)))
 end
 
-@testset "the paper's worked example of the 3200 m^2 kite's hardware and tether holds" begin
-    area = 3200.0
-    force = 1e3assumptions[:kite_max_force_per_area] * area
-    @test force ≈ 2.88e6
-    hardware = assumptions[:market_price_factor] *
-               sum(WindShipOpt.rig_price_parts(
-                   uniform_kite(PAPER_HULL, assumptions; area, max_force=force), assumptions))
-    @test hardware ≈ 8.42e5 rtol = 0.005
-    @test sum(WindShipOpt.kite_deck_masses(area, force, assumptions)) ≈ 92e3 rtol = 0.005
+@testset "the paper's worked formulas of a kite's hardware, deck mass and tether are the \
+          model's" begin
+    area, force = 3200.0, 2.88e6
+    rig = uniform_kite(PAPER_HULL, assumptions; area, max_force=force)
+    steel = assumptions[:welded_steel_cost_per_mass]
+    mast = 1e3assumptions[:launch_mast_mass_per_size] * sqrt(area)
+    winch = 1e-3assumptions[:winch_mass_per_force] * force
+    control_unit = assumptions[:kite_avionics_cost] + 1e-3force *
+        (1e-3WindShipOpt.drive_cost_per_power(assumptions) *
+         assumptions[:control_unit_power_per_force] +
+         steel * assumptions[:control_unit_mass_per_force])
+    factor = assumptions[:market_price_factor] * (1 + assumptions[:installation_fraction])
+    printed = factor * (WindShipOpt.made_cost(assumptions, :winch_cost_per_mass) * winch +
+                        steel * mast + control_unit + assumptions[:kite_controls_cost])
+    @test printed ≈ assumptions[:market_price_factor] *
+                    sum(WindShipOpt.rig_price_parts(rig, assumptions))
+    @test sum(WindShipOpt.kite_deck_masses(area, force, assumptions)) ≈ winch + mast
     aspect_ratio = assumptions[:kite_aspect_ratio]
-    _, _, tether_diameter = WindShipOpt.kite_model(area, aspect_ratio, assumptions)
-    tether_length = assumptions[:tether_length_ratio] * sqrt(aspect_ratio * area)
-    @test tether_length ≈ 980 rtol = 0.005
-    tether = WindShipOpt.rope_mass(tether_diameter, tether_length, assumptions)
-    @test tether ≈ assumptions[:tether_rope_density] * force * tether_length /
-                   assumptions[:tether_stress]
-    @test tether ≈ 5.86e3 rtol = 0.005
-    @test assumptions[:tether_price] * tether ≈ 5.45e5 rtol = 0.005
+    model, _, tether_diameter = WindShipOpt.kite_model(area, aspect_ratio, assumptions)
+    @test model.tether_length ≈
+          assumptions[:tether_length_ratio] * sqrt(aspect_ratio * area)
+    @test WindShipOpt.rope_mass(tether_diameter, model.tether_length, assumptions) ≈
+          assumptions[:tether_rope_density] * force * model.tether_length /
+          assumptions[:tether_stress]
 end
 
 @testset "the paper's worked examples of a wing sail, suction sails and raised rotors \
@@ -5298,6 +5305,7 @@ end
 @testset "aged canopy cloth keeps three times its peak tension at every chord" begin
     # 100 g/m^2 at 170 N/m per g/m^2, 38 % lost, over 900 N/m^2 times 2.25 times 0.82/16
     binding = 100 * 170 * 0.62 * 16 / (3 * 900 * 2.25 * 0.82)
+    @test WindShipOpt.light_cloth_chord(assumptions) ≈ binding
     @test WindShipOpt.cloth_weight(assumptions, 0.99binding) ≈ 100
     for chord in (binding, 2binding, 4binding)
         weight = WindShipOpt.cloth_weight(assumptions, chord)
@@ -5657,6 +5665,20 @@ end
     committed = Dict(m[1] => m[2] for m in eachmatch(
         r"\\newcommand\{\\Num(ReferenceArea[A-Za-z]+)\}\{(.*)\}", numbers))
     @test committed == Dict(PaperData.reference_size_numbers())
+end
+
+@testset "the committed worked examples are those the model gives at the input file's \
+          values" begin
+    sections = joinpath(pkgdir(WindShipOpt), "paper", "sections")
+    committed(name) = read(joinpath(sections, name), String)
+    inputs = Assumptions()
+    macros = eachmatch(r"\\newcommand\{\\Num([A-Za-z]+)\}\{(.*)\}",
+        committed("worked_numbers.tex"))
+    @test Dict(m[1] => m[2] for m in macros) == Dict(PaperData.worked_kite_numbers(inputs))
+    for (name, tabular) in ("canopy_price_table.tex" => PaperData.canopy_price_tabular,
+        "canopy_variants_table.tex" => PaperData.canopy_variants_tabular)
+        @test committed(name) == tabular(inputs)
+    end
 end
 
 @testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
@@ -6360,7 +6382,7 @@ end
     @test canopy.cost_per_area ≈ assumptions[:lei_flat_area_ratio] * price(weight) +
                                  surface * price(1e3tubes / surface) +
                                  WindShipOpt.sewing_cost(assumptions, area) +
-                                 WindShipOpt.load_path_cost(assumptions, load_path)
+                                 sum(WindShipOpt.load_path_costs(assumptions, load_path))
     @test WindShipOpt.canopy_price(assumptions, area, aspect_ratio, frame) ≈
           assumptions[:market_price_factor] * canopy.cost_per_area
 end
@@ -6417,8 +6439,8 @@ end
                                  assumptions[:single_skin_line_ratio] * load_path
     @test canopy.cost_per_area ≈ skin * WindShipOpt.cloth_price(assumptions, weight) +
                                  WindShipOpt.sewing_cost(assumptions, 500.0) +
-                                 WindShipOpt.load_path_cost(assumptions,
-                                     assumptions[:single_skin_line_ratio] * load_path)
+                                 sum(WindShipOpt.load_path_costs(assumptions,
+                                     assumptions[:single_skin_line_ratio] * load_path))
     @test canopy.mass_per_area <
           WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio).mass_per_area
 end
