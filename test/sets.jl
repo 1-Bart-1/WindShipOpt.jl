@@ -37,6 +37,10 @@ shared_route_table(design) =
         RouteTable(PerformanceTable(Ship(design, assumptions), assumptions))
     end
 
+# Before any set compiles the router on threads, which can box its calls (julia#59861)
+include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
+include("hot_path_checks.jl")
+
 @testset "Holtrop components match the published example at 25 kn" begin
     speed = 25KNOT
     coefficients = WaveCoefficients(PAPER_HULL)
@@ -3130,8 +3134,6 @@ end
     @test !WindShipOpt.near_land(mask, 10.0, -39.7, clearance)
     @test WindShipOpt.near_land(mask, 15.0, -26.0, clearance)
 end
-
-include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
 
 """
 ERA5 of steady wind and waves on a 2 by 2 grid from 2017-12-29, the east wind rising, the
@@ -7334,4 +7336,3 @@ end
     @test [row.rig for row in PaperData.trailing_rigs([paired, alone])] == ["kite"]
 end
 
-include("hot_path_checks.jl")

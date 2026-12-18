@@ -250,9 +250,11 @@ end
 end
 
 @testset "what runs per edge of a route does not allocate" begin
-    for table in rig_tables, weather in (SyntheticWeather(), gridded)
-        @test all(iszero, edge_allocations(table, weather, coarse_corridor))
-    end
+    readings = [(rig, nameof(typeof(weather))) => edge_allocations(table, weather,
+                    coarse_corridor)
+                for (rig, table) in pairs(rig_tables)
+                for weather in (SyntheticWeather(), gridded)]
+    @test isempty(filter(reading -> !all(iszero, last(reading)), readings))
 end
 
 @testset "a weather grid's land check reads the nearest cell and allocates nothing" begin
