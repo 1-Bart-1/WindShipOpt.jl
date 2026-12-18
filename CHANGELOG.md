@@ -44,7 +44,7 @@
 
 ### Fixed
 
-- The paper prints each reference rig's size from the one definition the scripts fly, so a change to it reaches every passage, caption and table that names it, and the development study's passage names the LEI and VTOL kites it also flies on the 140 m ship.
+- The paper prints each reference rig's size from the one definition the scripts fly, so a change to it reaches every passage, caption and table that names it. The development study's passage also names the LEI and VTOL kites it flies on the 140 m ship.
 - The paper names the run its class results come from by its commit again, and its forecast result gives what each of the six rigs the forecast figure draws keeps of its saving. The paper's numbers file no longer holds the kite's share of the rotors' saving on bulk carriers and tankers, or fleet totals for kite and rotors flown together, which the text does not print.
 - The paper's figure and table steps draw every figure and table a final run holds data for. Drawn from a named run, they take the input values that run was computed with, while the input and development tables give and flag the inputs as they stand now. A forecast or departure error with a departure missing pairs the rigs on the departures all of them sail or leaves that rig out; otherwise no value moves, and seven crowded figures, the winner map's key and the force balance's thrust label are laid out again.
 - A ship on its return leg carries its bulb at the same share of its lighter draught. It kept the bulb's height above the keel, near or above the water's surface, where Holtrop's bulb term holds only up to 0.6 of the draught, so most bulk carriers and tankers dragged more on the lighter leg than laden. Every routed result of these classes moves.
