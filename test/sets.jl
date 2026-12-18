@@ -5652,6 +5652,13 @@ include(joinpath(pkgdir(WindShipOpt), "scripts", "hull_drawing.jl"))
 include(joinpath(pkgdir(WindShipOpt), "scripts", "input_extrema.jl"))
 end
 
+@testset "the committed numbers give each reference rig's size as the scripts define it" begin
+    numbers = read(joinpath(pkgdir(WindShipOpt), "paper", "sections", "numbers.tex"), String)
+    committed = Dict(m[1] => m[2] for m in eachmatch(
+        r"\\newcommand\{\\Num(ReferenceArea[A-Za-z]+)\}\{(.*)\}", numbers))
+    @test committed == Dict(PaperData.reference_size_numbers())
+end
+
 @testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
     @eval PaperData paper_run = (; fidelity=:smoke)
     @test PaperData.corridor_scale() == 4.0
