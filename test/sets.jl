@@ -2532,15 +2532,21 @@ end
     @test !sail((0.0, Inf))[3]
 end
 
-"Synthetic weather with a gale from the south-west no ship can sail in before `calm_from`."
+"""
+Synthetic weather with a gale from the south-west no ship can sail in from `from` until
+`calm_from` [h], from the start where `from` is not given.
+"""
 struct GaleWeather
     calm::SyntheticWeather
     calm_from::Float64
+    from::Float64
 end
-WindShipOpt.wind(weather::GaleWeather, lat, lon, time) =
-    time < weather.calm_from ? (45.0, 45.0) : WindShipOpt.wind(weather.calm, lat, lon, time)
+GaleWeather(calm, calm_from) = GaleWeather(calm, calm_from, -Inf)
+in_gale(weather::GaleWeather, time) = weather.from <= time < weather.calm_from
+WindShipOpt.wind(weather::GaleWeather, lat, lon, time) = in_gale(weather, time) ?
+    (45.0, 45.0) : WindShipOpt.wind(weather.calm, lat, lon, time)
 WindShipOpt.waves(weather::GaleWeather, lat, lon, time) =
-    time < weather.calm_from ? (16.0, 14.0, 1.25π) : (0.0, 0.0, 0.0)
+    in_gale(weather, time) ? (16.0, 14.0, 1.25π) : (0.0, 0.0, 0.0)
 
 "Steady wind from the south on a sea whose waves push a ship heading east along."
 struct FollowingSeaWeather end
@@ -2604,31 +2610,46 @@ struct FixedForecast{W}
 end
 WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
 
+gale_corridor = first(route_corridors(:caribbean, north_atlantic_mask();
+    ocean_spacing=720.0, lateral_spacing=480.0))
+
+"cost of an hour the ship of `table` holds on its hotel load [USD/h]"
+held_hourly = 3600WindShipOpt.fuel_power(table.table.ship.powertrain, 0.0) *
+              table.table.ship.fuel.price + hourly
+
 @testset "a ship on a forecast holds through a gale it cannot sail in, and its leg's trace \
           sails on after" begin
-    corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=720.0,
-        lateral_spacing=480.0)
     departure = 24.0 * 31
     weather = GaleWeather(SyntheticWeather(), departure + 10.0)
-    @test isnothing(route(corridor, table, weather, departure; time_cost=hourly))
-    after = route(corridor, table, weather, departure + 12.0; time_cost=hourly)
-    ship = table.table.ship
-    hotel = 3600WindShipOpt.fuel_power(ship.powertrain, 0.0) * ship.fuel.price
-    held = 12.0 * (hotel + hourly)
-    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
-    planned = forecast_route(corridor, table, weather, departure; time_cost=hourly,
+    @test isnothing(route(gale_corridor, table, weather, departure; time_cost=hourly))
+    after = route(gale_corridor, table, weather, departure + 12.0; time_cost=hourly)
+    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    planned = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
         forecast=FixedForecast(SyntheticWeather()))
     for (leg, tolerance) in ((sailed, 0.005), (planned, 0.02))
-        @test length(leg.path) == size(corridor.lat, 1)
+        @test length(leg.path) == size(gale_corridor.lat, 1)
         @test leg.path[2][3] > 12.0
-        @test leg.objective - held ≈ after.objective rtol = tolerance
+        @test leg.objective - 12.0 * held_hourly ≈ after.objective rtol = tolerance
     end
     trace = LegTrace(table.table, sailed, weather, departure)
     @test all(isfinite, trace.hours)
     @test first(trace.time) == 12.0
     @test sum(trace.hours) ≈ sailed.duration - 12.0
-    endless = GaleWeather(SyntheticWeather(), Inf)
-    @test isnothing(forecast_route(corridor, table, endless, departure; time_cost=hourly))
+    endless = GaleWeather(SyntheticWeather(), Inf, departure + 24.0)
+    @test isnothing(forecast_route(gale_corridor, table, endless, departure;
+        time_cost=hourly))
+end
+
+@testset "a ship waits in port through a gale however long it lasts, and sails after" begin
+    departure = 24.0 * 31
+    calm_from = departure + 4WindShipOpt.LONGEST_HOLD / 3
+    weather = GaleWeather(SyntheticWeather(), calm_from)
+    after = forecast_route(gale_corridor, table, weather, calm_from; time_cost=hourly)
+    waited = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    @test length(waited.path) == size(gale_corridor.lat, 1)
+    @test first(waited.held) == calm_from - departure
+    @test waited.duration ≈ after.duration + calm_from - departure
+    @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
 end
 
 """
@@ -6873,8 +6894,7 @@ end
     @test (lead.rig, lead.rival, lead.verdict) == ("rotors", "wings", "leads")
 end
 
-@testset "the fleet split names a share for each rig the run routed on that drive \
-          alone" begin
+@testset "the fleet split and market name each rig flown alone, never the pair" begin
     (; table, class) = market_class_table()
     held = findall(in(("none", "kite", "wings", "rotors")), table["rig"])
     paired = findall(i -> table["class"][i] == class && table["rig"][i] == "rotors",
@@ -6884,9 +6904,11 @@ end
     both["rig"][(2length(held) + 1):end] .= PaperData.pair_rig
     both["drive"][(length(held) + 1):end] .= "ammonia"
     shares = filter(startswith("FleetShare"), first.(PaperData.fleet_share_numbers(both)))
-    rigs = ["Kite", "Wings", "Rotors"]
-    @test Set(shares) == Set(["FleetShareOil" .* rigs;
-                              "FleetShareAmmonia" .* [rigs; "KiteRotors"]])
+    @test Set(shares) == Set(["FleetShare" * drive * rig for drive in ("Oil", "Ammonia")
+                              for rig in ("Kite", "Wings", "Rotors")])
+    sales = filter(endswith("Sales"), first.(PaperData.market_numbers(both)))
+    @test Set(sales) == Set(["Market$(drive)$(rig)Sales" for drive in ("Oil", "Ammonia")
+                             for rig in ("Kite", "Wings", "Rotors")])
 end
 
 @testset "a kind of ship saves per ship over its ships, its share over its classes" begin
