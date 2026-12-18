@@ -6873,7 +6873,7 @@ end
     @test (lead.rig, lead.rival, lead.verdict) == ("rotors", "wings", "leads")
 end
 
-@testset "the fleet split names a share for each rig flown alone, never for the pair" begin
+@testset "the fleet split and market name each rig flown alone, never the pair" begin
     (; table, class) = market_class_table()
     held = findall(in(("none", "kite", "wings", "rotors")), table["rig"])
     paired = findall(i -> table["class"][i] == class && table["rig"][i] == "rotors",
@@ -6885,6 +6885,9 @@ end
     shares = filter(startswith("FleetShare"), first.(PaperData.fleet_share_numbers(both)))
     @test Set(shares) == Set(["FleetShare" * drive * rig for drive in ("Oil", "Ammonia")
                               for rig in ("Kite", "Wings", "Rotors")])
+    sales = filter(endswith("Sales"), first.(PaperData.market_numbers(both)))
+    @test Set(sales) == Set(["Market$(drive)$(rig)Sales" for drive in ("Oil", "Ammonia")
+                             for rig in ("Kite", "Wings", "Rotors")])
 end
 
 @testset "a kind of ship saves per ship over its ships, its share over its classes" begin

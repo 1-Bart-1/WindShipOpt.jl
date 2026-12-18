@@ -2302,12 +2302,13 @@ end
 """
     margin_numbers(table)
 
-Name and text, per drive of the class table `table` and per rig flown alone of its
-[`fleet_margins`](@ref) there: the rig's margin over the next best with its error
-[billion USD a year] and in tank-to-wake CO2 on VLSFO, in fuel elsewhere [million t a
-year]; what its makers sell a year there, its [`rig_markets`](@ref) entry, with the error
-of the recurring part [billion USD a year], and the share [%] that recurs; and the share
-[%] of the rigs' saving against no rig that their margins make up.
+Name and text, per drive of the class table `table` and per one of its
+[`single_rigs`](@ref) leading somewhere in its [`fleet_margins`](@ref) there: the rig's
+margin over the next best with its error [billion USD a year] and in tank-to-wake CO2 on
+VLSFO, in fuel elsewhere [million t a year]; what its makers sell a year there, its
+[`rig_markets`](@ref) entry, with the error of the recurring part [billion USD a year],
+and the share [%] that recurs; and the share [%] of the saving against no rig of every rig
+leading somewhere, the pair included, that their margins make up.
 """
 function margin_numbers(table)
     numbers = Pair{String, String}[]
@@ -2316,8 +2317,9 @@ function margin_numbers(table)
         markets = rig_markets(table, margins)
         measure, measure_word, scale = drive == "vlsfo" ?
                                        (:carbon, "Carbon", 1e-12) : (:fuel, "Fuel", 1e-9)
-        for (rig, (; own, margin, margin_error)) in margins
-            rig == pair_rig && continue
+        for (_, rig) in single_rigs(table)
+            haskey(margins, rig) || continue
+            (; own, margin, margin_error) = margins[rig]
             name = word * macro_word(rig)
             kept = sum(getfield(cell_margin(table, cell, rig, next), measure)
                        for (cell, next) in own)
