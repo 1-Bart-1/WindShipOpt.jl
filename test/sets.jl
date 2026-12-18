@@ -37,6 +37,10 @@ shared_route_table(design) =
         RouteTable(PerformanceTable(Ship(design, assumptions), assumptions))
     end
 
+# Before any set compiles the router on threads, which can box its calls (julia#59861)
+include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
+include("hot_path_checks.jl")
+
 @testset "Holtrop components match the published example at 25 kn" begin
     speed = 25KNOT
     coefficients = WaveCoefficients(PAPER_HULL)
@@ -3141,8 +3145,6 @@ end
     @test WindShipOpt.near_land(mask, 15.0, -26.0, clearance)
 end
 
-include(joinpath(pkgdir(WindShipOpt), "scripts", "smoke_weather.jl"))
-
 """
 ERA5 of steady wind and waves on a 2 by 2 grid from 2017-12-29, the east wind rising, the
 wind 6 m/s at 100 m and 12 m/s at 1000 m.
@@ -5043,7 +5045,7 @@ end
         shear.high + 0.01, shear.unit, shear.source, shear.today, shear.estimate)
     @eval PaperRuns assumptions = $(WindShipOpt.Assumptions(entries))
     @test PaperRuns.moved_ranges(entry) == ["wind_shear_exponent"]
-    @test isempty(PaperRuns.changed_inputs(entry))
+    @test isempty(PaperRuns.changed_inputs(entry, PaperRuns.assumptions))
     @eval PaperRuns assumptions = $assumptions
 end
 
@@ -5669,6 +5671,19 @@ end
         PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
     @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()
     @test in_force(:final) == WindShipOpt.ROUTER_SETTINGS[]
+end
+
+@testset "figures of a source run draw at the input values its data steps ran on" begin
+    steps = [Dict("name" => "force_limit", "inputs" => Dict("canopy_life" => 1.0)),
+        Dict("name" => "routes",
+            "inputs" => Dict("canopy_cloth_base_price" => 9.0, "gone" => 2.0))]
+    @eval PaperData paper_run = (; source="run", record=Dict("steps" => $steps))
+    inputs = PaperData.source_inputs(assumptions)
+    @test inputs[:canopy_cloth_base_price] == 9.0
+    @test inputs[:canopy_life] == assumptions[:canopy_life]
+    @eval PaperData paper_run = (; source=nothing)
+    @test PaperData.source_inputs(assumptions) === assumptions
+    @eval PaperData paper_run = (; fidelity=:final)
 end
 
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
@@ -6605,6 +6620,11 @@ end
         the best rig than 5 points: ", PaperData.trailing_text(cells))
 end
 
+@testset "every rig but the kite and the rotors has a reason why it may trail" begin
+    @test all(haskey(PaperData.trailing_reasons(), rig)
+              for rig in PaperData.rig_names if rig ∉ ("kite", "rotors"))
+end
+
 "rig lead row of the made-up outcome of `rig` against `rival` on ship type `word`"
 function lead_row(word, drive, verdict, margin, rig="kite", rival="rotors")
     label = only(label for (type, label, _) in PaperData.ship_types if type == word)
@@ -6676,12 +6696,17 @@ end
 
 @testset "the forecast lead of the kite over the rotors is signed and paired" begin
     rigs = ["none", "kite", "rotors"]
-    costs = Dict("none" => [10.0, 10.0], "kite" => [8.0, 9.0], "rotors" => [9.0, 9.0])
-    table = Dict("rig" => repeat(rigs; inner=2), "plan" => fill("live", 6),
+    costs = Dict("none" => [10.0, 10.0, 10.0], "kite" => [8.0, 9.0, 5.0],
+        "rotors" => [9.0, 9.0])
+    table = Dict("rig" => reduce(vcat, fill(rig, length(costs[rig])) for rig in rigs),
+        "departure" => [1, 2, 3, 1, 2, 3, 1, 2], "plan" => fill("live", 8),
         "cost" => reduce(vcat, costs[rig] for rig in rigs))
-    @test PaperData.forecast_saving(table, "kite", "live") ≈ 15
+    paired = PaperData.forecast_departures(table, "kite", "rotors")
+    @test paired == [1, 2]
+    @test PaperData.forecast_saving(table, "kite", "live", paired) ≈ 15
+    @test PaperData.forecast_saving(table, "rotors", "live", paired) ≈ 10
     @test PaperData.forecast_lead_cell(table, "live") == "\\(+5 \\pm 5\\)"
-    @test isnan(PaperData.forecast_saving(table, "wings", "live"))
+    @test isempty(PaperData.forecast_departures(table, "wings"))
 end
 
 @testset "the highlight of the advice fits the journal for any kind of advice" begin
@@ -7321,4 +7346,3 @@ end
     @test [row.rig for row in PaperData.trailing_rigs([paired, alone])] == ["kite"]
 end
 
-include("hot_path_checks.jl")

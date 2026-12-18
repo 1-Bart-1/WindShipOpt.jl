@@ -309,7 +309,7 @@ function arrow_ends(force)
 end
 
 "length [mm] of an arrowhead of the figure style"
-arrowhead_length() = figure_style["sizes"]["arrow_length"] * 25.4 / 72.27
+arrowhead_length() = figure_style["sizes"]["arrow_length"] * tex_pt_mm
 
 """
     draw_force(io, force, forces)
@@ -417,15 +417,16 @@ end
 
 Height [mm] of the label of the force along the ship `force` among `forces`: level with the
 head of its arrow, or just above a mark, and just below the arrow of a force across the
-ship to windward that would run through it.
+ship to windward that would run through it or within [`arrow_clearance`](@ref) of it.
 """
 function along_label_level(force, forces)
     tail, head = arrow_ends(force)
     level = mark_style(force) == :arrow ? head[2] - 2 : tail[2] + 1.8
+    reach = label_pitch / 2 + arrow_clearance * tex_pt_mm
     for other in forces
         other.across < 0 || continue
         arrow = first(arrow_ends(other))[2]
-        abs(arrow - level) < label_pitch / 2 && (level = arrow - label_pitch / 2 - 0.5)
+        abs(arrow - level) < reach && (level = arrow - label_pitch / 2 - 0.5)
     end
     return level
 end

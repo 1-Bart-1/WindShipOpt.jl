@@ -4,6 +4,6 @@
 using Test
 
 # Every set reports into this one, so that a failing set does not stop the sets after it.
-@testset "WindShipOpt" verbose=true begin
+@testset "WindShipOpt" begin
     include("sets.jl")
 end
