@@ -2181,13 +2181,15 @@ reference_size_numbers() = ["ReferenceArea" * macro_word(rig) => whole_number(ar
 """
     goal_numbers()
 
-Name and text of the goals the abstracts state: canopy life and the canopy price with its
-range; of the
+Name and text of the goals the abstracts state: canopy life, and the canopy price of the
+reference kite and of the kite of [`large_kite_area`](@ref); of the
 [`kite_gap_bias`](@ref); and of the `DRAFT_SPREAD` of a draft result [points].
 """
 function goal_numbers()
     return ["CanopyLifeGoal" => @sprintf("\\num{%.0f}", assumptions[:canopy_life]),
         "CanopyPrice" => estimate_text(reference_canopy_price(assumptions)),
+        "CanopyPriceLargeKite" => estimate_text(WindShipOpt.canopy_price(assumptions,
+            large_kite_area, assumptions[:kite_aspect_ratio])),
         "KiteGapBias" => @sprintf("%.1f", kite_gap_bias),
         ("DraftSpread" * uppercasefirst(string(part)) => one_decimal(spread)
          for (part, spread) in pairs(DRAFT_SPREAD))...]
@@ -2217,15 +2219,10 @@ three_digits(value) = latex_number(round(value; sigdigits=3))
 "`value` to two decimals"
 two_decimals(value) = @sprintf("%.2f", value)
 
-"mean chord [m] up to which the cloth of a ram-air kite keeps its base weight at `inputs`"
-light_cloth_chord(inputs) = inputs[:canopy_chord_cells] * inputs[:canopy_cloth_weight] *
-    WindShipOpt.aged_strength(inputs, 1.0) /
-    (inputs[:canopy_cloth_margin] * WindShipOpt.skin_tension(inputs, 1.0))
-
 "`inputs` with as many cells as keep the cloth of a kite of mean `chord` [m] light"
 narrow_cells(inputs, chord) = with_value(inputs, :canopy_chord_cells,
     max(inputs[:canopy_chord_cells],
-        chord * inputs[:canopy_chord_cells] / light_cloth_chord(inputs)))
+        chord * inputs[:canopy_chord_cells] / WindShipOpt.light_cloth_chord(inputs)))
 
 """
     worked_kite_numbers(inputs)
@@ -2256,16 +2253,22 @@ function hardware_numbers(inputs, area, aspect_ratio)
     share(part) = whole_number(100part / (sum(parts) - parts.installation))
     model, _, tether_diameter = WindShipOpt.kite_model(area, aspect_ratio, inputs)
     tether = WindShipOpt.rope_mass(tether_diameter, model.tether_length, inputs)
+    mast = inputs.entries[:launch_mast_mass_per_size]
     return ["KiteForcePerArea" => input_text(inputs[:kite_max_force_per_area]),
         "KiteForce" => whole_number(1e-3force), "KiteForceNewton" => three_digits(force),
         "MarketFactor" => input_text(inputs[:market_price_factor]),
         "InstalledFactor" => input_text(1 + inputs[:installation_fraction]),
+        "WinchCost" => input_text(inputs[:winch_cost_per_mass]),
         "WinchMadeCost" =>
             two_decimals(WindShipOpt.made_cost(inputs, :winch_cost_per_mass)),
         "WinchMassPerForce" => input_text(inputs[:winch_mass_per_force]),
         "SteelCost" => input_text(inputs[:welded_steel_cost_per_mass]),
         "MastMassPerSize" => input_text(1e3inputs[:launch_mast_mass_per_size]),
+        "MastMassPerSizeLow" => input_text(mast.low),
+        "MastMassPerSizeHigh" => input_text(mast.high),
         "AvionicsCost" => latex_number(inputs[:kite_avionics_cost]),
+        "DriveCostPerKilowatt" =>
+            input_text(WindShipOpt.drive_cost_per_power(inputs)),
         "DriveCost" => input_text(1e-3WindShipOpt.drive_cost_per_power(inputs)),
         "ControlPowerPerForce" => input_text(inputs[:control_unit_power_per_force]),
         "ControlMassPerForce" => input_text(inputs[:control_unit_mass_per_force]),
@@ -2274,9 +2277,11 @@ function hardware_numbers(inputs, area, aspect_ratio)
         "KiteDeckMass" => whole_number(1e-3sum(masses)),
         "KiteWinchShare" => share(winch), "KiteMastShare" => share(parts.deck - winch),
         "KiteControlUnitShare" => share(parts.control_unit),
+        "TetherLengthRatio" => input_text(inputs[:tether_length_ratio]),
         "KiteTetherLength" => whole_number(model.tether_length),
         "TetherDensity" => input_text(inputs[:tether_rope_density]),
         "TetherStress" => @sprintf("\\num{%g}", inputs[:tether_stress]),
+        "TetherPrice" => input_text(inputs[:tether_price]),
         "KiteTetherMass" => one_decimal(1e-3tether),
         "KiteTetherCost" => three_digits(inputs[:tether_price] * tether)]
 end
@@ -2289,7 +2294,8 @@ projected `area` [m^2] and `aspect_ratio` and of the kite of [`large_kite_area`]
 narrower cells on the latter, and of the single-skin canopy.
 """
 function canopy_numbers(inputs, area, aspect_ratio)
-    chord(area) = sqrt(area / aspect_ratio)
+    chord(area) = WindShipOpt.mean_chord(area, aspect_ratio)
+    light_chord = WindShipOpt.light_cloth_chord(inputs)
     mass(area, inputs=inputs) =
         two_decimals(WindShipOpt.Canopy(inputs, area, aspect_ratio).mass_per_area)
     price(area, inputs=inputs) = WindShipOpt.canopy_price(inputs, area, aspect_ratio)
@@ -2298,9 +2304,8 @@ function canopy_numbers(inputs, area, aspect_ratio)
     single(area) = WindShipOpt.Canopy(inputs, area, aspect_ratio, WindShipOpt.SingleSkin())
     large = large_kite_area
     narrow = narrow_cells(inputs, chord(large))
-    return ["LightClothChord" => whole_number(light_cloth_chord(inputs)),
-        "LightClothArea" =>
-            whole_number(rounded_estimate(aspect_ratio * light_cloth_chord(inputs)^2)),
+    return ["LightClothChord" => whole_number(light_chord),
+        "LightClothArea" => whole_number(rounded_estimate(aspect_ratio * light_chord^2)),
         "ClothAreaRatio" => one_decimal(WindShipOpt.cloth_area_ratio(inputs)),
         "ClothWeight" => input_text(inputs[:canopy_cloth_weight]),
         "KiteCanopyMass" => mass(area),
@@ -2336,11 +2341,12 @@ new and aged cloth, and where and how much heavier the cloth grows at
 [`strong_cloth_margin`](@ref).
 """
 function cloth_check_numbers(inputs, area, aspect_ratio)
-    chord = sqrt(area / aspect_ratio)
+    chord = WindShipOpt.mean_chord(area, aspect_ratio)
     cell_width = chord / inputs[:canopy_chord_cells]
     tension = WindShipOpt.skin_tension(inputs, cell_width)
     weight = inputs[:canopy_cloth_weight]
     strong = with_value(inputs, :canopy_cloth_margin, strong_cloth_margin)
+    strong_chord = WindShipOpt.light_cloth_chord(strong)
     price(inputs) = WindShipOpt.canopy_price(inputs, area, aspect_ratio)
     return ["KiteSkinRadius" => one_decimal(inputs[:canopy_skin_radius_ratio] * cell_width),
         "KiteSkinTension" => one_decimal(1e-3tension),
@@ -2349,21 +2355,17 @@ function cloth_check_numbers(inputs, area, aspect_ratio)
         "KiteAgedClothMargin" =>
             one_decimal(WindShipOpt.aged_strength(inputs, weight) / tension),
         "StrongClothMargin" => input_text(strong_cloth_margin),
-        "StrongLightClothChord" => whole_number(light_cloth_chord(strong)),
+        "StrongLightClothChord" => whole_number(strong_chord),
         "StrongLightClothArea" =>
-            whole_number(rounded_estimate(aspect_ratio * light_cloth_chord(strong)^2)),
+            whole_number(rounded_estimate(aspect_ratio * strong_chord^2)),
         "KiteStrongClothWeight" => whole_number(WindShipOpt.cloth_weight(strong, chord)),
         "KiteStrongCanopyMass" => two_decimals(
             WindShipOpt.Canopy(strong, area, aspect_ratio).mass_per_area),
         "KiteStrongPriceRise" => whole_number(100(price(strong) / price(inputs) - 1))]
 end
 
-"`inputs` with the surveyed kites' force limit per area, sewn as the survey's makers do"
-function survey_inputs(inputs)
-    surveyed = with_value(inputs, :kite_max_force_per_area, survey_force_per_area)
-    surveyed = with_value(surveyed, :canopy_sewing_wage_ratio, 1.0)
-    return with_value(surveyed, :production_unit, inputs[:survey_series_units])
-end
+"`inputs` with the surveyed kites' [`survey_force_per_area`](@ref)"
+surveyed(inputs) = with_value(inputs, :kite_max_force_per_area, survey_force_per_area)
 
 "cost [USD/m^2] per projected m^2 of the surveyed fabric and of the surveyed bridle"
 survey_costs(inputs) = map(cost -> inputs[:usd_per_eur] *
@@ -2379,9 +2381,10 @@ the survey's stage over the survey, and the bridle over its lines as rope.
 """
 function survey_numbers(inputs)
     area, aspect_ratio = inputs[:canopy_survey_area], inputs[:kite_aspect_ratio]
-    surveyed = survey_inputs(inputs)
+    sewn = with_value(surveyed(inputs), :canopy_sewing_wage_ratio, 1.0)
+    at_survey_stage = with_value(sewn, :production_unit, inputs[:survey_series_units])
     (; fabric, bridle) = survey_costs(inputs)
-    costs = WindShipOpt.canopy_cost_parts(surveyed, area, aspect_ratio)
+    costs = WindShipOpt.canopy_cost_parts(at_survey_stage, area, aspect_ratio)
     return ["SurveyKiteArea" => input_text(area),
         "SurveyForcePerArea" => input_text(survey_force_per_area),
         "SurveyBridleCost" => whole_number(bridle),
@@ -2408,7 +2411,7 @@ no rib cloth.
 """
 function canopy_variants(inputs, area, aspect_ratio)
     cells = inputs.entries[:canopy_chord_cells]
-    chord = sqrt(area / aspect_ratio)
+    chord = WindShipOpt.mean_chord(area, aspect_ratio)
     with_cells(count) = with_value(inputs, :canopy_chord_cells, count)
     return ["Base, $(input_text(cells.value)) cells to the chord" => inputs,
         "$(input_text(cells.high)) cells to the chord" => with_cells(cells.high),
@@ -2466,11 +2469,9 @@ kite and the kite of [`large_kite_area`](@ref).
 """
 function canopy_price_tabular(inputs)
     area, aspect_ratio = reference_kite_shape(inputs)
-    sizes = [(inputs[:canopy_survey_area], survey_force_per_area), (area, nothing),
-        (large_kite_area, nothing)]
-    columns = map(sizes) do (area, force_per_area)
-        sized = isnothing(force_per_area) ? inputs :
-                with_value(inputs, :kite_max_force_per_area, force_per_area)
+    sizes = [(inputs[:canopy_survey_area], surveyed(inputs)), (area, inputs),
+        (large_kite_area, inputs)]
+    columns = map(sizes) do (area, sized)
         costs = WindShipOpt.canopy_cost_parts(sized, area, aspect_ratio)
         [costs.cloth, costs.sewing, costs.lines, costs.tapes, sum(costs),
             inputs[:market_price_factor] * sum(costs)]

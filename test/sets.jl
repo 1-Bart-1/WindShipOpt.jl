@@ -460,7 +460,8 @@ end
         assumptions[:kite_max_force_per_area])
     @test strong_canopy.mass_per_area ≈ base_canopy.mass_per_area + reinforcement
     @test strong_canopy.cost_per_area ≈ base_canopy.cost_per_area +
-                                        WindShipOpt.load_path_cost(assumptions, reinforcement)
+                                        sum(WindShipOpt.load_path_costs(assumptions,
+                                            reinforcement))
     base_model, _, base_tether = WindShipOpt.kite_model(800.0, 3.0, assumptions)
     strong_model, _, strong_tether = WindShipOpt.kite_model(800.0, 3.0, stronger)
     @test strong_model.mass > base_model.mass
@@ -5304,6 +5305,7 @@ end
 @testset "aged canopy cloth keeps three times its peak tension at every chord" begin
     # 100 g/m^2 at 170 N/m per g/m^2, 38 % lost, over 900 N/m^2 times 2.25 times 0.82/16
     binding = 100 * 170 * 0.62 * 16 / (3 * 900 * 2.25 * 0.82)
+    @test WindShipOpt.light_cloth_chord(assumptions) ≈ binding
     @test WindShipOpt.cloth_weight(assumptions, 0.99binding) ≈ 100
     for chord in (binding, 2binding, 4binding)
         weight = WindShipOpt.cloth_weight(assumptions, chord)
@@ -6380,7 +6382,7 @@ end
     @test canopy.cost_per_area ≈ assumptions[:lei_flat_area_ratio] * price(weight) +
                                  surface * price(1e3tubes / surface) +
                                  WindShipOpt.sewing_cost(assumptions, area) +
-                                 WindShipOpt.load_path_cost(assumptions, load_path)
+                                 sum(WindShipOpt.load_path_costs(assumptions, load_path))
     @test WindShipOpt.canopy_price(assumptions, area, aspect_ratio, frame) ≈
           assumptions[:market_price_factor] * canopy.cost_per_area
 end
@@ -6437,8 +6439,8 @@ end
                                  assumptions[:single_skin_line_ratio] * load_path
     @test canopy.cost_per_area ≈ skin * WindShipOpt.cloth_price(assumptions, weight) +
                                  WindShipOpt.sewing_cost(assumptions, 500.0) +
-                                 WindShipOpt.load_path_cost(assumptions,
-                                     assumptions[:single_skin_line_ratio] * load_path)
+                                 sum(WindShipOpt.load_path_costs(assumptions,
+                                     assumptions[:single_skin_line_ratio] * load_path))
     @test canopy.mass_per_area <
           WindShipOpt.Canopy(assumptions, 500.0, aspect_ratio).mass_per_area
 end
