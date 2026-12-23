@@ -44,6 +44,7 @@
 
 ### Fixed
 
+- The paper's kite figure ties the leading and trailing edge labels of its view from above to their edges with leader lines.
 - The paper's figure and table steps draw every figure and table a final run holds data for. Drawn from a named run, they take the input values that run was computed with, while the input and development tables give and flag the inputs as they stand now. A forecast or departure error with a departure missing pairs the rigs on the departures all of them sail or leaves that rig out; otherwise no value moves, and seven crowded figures, the winner map's key and the force balance's thrust label are laid out again.
 - A ship on its return leg carries its bulb at the same share of its lighter draught. It kept the bulb's height above the keel, near or above the water's surface, where Holtrop's bulb term holds only up to 0.6 of the draught, so most bulk carriers and tankers dragged more on the lighter leg than laden. Every routed result of these classes moves.
 - A ship carries at its design draught what its hull displaces there: the published deadweight, quoted at the scantling draught, less the water between the two. Bulk carriers and tankers carry 6 to 19 % less, and the Neo-Panamax and Megamax reach their deadweight before their slots.
