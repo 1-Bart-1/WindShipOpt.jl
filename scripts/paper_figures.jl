@@ -686,6 +686,8 @@ whisker_width = style_size("whisker")
 force_width = style_size("force")
 "figure units of the shaft of an arrow that links boxes or steps, or a unit vector"
 flow_width = style_size("flow")
+"line style of guides: a leader from a label to what it names, the edges of a corridor"
+guide_style = (; color=style_colour("guide"), linewidth=style_size("dimension"))
 """
 style of the arrows of the 10 m wind on a map and of their [`wind_key!`](@ref), with heads
 half as large as other arrows', as most are short
@@ -1117,9 +1119,13 @@ function kite_figure()
     text!(shape, 0, trailing; text="span $(round(span; digits=1)) m",
         align=(:center, :top), offset=(0, -pt(2)), fontsize=note_size)
     margin = 1
-    text!(shape, Point2f.(0.5span, [leading, trailing]);
-        text=["leading edge", "trailing edge"], align=(:left, :center), offset=(pt(2), 0),
-        fontsize=note_size)
+    outboard = argmin(abs.(geometry["le_y"] .- 0.35span))
+    edges = Point2f.(geometry["le_y"][outboard],
+        [-geometry["le_x"][outboard], -geometry["te_x"][outboard]])
+    names = Point2f.(0.5span + 0.5margin, [leading + 1.5margin, trailing - 1.5margin])
+    linesegments!(shape, collect(zip(edges, names)); guide_style...)
+    text!(shape, names; text=["leading edge", "trailing edge"], align=(:left, :center),
+        offset=(pt(2), 0), fontsize=note_size)
     wind = Point2f(0, leading + 5margin)
     arrows2d!(shape, [wind], [Vec2f(0, leading + 0.5margin - wind[2])]; color=:black,
         shaftwidth=flow_width)
