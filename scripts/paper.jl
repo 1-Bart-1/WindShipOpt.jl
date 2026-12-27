@@ -56,7 +56,7 @@ data_steps = [:force_limit => force_limit_data, :patterns => patterns_data, :des
     :canopy_life_data => canopy_life_data, :canopy_price_data => canopy_price_data,
     :situations_data => situations_data, :fuels_data => fuels_data,
     :wind_angle_data => wind_angle_data, :route_tracks => route_tracks_data,
-    :passage_data => passage_data, :router_search => router_search_data,
+    :passage_data => passage_data, :router_plans => router_plans_data,
     :canopy_tension => canopy_tension_data,
     :abatement_data => abatement_data,
     :combination_data => combination_data,

@@ -662,8 +662,7 @@ function angle_sums(name, rig, area, departures)
     route_tables = RouteTable.(tables)
     sums, legs = Dict{Tuple{String, String}, NTuple{3, Float64}}(), []
     traced = map(departures) do departure
-        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly);
-            searched=rig in site_rigs)
+        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly))
         isnothing(trip) && return nothing
         out_trace = LegTrace(first(tables), trip.out, weather, departure)
         back_trace = LegTrace(last(tables), trip.back, weather, trip.back_departure)
@@ -676,31 +675,27 @@ function angle_sums(name, rig, area, departures)
 end
 
 """
-    out_and_back(route_tables, name, departure, hourly; searched=false)
+    out_and_back(route_tables, name, departure, hourly)
 
-The legs `out` and `back` routed on the outbound and return `route_tables` on the true
-weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at time
-costs `hourly` [USD/h] out and back, and the time `back_departure` [h] the return leaves;
-where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back_search`.
-`nothing` if either leg fails.
+The legs `out` and `back` routed as the results on the outbound and return `route_tables` on
+the true weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at
+time costs `hourly` [USD/h] out and back, the time `back_departure` [h] the return leaves,
+and each leg's [`leg_plans`](@ref) as `out_plans` and `back_plans`. `nothing` if either leg
+fails.
 """
-function out_and_back(route_tables, name, departure, hourly; searched=false)
+function out_and_back(route_tables, name, departure, hourly)
     out_corridor, back_corridor = corridors(name, corridor_scale())
-    out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
-                              (nothing, nothing)
-    out = route(out_corridor, first(route_tables), weather, departure;
-        time_cost=first(hourly), record=out_record)
+    out_passes, back_passes = PlanPass[], PlanPass[]
+    out = forecast_route(out_corridor, first(route_tables), weather, departure;
+        time_cost=first(hourly), passes=out_passes)
     isnothing(out) && return nothing
     back_departure = departure + turnaround(first(route_tables), out_corridor)
-    back = route(back_corridor, last(route_tables), weather, back_departure;
-        time_cost=last(hourly), record=back_record)
+    back = forecast_route(back_corridor, last(route_tables), weather, back_departure;
+        time_cost=last(hourly), passes=back_passes)
     isnothing(back) && return nothing
-    searched || return (; out, back, back_departure)
     return (; out, back, back_departure,
-        out_search=leg_search(out_record, out_corridor, out, weather, departure,
-            out_corridor),
-        back_search=leg_search(back_record, back_corridor, back, weather, back_departure,
-            out_corridor))
+        out_plans=leg_plans(out_passes, out, weather, departure),
+        back_plans=leg_plans(back_passes, back, weather, back_departure))
 end
 
 """
@@ -784,17 +779,19 @@ end
 """
     guadeloupe_passage(rig, area, departure)
 
-The passage ship with `area` [m^2] of `rig` routed out to Guadeloupe from `departure` [h]:
-its `leg` and the leg's [`LegTrace`](@ref) `trace`; `nothing` where the passage fails.
+The passage ship with `area` [m^2] of `rig` routed out to Guadeloupe from `departure` [h] as
+the results: its `leg`, the leg's [`LegTrace`](@ref) `trace` and the [`PlanPass`](@ref)es
+`passes` that found it; `nothing` where the passage fails.
 """
 function guadeloupe_passage(rig, area, departure)
     ship = Ship(passage_ship_design(rig, area), assumptions)
     table = PerformanceTable(ship, assumptions)
     hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
-    leg = route(first(corridors(:caribbean, corridor_scale())), table, weather, departure;
-        time_cost=hourly)
+    passes = PlanPass[]
+    leg = forecast_route(first(corridors(:caribbean, corridor_scale())), RouteTable(table),
+        weather, departure; time_cost=hourly, passes)
     isnothing(leg) && return nothing
-    return (; leg, trace=LegTrace(table, leg, weather, departure))
+    return (; leg, trace=LegTrace(table, leg, weather, departure), passes)
 end
 
 """

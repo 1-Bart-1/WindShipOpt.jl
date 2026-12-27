@@ -1,53 +1,51 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Site step of the companion website in site/: the outbound corridor the run routes on for
-# every route, its nodes and the edges the router may take, which the passage page draws.
-# Included by paper.jl after explorer_data.jl.
+# Site step of the companion website in site/: the grid of the router's first plan, over the
+# whole ocean, on every route, its nodes and the edges the plan may take, which the passage
+# page draws. Included by paper.jl after explorer_data.jl.
 
 """
-    grid_edges(corridor)
+    grid_edges(grid)
 
-Per node of `corridor`, stage after stage, the bits of the steps of its usable edges.
+Per node of the [`PlanGrid`](@ref) `grid`, stage after stage, the bits of the steps of its
+usable edges.
 """
-function grid_edges(corridor)
-    stage_count, lateral_count = size(corridor.lat)
-    edges = zeros(Int, lateral_count, stage_count)
-    for stage in 1:(stage_count - 1), lateral in 1:lateral_count
-        for (step, course) in enumerate(view(corridor.edge_course, stage, lateral, :))
-            isnan(course) || (edges[lateral, stage] |= 1 << (step - 1))
-        end
-    end
-    return vec(edges)
+grid_edges(grid) = [sum(1 << (step - 1) for step in axes(grid.edge_course, 1)
+                        if !isnan(grid.edge_course[step, node]); init=0)
+                    for node in vec(CartesianIndices(grid.lat))]
+
+"""
+    grid_data(grid)
+
+The nodes of the [`PlanGrid`](@ref) `grid` for the site, stage after stage: positions
+[deg ×100], kinds (`w` water, `x` unusable) and [`grid_edges`](@ref); its row spacing [nmi].
+"""
+function grid_data(grid)
+    laterals, stages = size(grid.lat)
+    rows = [WindShipOpt.distance(grid.lat[1, stage], grid.lon[1, stage], grid.lat[2, stage],
+                grid.lon[2, stage]) for stage in 1:stages]
+    return (; stages, laterals, reach=WindShipOpt.PLAN_REACH,
+        lateral_spacing=maximum(rows) / NAUTICAL_MILE, lat=vec(round.(Int, 100 .* grid.lat)),
+        lon=vec(round.(Int, 100 .* grid.lon)),
+        kind=String([open ? 'w' : 'x' for open in vec(grid.open)]), edges=grid_edges(grid))
 end
 
-"""
-    grid_data(corridor)
-
-The nodes of `corridor` for the site, stage after stage: positions [deg ×100], kinds (`w`
-water, `x` unusable) and [`grid_edges`](@ref); its stage and row spacing [nmi].
-"""
-function grid_data(corridor)
-    stage_count, lateral_count = size(corridor.lat)
-    kind = [corridor.water[stage, lateral] ? 'w' : 'x'
-            for lateral in 1:lateral_count, stage in 1:stage_count]
-    return (; stages=stage_count, laterals=lateral_count, corridor.reach,
-        stage_spacing=WindShipOpt.OCEAN_SPACING,
-        lateral_spacing=corridor.lateral_spacing / NAUTICAL_MILE,
-        lat=vec(round.(Int, 100 .* permutedims(corridor.lat))),
-        lon=vec(round.(Int, 100 .* permutedims(corridor.lon))), kind=String(vec(kind)),
-        edges=grid_edges(corridor))
-end
+"grid of the first plan of a passage through `corridor` by the router settings in force"
+ocean_grid(corridor) =
+    first(WindShipOpt.ocean_grid(corridor, WindShipOpt.ROUTER_SETTINGS[].planner))
 
 """
     grids_data()
 
-Write grids.json: the [`grid_data`](@ref) of the outbound corridor of every route as the
-run in use routes it.
+Write grids.json: the [`grid_data`](@ref) of the [`ocean_grid`](@ref) of every route as the
+run in use routes it, `out` and `back`.
 """
 function grids_data()
-    grids = Dict(string(name) => grid_data(first(corridors(name, corridor_scale())))
-                 for name in smoke_cut(route_names))
+    grids = Dict(map(smoke_cut(route_names)) do name
+        out, back = grid_data.(ocean_grid.(corridors(name, corridor_scale())))
+        return string(name) => (; out, back)
+    end)
     write_named_json("grids.json", (; grids))
     println("grids: ", filesize(run_file("grids.json")) ÷ 1000, " kB")
 end

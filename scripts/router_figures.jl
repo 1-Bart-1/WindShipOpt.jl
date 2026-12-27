@@ -1,194 +1,150 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# What the weather router saw and did on one routed passage: a data step routes it and
-# saves the nodes its search reached, kept and pruned and the passage with its speeds and
-# kite flights, and the figure draws them on the corridor with the weather met.
+# How the weather router planned one routed passage: a data step routes it and saves the grid
+# and path of each of its plans and the passage with its speeds and kite flights, and the
+# figure draws them with the weather met.
 
 """
-    router_search_data()
+    router_plans_data()
 
-Route the first departure to Guadeloupe of a 140 m e-ammonia ship with a 3200 m^2 kite on
-the corridor of the run in use, recording its search, and save in the run's directory:
+The [`guadeloupe_passage`](@ref) from the first departure of the passage ship with a
+3200 m^2 kite, in the run's directory:
 
-  - router_nodes.csv: per node, its stage, lateral, latitude and longitude [°], whether
-    the search reached none of its states (0), pruned all (1) or searched on one (2), and
-    its [`node_excess`](@ref);
-  - router_search.csv: the departure [h] and the [`limit_excess`](@ref) of the search;
-  - router_path.csv: latitude, longitude [°], hours after departure and whether the kite
-    flies, at each stage of the path;
+  - router_nodes.csv: per open node of each plan, its plan (0 over the whole ocean, then by
+    band), stage, lateral, latitude and longitude [°] and [`grid_edges`](@ref);
+  - router_paths.csv: per plan the latitude, longitude [°], hours after departure, speed
+    commanded to get there [m/s] and whether the kite flies at each stage of its path, that
+    of the path alone as the ship sails it;
   - router_trace.csv: hours after departure, speed held [m/s], 10 m wind east and north
-    [m/s] and whether the kite flies, along the path.
+    [m/s] and whether the kite flies, along the passage.
 
-Errors where no passage is found.
+Errors where the planner finds no passage.
 """
-function router_search_data()
-    corridor, departure = first(corridors(:caribbean)), departures[1]
-    search = only(stored_results(searched_passage, [(departure,)], (; assumptions)))
-    isnothing(search) && error("no passage to Guadeloupe from $departure h")
-    (; leg, trace) = search
-    nodes = vec(CartesianIndices(corridor.water))
-    write_table("router_nodes.csv"; stage=getindex.(nodes, 1),
-        lateral=getindex.(nodes, 2), lat=corridor.lat[nodes], lon=corridor.lon[nodes],
-        level=search.level[nodes], excess=search.excess[nodes])
-    write_table("router_search.csv"; departure=[departure],
-        limit_excess=[search.limit_excess])
-    write_table("router_path.csv"; lat=getindex.(leg.path, 1), lon=getindex.(leg.path, 2),
-        hour=getindex.(leg.path, 3), flying=getindex.(leg.path, 5) .== WindShipOpt.FLYING)
+function router_plans_data()
+    departure = departures[1]
+    area = Dict(reference_rigs)["kite"]
+    passage = only(stored_results(guadeloupe_passage, [("kite", area, departure)],
+        (; assumptions)))
+    (isnothing(passage) || isempty(passage.passes)) &&
+        error("no planned passage to Guadeloupe from $departure h")
+    (; leg, trace, passes) = passage
+    planned = last_passes(passes)[1:(end - 1)]
+    write_rows("router_nodes.csv", reduce(vcat, plan_nodes.(planned)))
+    write_rows("router_paths.csv", [reduce(vcat, plan_stops.(planned));
+        [(; plan=length(planned), lat, lon, hour, speed, flying=mode == WindShipOpt.FLYING)
+         for (lat, lon, hour, speed, mode) in leg.path]])
     write_table("router_trace.csv"; hour=trace.time, trace.speed, trace.wind_east,
         trace.wind_north, trace.flying)
 end
 
-"""
-    searched_passage(departure)
+"write the named tuples `records` to the file `name` of the run, a column per name"
+write_rows(name, records) = write_table(name;
+    (key => getproperty.(records, key) for key in keys(first(records)))...)
 
-The passage of [`router_search_data`](@ref) from `departure` [h], recording its search: the
-`leg`, its [`LegTrace`](@ref) `trace`, the [`node_map`](@ref) `level`, the
-[`node_excess`](@ref) `excess` and the [`limit_excess`](@ref); `nothing` where no passage
-is found.
-"""
-function searched_passage(departure)
-    design = passage_ship_design("kite", Dict(reference_rigs)["kite"])
-    ship = Ship(design, assumptions)
-    table = PerformanceTable(ship, assumptions)
-    hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
-    record = SearchRecord()
-    leg = route(first(corridors(:caribbean)), table, weather, departure; time_cost=hourly,
-        record)
-    isnothing(leg) && return nothing
-    return (; leg, trace=LegTrace(table, leg, weather, departure), level=node_map(record),
-        excess=node_excess(record), limit_excess=limit_excess(record))
+"rows of router_nodes.csv of a [`PlanPass`](@ref)"
+function plan_nodes((; band, grid)::PlanPass)
+    edges = reshape(grid_edges(grid), size(grid.lat))
+    return [(; plan=band, stage=node[2], lateral=node[1], lat=grid.lat[node],
+                lon=grid.lon[node], edges=edges[node]) for node in findall(grid.open)]
 end
+
+"rows of router_paths.csv of a [`PlanPass`](@ref)"
+plan_stops((; band, path)::PlanPass) =
+    [(; plan=band, node.lat, node.lon, hour=node.time, node.speed, flying=node.aloft)
+     for node in path]
 
 """
     router_case()
 
-The passage of [`router_search_data`](@ref) as its files hold it, on the corridor of the
-run in use: a named tuple of `corridor`, `departure` [h], the `weather`, `excess` and
-`level` stage × lateral, `limit_excess` [%], `path`, a vector of named tuples of `lat`,
-`lon` [°], `hour` and `flying`, and `trace`, of `time` [h], `speed` [m/s], `wind_east`,
-`wind_north` [m/s] and `flying`. Errors where the nodes are not those of the corridor.
+The passage of [`router_plans_data`](@ref) as its files hold it: a named tuple of `plans`,
+each with its `nodes` by (stage, lateral), of `lat`, `lon` [°] and `edges`, and its `path`,
+of `lat`, `lon` [°], `hour`, `speed` [m/s] and `flying`, the last without nodes; the
+`weather` it left in at `departure` [h]; and the `trace`, of `time` [h], `speed` [m/s],
+`wind_east`, `wind_north` [m/s] and `flying`.
 """
 function router_case()
-    corridor = first(corridors(:caribbean))
     nodes = read_table(data_file("router_nodes.csv"))
-    check_router_nodes(nodes, corridor)
-    at = CartesianIndex.(Int.(nodes["stage"]), Int.(nodes["lateral"]))
-    excess, level = fill(NaN, size(corridor.water)), zeros(Int, size(corridor.water))
-    excess[at], level[at] = nodes["excess"], nodes["level"]
-    search = read_table(data_file("router_search.csv"))
-    stops = read_table(data_file("router_path.csv"))
-    path = [(; lat, lon, hour, flying=flying == 1)
-            for (lat, lon, hour, flying) in
-                zip(stops["lat"], stops["lon"], stops["hour"], stops["flying"])]
+    stops = read_table(data_file("router_paths.csv"))
+    plans = map(sort(unique(stops["plan"]))) do plan
+        (; nodes=Dict((Int(nodes["stage"][row]), Int(nodes["lateral"][row])) =>
+                (; lat=nodes["lat"][row], lon=nodes["lon"][row],
+                    edges=Int(nodes["edges"][row])) for row in rows(nodes, "plan" => plan)),
+            path=[(; lat=stops["lat"][row], lon=stops["lon"][row], hour=stops["hour"][row],
+                      speed=stops["speed"][row], flying=stops["flying"][row] == 1)
+                  for row in rows(stops, "plan" => plan)])
+    end
     samples = read_table(data_file("router_trace.csv"))
     trace = (; time=samples["hour"], speed=samples["speed"],
         wind_east=samples["wind_east"], wind_north=samples["wind_north"],
         flying=samples["flying"] .== 1)
-    return (; corridor, departure=only(search["departure"]), weather, excess, level,
-        limit_excess=only(search["limit_excess"]), path, trace)
+    return (; plans, weather, departure=departures[1], trace)
 end
 
-"""
-    check_router_nodes(nodes, corridor)
+"longitude and latitude [deg] of `stop`, a node or a stop of a path, as a point"
+stop_point(stop) = Point2f(stop.lon, stop.lat)
 
-Error unless the columns `nodes` of router_nodes.csv hold every node of `corridor` once,
-each at its latitude and longitude [°] to the four decimals saved.
-"""
-function check_router_nodes(nodes, corridor)
-    at = CartesianIndex.(Int.(nodes["stage"]), Int.(nodes["lateral"]))
-    sort(at) == vec(CartesianIndices(corridor.water)) ||
-        error("router_nodes.csv holds other nodes than the run's corridor")
-    moved = max(maximum(abs, nodes["lat"] .- corridor.lat[at]),
-        maximum(abs, nodes["lon"] .- corridor.lon[at]))
-    moved <= 1e-4 ||
-        error("router_nodes.csv places nodes up to $(moved)° from the run's corridor")
-end
+"[`stop_point`](@ref)s of the `nodes` of a plan within `limits`"
+nodes_within(nodes, limits) =
+    [stop_point(node) for node in values(nodes) if within(limits, node.lon, node.lat)]
 
 """
-    path_laterals(corridor, path)
+    draw_edge_fans!(axis, plan)
 
-Lateral node of `corridor` at each stage of `path`.
+The edges the first of the [`router_case`](@ref)'s plans, `plan`, may take out of each node
+of its path.
 """
-path_laterals(corridor, path) =
-    [WindShipOpt.nearest_lateral(corridor, stage, point.lat, point.lon)
-     for (stage, point) in enumerate(path)]
-
-"longitude and latitude [deg] of the nodes of `corridor` at `indices`, as points"
-node_points(corridor, indices) = Point2f.(corridor.lon[indices], corridor.lat[indices])
-
-"""
-    node_dot(corridor)
-
-Diameter [deg] of the nodes of `corridor` on a longitude-latitude map: 0.8 of the spacing
-of its rows in degrees of latitude, so at most that share of their spacing on the map.
-"""
-node_dot(corridor) = 0.8 * corridor.lateral_spacing / 60NAUTICAL_MILE
-
-"""
-    stage_dot(corridor)
-
-Diameter [deg] of the nodes of `corridor` on a map too small to tell them apart: 0.8 of the
-median spacing of its stages in degrees of latitude, so the nodes join into one field.
-"""
-stage_dot(corridor) = 0.8 * median(diff(corridor.along_centre)) / 60NAUTICAL_MILE
-
-"""
-    draw_edge_fans!(axis, corridor, path)
-
-The edges `corridor` allows out of each node of `path`.
-"""
-function draw_edge_fans!(axis, corridor, path)
+function draw_edge_fans!(axis, (; nodes, path))
     segments = Point2f[]
-    for (stage, lateral) in enumerate(path_laterals(corridor, path)[1:(end - 1)])
-        for step in 1:WindShipOpt.step_count(corridor)
-            isnan(corridor.edge_course[stage, lateral, step]) && continue
-            next = WindShipOpt.next_lateral(corridor, lateral, step)
-            append!(segments, node_points(corridor,
-                [CartesianIndex(stage, lateral), CartesianIndex(stage + 1, next)]))
+    for (stage, stop) in enumerate(path[1:(end - 1)])
+        lateral = argmin(lateral -> hypot(nodes[stage, lateral].lat - stop.lat,
+                nodes[stage, lateral].lon - stop.lon),
+            [lateral for (each, lateral) in keys(nodes) if each == stage])
+        node = nodes[stage, lateral]
+        for step in 1:(2WindShipOpt.PLAN_REACH + 1)
+            node.edges >> (step - 1) & 1 == 1 || continue
+            next = nodes[stage + 1, lateral + step - WindShipOpt.PLAN_REACH - 1]
+            push!(segments, stop_point(node), stop_point(next))
         end
     end
     linesegments!(axis, segments; edge_style...)
 end
 
 """
-    draw_met_wind!(axis, case; spacing)
+    draw_met_wind!(axis, case)
 
-Arrows of the wind 10 m above the sea at the water nodes of the corridor of `case` about
-`spacing` [nmi] apart, each at the hour the passage reached its stage and at the
-[`met_wind_scale`](@ref) of `spacing`, those whose tip stays within the limits of `axis`.
+Arrows of the wind 10 m above the sea at every second row and stage of the nodes of the
+first plan of `case`, each at the hour the passage came nearest its stage and at the
+[`met_wind_scale`](@ref), those whose tip stays within the limits of `axis`.
 """
-function draw_met_wind!(axis, case; spacing)
-    (; corridor, path, departure, weather) = case
-    along = corridor.along_centre ./ NAUTICAL_MILE
-    lateral_stride = max(1, round(Int, spacing * NAUTICAL_MILE / corridor.lateral_spacing))
-    stages = [1]
-    for stage in eachindex(along)
-        along[stage] - along[last(stages)] >= spacing && push!(stages, stage)
-    end
+function draw_met_wind!(axis, (; plans, weather, departure))
+    (; nodes, path) = first(plans)
     points, vectors = Point2f[], Vec2f[]
-    for stage in stages, lateral in 1:lateral_stride:size(corridor.lat, 2)
-        corridor.water[stage, lateral] || continue
-        lat, lon = corridor.lat[stage, lateral], corridor.lon[stage, lateral]
-        push!(points, Point2f(lon, lat))
-        push!(vectors, Vec2f(wind(weather, lat, lon, departure + path[stage].hour)...))
+    for ((stage, lateral), node) in nodes
+        iseven(stage) && iseven(lateral) || continue
+        met = argmin(stop -> hypot(stop.lat - path[stage].lat, stop.lon - path[stage].lon),
+            last(plans).path)
+        push!(points, stop_point(node))
+        push!(vectors, met_wind_scale * Vec2f(wind(weather, node.lat, node.lon,
+            departure + met.hour)...))
     end
-    vectors .*= Float32(met_wind_scale(spacing))
     inside = [within(axis.limits[], tip...) for tip in points .+ vectors]
     arrows2d!(axis, points[inside], vectors[inside]; wind_arrow_style...)
 end
 
-"scale [deg per m/s] of wind arrows `spacing` [nmi] apart, by [`figure_style`](@ref)"
-met_wind_scale(spacing) = spacing / 60 / figure_style["router"]["arrow_wind"]
-
-"spacing [nmi] of the wind arrows in a zoom into `window` (west, east, south, north) [deg]"
-met_wind_spacing(window) = 6 * (window[2] - window[1])
+"""
+scale [deg per m/s] of the wind arrows, which lie two rows of the first plan apart, by
+[`figure_style`](@ref)
+"""
+met_wind_scale = 2 * WindShipOpt.PlannerSettings().ocean_row_spacing / 60 /
+                 figure_style["router"]["arrow_wind"]
 
 """
     draw_passage!(speed_axis, wind_axis, case; window_days)
 
-Speed held and 10 m wind speed along the passage of `case` by days since departure, with
-the hours the kite flies shaded and the first and last of `window_days` marked.
+Speed held and 10 m wind speed along the passage of `case` by days since departure, and the
+speed its first plan commands, with the hours the kite flies shaded and the first and last
+of `window_days` marked.
 """
 function draw_passage!(speed_axis, wind_axis, case; window_days)
     (; trace) = case
@@ -198,6 +154,9 @@ function draw_passage!(speed_axis, wind_axis, case; window_days)
         vlines!(axis, collect(window_days); color=window_colour, linewidth=line_width)
         xlims!(axis, 0, last(days))
     end
+    (; path) = first(case.plans)
+    stairs!(speed_axis, getproperty.(path, :hour) ./ 24, getproperty.(path, :speed) ./ KNOT;
+        step=:pre, color=plan_colours[1], linewidth=line_width)
     stairs!(speed_axis, days, trace.speed ./ KNOT; step=:post, color=:black)
     stairs!(wind_axis, days, hypot.(trace.wind_east, trace.wind_north); step=:post,
         color=:black)
@@ -222,20 +181,17 @@ function draw_flights!(axis, days, flying)
     isempty(starts) || vspan!(axis, starts, stops; color=flight_shade)
 end
 
-"line style of the edges of a corridor"
+"line style of the edges a plan may take"
 edge_style = (; color=style_colour("guide"), linewidth=style_size("dimension"))
 
-"colour of the nodes a search kept with no estimate onward"
-no_estimate_shade = style_colour("unestimated")
+"names in the [`figure_style`](@ref) of the plans on a grid, in the order made"
+plan_names = ["ocean_plan", "wide_band", "narrow_band"]
 
-"colour of a node the search did not reach"
-unreached_shade = style_colour("unreached")
+"colours of the nodes of the plans of [`plan_names`](@ref)"
+plan_colours = style_colour.(plan_names)
 
-"colour of the outline of a node the search pruned"
-pruned_shade = style_colour("pruned")
-
-"diameter of a node the search did not reach, as a share of that of the others"
-unreached_dot = 0.5
+"diameters [pt] of the nodes of the plans of [`plan_names`](@ref) on the zoomed map"
+plan_dots = [3.2, 2.4, 1.6]
 
 "colour of the hours a kite flies along a passage"
 flight_shade = (palette[1], 0.25)
@@ -244,33 +200,19 @@ flight_shade = (palette[1], 0.25)
 window_colour = style_colour("accent")
 
 """
-    draw_search_map!(axis, case; colorrange, dot=node_dot(case.corridor))
+    draw_plans!(axis, case; dots=plan_dots)
 
-The water nodes of the corridor of `case` within the limits of a longitude-latitude `axis`,
-`dot` [deg] across, coloured by [`node_excess`](@ref) within `colorrange` on a square-root
-scale where the search kept a state, dark where it kept one with no estimate onward, open
-where it pruned all, faint where it reached none, and over them the passage, in the kite's
-colour where the kite flies. Returns the plot of the coloured nodes and whether any
-`no_estimate`, `pruned` or `unreached` node is drawn, as a named tuple.
+The nodes of each plan of `case` within the limits of a longitude-latitude `axis` in its
+colour, `dots` [pt] across, and over them the path of the first plan and the passage, in the
+kite's colour where the kite flies.
 """
-function draw_search_map!(axis, case; colorrange, dot=node_dot(case.corridor))
-    (; corridor, excess, level, path) = case
-    water = filter(index -> within(axis.limits[], corridor.lon[index], corridor.lat[index]),
-        findall(corridor.water))
-    unreached, pruned, kept = [filter(index -> level[index] == value, water)
-                               for value in 0:2]
-    scatter!(axis, node_points(corridor, unreached); color=unreached_shade,
-        markersize=unreached_dot * dot, markerspace=:data)
-    scatter!(axis, node_points(corridor, pruned); color=:transparent,
-        strokecolor=pruned_shade, strokewidth=style_size("node_outline"), markersize=dot,
-        markerspace=:data)
-    nodes = scatter!(axis, node_points(corridor, kept); color=excess[kept],
-        colormap=style_colour_map("excess"), colorscale=sqrt, colorrange,
-        nan_color=no_estimate_shade, markersize=dot, markerspace=:data)
-    draw_track!(axis, path)
-    drawn = (; no_estimate=any(isnan, excess[kept]), pruned=!isempty(pruned),
-        unreached=!isempty(unreached))
-    return nodes, drawn
+function draw_plans!(axis, (; plans); dots=plan_dots)
+    for (plan, color, dot) in zip(plans, plan_colours, dots)
+        scatter!(axis, nodes_within(plan.nodes, axis.limits[]); color, markersize=pt(dot))
+    end
+    lines!(axis, stop_point.(first(plans).path); color=first(plan_colours),
+        linewidth=line_width)
+    draw_track!(axis, last(plans).path)
 end
 
 """
@@ -279,7 +221,7 @@ end
 The track of `path`, twice as wide in the kite's colour where it flies.
 """
 function draw_track!(axis, path)
-    track = track_points(path)
+    track = stop_point.(path)
     lines!(axis, track; color=:black, linewidth=line_width)
     for i in 2:length(track)
         path[i].flying && lines!(axis, track[(i - 1):i]; color=palette[1],
@@ -301,22 +243,18 @@ function map_axis(position, limits, title)
 end
 
 """
-    router_panels!(positions, case; window, colorrange, titles)
+    router_panels!(positions, case; window, titles)
 
 Axes at the grid `positions` of a figure, a named tuple of `overview`, `zoom`, `speed` and
-`wind`, with the `titles` named alike: the [`draw_search_map!`](@ref) of `case` over its
-whole corridor with the frame of `window` (west, east, south, north) [deg], and within
-`window` with the edges and the wind met, both within `colorrange`; and its
-[`draw_passage!`](@ref) with the [`window_days`](@ref) marked. Returns the plot of the
-coloured nodes, what both maps drew, as [`draw_search_map!`](@ref) names it, and the zoomed
-axis.
+`wind`, with the `titles` named alike: the [`draw_plans!`](@ref) of `case` over the whole
+ocean with the frame of `window` (west, east, south, north) [deg], and within `window` with
+the edges of the first plan and the wind met; and its [`draw_passage!`](@ref) with the
+[`window_days`](@ref) marked. Returns the zoomed axis.
 """
-function router_panels!(positions, case; window, colorrange, titles)
-    whole = search_limits(case)
-    overview = map_axis(positions.overview, whole, titles.overview)
+function router_panels!(positions, case; window, titles)
+    overview = map_axis(positions.overview, ocean_limits(case), titles.overview)
     overview.xticks = WilkinsonTicks(4)
-    nodes, overview_drawn = draw_search_map!(overview, case; colorrange,
-        dot=stage_dot(case.corridor))
+    draw_plans!(overview, case; dots=[1.1, 1.3, 0.9])
     west, east, south, north = window
     poly!(overview, Rect2f(west, south, east - west, north - south); color=:transparent,
         strokecolor=window_colour, strokewidth=line_width)
@@ -324,17 +262,17 @@ function router_panels!(positions, case; window, colorrange, titles)
     zoom.yticks = WilkinsonTicks(4; Q=[(1, 1.0), (2, 1.0), (5, 1.0)])
     zoom.leftspinecolor = zoom.rightspinecolor = zoom.topspinecolor =
         zoom.bottomspinecolor = window_colour
-    draw_edge_fans!(zoom, case.corridor, case.path)
-    _, zoom_drawn = draw_search_map!(zoom, case; colorrange)
-    draw_met_wind!(zoom, case; spacing=met_wind_spacing(window))
+    draw_edge_fans!(zoom, first(case.plans))
+    draw_plans!(zoom, case)
+    draw_met_wind!(zoom, case)
     speed_axis = Axis(positions.speed; title=titles.speed, ylabel="speed [kn]",
         xticklabelsvisible=false, yticks=WilkinsonTicks(3))
     wind_axis = Axis(positions.wind; title=titles.wind, xlabel="days since departure",
         ylabel="wind [m/s]", yticks=WilkinsonTicks(3))
     linkxaxes!(speed_axis, wind_axis)
-    draw_passage!(speed_axis, wind_axis, case; window_days=window_days(case.path, window))
-    drawn = map(|, overview_drawn, zoom_drawn)
-    return nodes, drawn, zoom
+    draw_passage!(speed_axis, wind_axis, case;
+        window_days=window_days(last(case.plans).path, window))
+    return zoom
 end
 
 """
@@ -354,59 +292,42 @@ function met_wind_key!(position, scale)
     return key
 end
 
-"label of the colour bar of [`node_excess`](@ref), on two lines"
-excess_label = replace(style_label("excess"), ", " => ",\n"; count=1)
-
-"""
-    excess_range(case)
-
-Colour range of the [`node_excess`](@ref) of `case` [%]: from the least, or zero, to the
-limit of its search, or the greatest excess of a search over all states.
-"""
-function excess_range(case)
-    excess = filter(isfinite, case.excess)
-    top = isfinite(case.limit_excess) ? case.limit_excess : maximum(excess)
-    return (min(0, minimum(excess)), top)
+"legend entries and labels of the marks of [`router_panels!`](@ref)"
+function router_legend_entries()
+    entries = [[MarkerElement(; marker=:circle, color, markersize=pt(dot))
+                for (color, dot) in zip(plan_colours, plan_dots)];
+        LineElement(; edge_style...); LineElement(color=:black, linewidth=line_width);
+        [[PolyElement(color=flight_shade),
+            LineElement(color=palette[1], linewidth=2line_width)]];
+        LineElement(color=plan_colours[1], linewidth=line_width);
+        LineElement(color=window_colour, linewidth=line_width);
+        MarkerElement(marker='→', color=style_colour("wind"), markersize=pt(9))]
+    return entries, style_label.([plan_names; "edges"; "passage"; "flying"; "first_path";
+        "window"; "met_wind"])
 end
 
 """
-    router_legend_entries(drawn)
+    ocean_limits(case)
 
-Legend entries and labels of the marks of [`router_panels!`](@ref), of the kinds of node
-only those `drawn` names as drawn, the nodes enlarged from the map but in its proportions.
+Longitude and latitude limits (west, east, south, north) [deg] around the nodes of the first
+plan of `case`, 1° wider on each side.
 """
-function router_legend_entries(drawn)
-    dot = pt(3)
-    entries = [LineElement(color=:black, linewidth=line_width),
-        [PolyElement(color=flight_shade),
-            LineElement(color=palette[1], linewidth=2line_width)],
-        LineElement(; edge_style...),
-        LineElement(color=window_colour, linewidth=line_width),
-        MarkerElement(marker='→', color=style_colour("wind"), markersize=pt(9)),
-        MarkerElement(marker=:circle, color=no_estimate_shade, markersize=dot),
-        MarkerElement(marker=:circle, color=:transparent, strokecolor=pruned_shade,
-            strokewidth=style_size("node_outline"), markersize=dot),
-        MarkerElement(marker=:circle, color=unreached_shade,
-            markersize=unreached_dot * dot)]
-    labels = style_label.(["passage", "flying", "edges", "window", "met_wind",
-        "unestimated", "pruned", "unreached"])
-    shown = [true, true, true, true, true, drawn.no_estimate, drawn.pruned,
-        drawn.unreached]
-    return entries[shown], labels[shown]
+function ocean_limits((; plans))
+    points = stop_point.(values(first(plans).nodes))
+    lons, lats = extrema(first.(points)), extrema(last.(points))
+    return (floor(lons[1]) - 1, ceil(lons[2]) + 1, floor(lats[1]) - 1, ceil(lats[2]) + 1)
 end
 
 """
-    search_limits(case)
+    window_around(path, hours; width, height)
 
-Longitude and latitude limits (west, east, south, north) [deg] around the nodes of the
-corridor of `case` its search reached, 1° wider on each side.
+A window (west, east, south, north) [deg] of `width` by `height`, in whole degrees, around
+the stop of `path` nearest `hours` after departure.
 """
-function search_limits(case)
-    (; corridor, level) = case
-    reached = findall(level .> 0)
-    lons, lats = corridor.lon[reached], corridor.lat[reached]
-    return (floor(minimum(lons)) - 1, ceil(maximum(lons)) + 1,
-        floor(minimum(lats)) - 1, ceil(maximum(lats)) + 1)
+function window_around(path, hours; width, height)
+    stop = argmin(stop -> abs(stop.hour - hours), path)
+    west, south = round(Int, stop.lon - width / 2), round(Int, stop.lat - height / 2)
+    return (west, west + width, south, south + height)
 end
 
 """
@@ -430,29 +351,24 @@ map_height(limits) = (limits[4] - limits[3]) / (limits[2] - limits[1])
 """
     router_figure()
 
-The [`router_panels!`](@ref) of the [`router_case`](@ref): the overview of its search beside
-the legend, the key of the wind arrows and the colour bar, the zoom into 59–41° W,
-24–31° N across the page, and speed and wind beneath them on one time axis.
+The [`router_panels!`](@ref) of the [`router_case`](@ref): the overview of its plans beside
+the legend and the key of the wind arrows, the zoom into 13° by 5° around where the passage
+stands after 8 days across the page, and speed and wind beneath them on one time axis.
 """
 function router_figure()
-    window = (-59, -41, 24, 31)
     case = router_case()
-    colorrange = excess_range(case)
-    figure = Figure(size=(page_width, 605))
+    window = window_around(last(case.plans).path, 8 * 24; width=13, height=5)
+    figure = Figure(size=(page_width, 625))
     top = GridLayout(figure[1, 1])
-    nodes, drawn, zoom = router_panels!((; overview=top[1:3, 1], zoom=figure[2, 1],
-            speed=figure[3, 1], wind=figure[4, 1]), case;
-        window, colorrange,
-        titles=(; overview="(a) the corridor searched",
-            zoom="(b) its nodes, edges and wind",
+    zoom = router_panels!((; overview=top[1:2, 1], zoom=figure[2, 1], speed=figure[3, 1],
+            wind=figure[4, 1]), case; window,
+        titles=(; overview="(a) the three plans",
+            zoom="(b) their nodes near the passage",
             speed="(c) speed held", wind="(d) wind met at 10 m height"))
-    Legend(top[1, 2], router_legend_entries(drawn)...; valign=:top)
-    key = met_wind_key!(top[2, 2], met_wind_scale(met_wind_spacing(window)))
-    Colorbar(top[3, 2], nodes; label=excess_label, vertical=false, flipaxis=false,
-        valign=:bottom,
-        ticks=filter(<=(colorrange[2]), figure_style["router"]["excess_ticks"]))
-    rowgap!(top, 2, pt(3))
-    rowsize!(figure.layout, 1, Fixed(130))
+    Legend(top[1, 2], router_legend_entries()...; valign=:top,
+        halign=:left)
+    key = met_wind_key!(top[2, 2], met_wind_scale)
+    rowsize!(figure.layout, 1, Fixed(150))
     rowsize!(figure.layout, 2, Aspect(1, map_height(window)))
     foreach(row -> rowsize!(figure.layout, row, Fixed(42)), 3:4)
     Makie.colorbuffer(figure)
