@@ -369,10 +369,65 @@ function edge_point(corridor::Corridor, stage, lateral, next, share)
 end
 
 """
+    BandSettings
+
+Numerical settings of a [`band_path`](@ref).
+"""
+struct BandSettings
+    "distance between the stages [nmi]"
+    stage_spacing::Float64
+    "distance between the rows [nmi]"
+    row_spacing::Float64
+    "rows on each side of the path the band follows"
+    half_rows::Int
+    "time between the knots of the values [h]"
+    time_step::Float64
+    "knots before and after the time the path reaches a stage"
+    half_steps::Int
+    "routing speeds skipped between those weighed, plus one"
+    speed_stride::Int
+    "speeds weighed beyond those the path holds, on each side"
+    speed_spread::Int
+end
+
+"""
+    PlannerSettings
+
+Numerical settings of [`planned_passage`](@ref): of its plan over the whole ocean and of
+those in bands around the path found.
+"""
+Base.@kwdef struct PlannerSettings
+    "distance between the stages of the plan over the whole ocean [nmi]"
+    ocean_stage_spacing::Float64 = 60.0
+    "distance between its rows [nmi]"
+    ocean_row_spacing::Float64 = 60.0
+    "time between the knots of its values [h]"
+    ocean_time_step::Float64 = 6.0
+    "routing speeds it skips between those it weighs, plus one"
+    ocean_speed_stride::Int = 4
+    "longest passage it weighs over the shortest [-]"
+    longest_detour::Float64 = 1.25
+    "slowest mean speed it weighs over the cheapest in calm water [-]"
+    slowest_share::Float64 = 0.85
+    "hours it may spend waiting on the weather besides [h]"
+    spare_hours::Float64 = 24.0
+    "the bands planned after it, each around the path found in the one before"
+    bands::Tuple{Vararg{BandSettings}} = (
+        BandSettings(45.0, 24.0, 4, 3.0, 3, 4, 2),
+        BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1),
+        BandSettings(15.0, 0.0, 0, 1.0, 4, 1, 8))
+    "times a band is planned again while the ship sails its path dearer than planned"
+    band_repeats::Int = 2
+    "how much dearer than planned a passage is let be [-]"
+    sailed_margin::Float64 = 0.01
+end
+
+"""
     RouterSettings
 
-Numerical settings of the planner: the search of [`route`](@ref) and the grid
-[`forecast_route`](@ref) plans each stretch on by [`planning_corridor`](@ref).
+Numerical settings of the router: those of [`planned_passage`](@ref), of the search of
+[`route`](@ref) and of the grid [`forecast_route`](@ref) plans each stretch of a re-planned
+passage on by [`planning_corridor`](@ref).
 """
 Base.@kwdef struct RouterSettings
     "longest time between the weather samples along an edge [h]"
@@ -407,6 +462,8 @@ Base.@kwdef struct RouterSettings
     row_doubling_ratio::Float64 = 2.0
     "longest time between the weather samples along an edge beyond `near_distance` [h]"
     far_sample_hours::Float64 = 6.0
+    "settings of a passage planned on known weather"
+    planner::PlannerSettings = PlannerSettings()
 end
 
 "[`RouterSettings`](@ref) in force, in every task"
@@ -751,6 +808,15 @@ struct EdgeTally
     flight_hours::Float64
     launches::Int
     forced_landings::Int
+end
+
+Base.:+(first::EdgeTally, next::EdgeTally) = EdgeTally(
+    (getfield(first, field) + getfield(next, field) for field in fieldnames(EdgeTally))...)
+
+"[`EdgeTally`](@ref) of the ship of `table` holding for `FORECAST_INTERVAL`, rig stowed"
+function hold_tally(table::RouteTable, prices)
+    energy = 3600FORECAST_INTERVAL * fuel_power(table.table.ship.powertrain, 0.0)
+    return EdgeTally(energy * prices.fuel, energy, 0.0, 0, 0)
 end
 
 "no way through an edge"
@@ -2459,12 +2525,14 @@ end
     forecast_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
                    forecast=nothing, live_steps=nothing)
 
-Passage of a ship that plans by [`forecast_plan`](@ref), weighing the rest of the plan it
+Passage of a ship that knows the `weather` where `forecast` is `nothing`, by
+[`planned_passage`](@ref), or else, and where that finds none, plans by
+[`forecast_plan`](@ref), weighing the rest of the plan it
 holds, on the [`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans
 at the first node 24 hours or more after the last plan or past the plan's near part, on
-`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), the real weather
-where `nothing`, or a [`ReplannedForecast`](@ref) with its own interval that may sail
-live. It sails each plan in the real `weather` until the next re-plan by
+`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), or a
+[`ReplannedForecast`](@ref) with its own interval that may sail live, of the real weather
+where it holds `nothing`. It sails each plan in the real `weather` until the next re-plan by
 [`sail_planned_edge!`](@ref), launching and landing the kite where the real weather of an
 edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
 [`sail_live_edge!`](@ref). Fuel, flight hours and objective are those of the real weather.
@@ -2478,8 +2546,11 @@ holding 72 h at one node at sea or on one edge, or waiting in port to leave past
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
         time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
-    ship_table = table.table
-    prices = (; fuel=ship_table.ship.fuel.price, time=time_cost)
+    if isnothing(forecast)
+        leg = planned_passage(corridor, table, weather, departure; time_cost, arrival_by)
+        isnothing(leg) || return leg
+    end
+    prices = (; fuel=table.table.ship.fuel.price, time=time_cost)
     stage_count = size(corridor.lat, 1)
     stage, lateral, aloft = 1, centre_index(corridor), false
     time, fuel_energy, flight_hours = 0.0, 0.0, 0.0
@@ -2542,9 +2613,9 @@ function forecast_route(corridor::Corridor, table::RouteTable, weather, departur
         isnothing(plan) || (rest = rest_of_plan(plan, reached))
         blocked || continue
         held_path[end] >= (stage == 1 ? MAX_LEG_HOURS : LONGEST_HOLD) && return nothing
-        energy = 3600FORECAST_INTERVAL * fuel_power(ship_table.ship.powertrain, 0.0)
-        objective += edge_objective(energy * prices.fuel, FORECAST_INTERVAL, prices)
-        fuel_energy += energy
+        tally = hold_tally(table, prices)
+        objective += edge_objective(tally.cost, FORECAST_INTERVAL, prices)
+        fuel_energy += tally.energy
         time += FORECAST_INTERVAL
         held_path[end] += FORECAST_INTERVAL
         aloft = false

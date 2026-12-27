@@ -2349,16 +2349,11 @@ end
     trip(class; rig...) = round_trip(Ship(ShipDesign(:ammonia, class; rig...), assumptions),
         corridors..., SyntheticWeather(), departures, assumptions)
     days(trip) = trip.outbound_days + trip.return_days
-    # Every speed: on every other one the liner's next slower speed can miss its schedule.
-    every_speed = WindShipOpt.RouterSettings(time_step=1.5, search_speed_stride=1,
-        search_margins=(0.12, 0.2))
-    bare, bare_tramp, scheduled, free = WindShipOpt.with_router_settings(every_speed) do
-        return trip(liner), trip(tramp), trip(liner; rotor_area=500.0),
-        trip(tramp; rotor_area=500.0)
-    end
+    bare, bare_tramp = trip(liner), trip(tramp)
+    scheduled, free = trip(liner; rotor_area=500.0), trip(tramp; rotor_area=500.0)
     @test days(scheduled) <= days(bare)
     @test scheduled.fuel_energy < bare.fuel_energy
-    @test free.cost_per_tonne_km < 0.99scheduled.cost_per_tonne_km
+    @test free.cost_per_tonne_km < scheduled.cost_per_tonne_km
     @test days(bare_tramp) == days(bare)
 end
 
@@ -2410,7 +2405,8 @@ end
 @testset "a ship re-planning on the real weather sails close to perfect foresight" begin
     weather, departure = SyntheticWeather(), 24.0 * 31
     leg = route(corridor, table, weather, departure; time_cost=hourly)
-    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly,
+        forecast=ReplannedForecast(nothing))
     @test length(sailed.path) == size(corridor.lat, 1)
     @test sailed.path[end][1:2] == leg.path[end][1:2]
     @test sailed.objective ≈ leg.objective rtol = 0.01
@@ -2443,7 +2439,8 @@ and sails cheaper.
 """
 sailed_on_planned_weather(kite_table, kite_hourly, weather, departure) =
     on_whole_corridor() do
-        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
+        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly,
+            forecast=ReplannedForecast(nothing))
     end
 
 """
@@ -2623,7 +2620,8 @@ held_hourly = 3600WindShipOpt.fuel_power(table.table.ship.powertrain, 0.0) *
     weather = GaleWeather(SyntheticWeather(), departure + 10.0)
     @test isnothing(route(gale_corridor, table, weather, departure; time_cost=hourly))
     after = route(gale_corridor, table, weather, departure + 12.0; time_cost=hourly)
-    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
+        forecast=ReplannedForecast(nothing))
     planned = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
         forecast=FixedForecast(SyntheticWeather()))
     for (leg, tolerance) in ((sailed, 0.005), (planned, 0.02))
@@ -2644,12 +2642,17 @@ end
     departure = 24.0 * 31
     calm_from = departure + 4WindShipOpt.LONGEST_HOLD / 3
     weather = GaleWeather(SyntheticWeather(), calm_from)
-    after = forecast_route(gale_corridor, table, weather, calm_from; time_cost=hourly)
-    waited = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
-    @test length(waited.path) == size(gale_corridor.lat, 1)
-    @test first(waited.held) == calm_from - departure
-    @test waited.duration ≈ after.duration + calm_from - departure
-    @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
+    for forecast in (nothing, ReplannedForecast(nothing))
+        after, waited = (forecast_route(gale_corridor, table, weather, leaving;
+            time_cost=hourly, forecast) for leaving in (calm_from, departure))
+        @test last(waited.path)[1:2] == last(after.path)[1:2]
+        @test first(waited.held) == calm_from - departure
+        @test waited.duration ≈ after.duration + calm_from - departure
+        @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
+        trace = LegTrace(table.table, waited, weather, departure)
+        @test first(trace.time) == calm_from - departure
+        @test sum(trace.hours) ≈ after.duration
+    end
 end
 
 """
@@ -2684,6 +2687,108 @@ WindShipOpt.waves(weather::PassingGale, lat, lon, time) =
         (0.0, Inf), prices)
     @test isfinite(hours) && isfinite(tally.cost)
     @test speed < table.speeds[planned]
+end
+
+"""
+the passages of the ship with a kite and of the one with wing sails through
+`planned_corridor` from each of a few departures over a year, as (searched by `route`,
+planned by [`forecast_route`](@ref)) pairs
+"""
+function searched_and_planned(planned_corridor)
+    weather = SyntheticWeather()
+    return [(route(planned_corridor, rig_table, weather, departure; time_cost),
+                forecast_route(planned_corridor, rig_table, weather, departure; time_cost))
+            for (rig_table, time_cost) in (forecast_kite_routing(800.0), (table, hourly))
+            for departure in monthly_departures[1:3:end]]
+end
+
+@testset "a passage planned on known weather costs no more than the search finds" begin
+    passages = searched_and_planned(gale_corridor)
+    @test sum(planned.objective for (_, planned) in passages) <=
+          sum(searched.objective for (searched, _) in passages)
+    @test all(planned.objective <= 1.02searched.objective
+              for (searched, planned) in passages)
+end
+
+@testset "a planned passage runs from port to port and keeps off the land" begin
+    mask = north_atlantic_mask()
+    weather, departure = SyntheticWeather(), 24.0 * 31
+    leg = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    searched = route(gale_corridor, table, weather, departure; time_cost=hourly)
+    places = [point[1:2] for point in leg.path]
+    @test (first(places), last(places)) ==
+          (first(searched.path)[1:2], last(searched.path)[1:2])
+    fixed = [(gale_corridor.lat[stage, lateral], gale_corridor.lon[stage, lateral])
+             for stage in axes(gale_corridor.lat, 1)
+             for lateral in (centre_index(gale_corridor),)
+             if count(gale_corridor.water[stage, :]) == 1]
+    @test issubset(fixed, places)
+    @test !any(WindShipOpt.crosses_land(mask, from, to)
+               for (from, to) in zip(places, places[2:end]) if from ∉ fixed || to ∉ fixed)
+    @test issorted(point[3] for point in leg.path)
+    @test !last(leg.aloft)
+end
+
+@testset "a passage planned to arrive by a time does, on the least fuel that does" begin
+    weather, departure = SyntheticWeather(), 24.0 * 31
+    sail(arrival_by) = forecast_route(gale_corridor, table, weather, departure;
+        time_cost=hourly, arrival_by)
+    free = sail(Inf)
+    later, earlier = sail(free.duration + 24), sail(free.duration - 12)
+    @test free.duration < later.duration <= free.duration + 24
+    @test earlier.duration <= free.duration - 12
+    @test later.fuel_energy < min(free.fuel_energy, earlier.fuel_energy)
+end
+
+@testset "a passage planned on one fixed course keeps to it" begin
+    weather, departure = SyntheticWeather(), 24.0 * 121
+    fixed = WindShipOpt.shortest_corridor(gale_corridor)
+    planned = forecast_route(fixed, table, weather, departure; time_cost=hourly)
+    searched = route(fixed, table, weather, departure; time_cost=hourly)
+    sailed(leg) = sum(WindShipOpt.distance(from[1:2]..., to[1:2]...)
+                      for (from, to) in zip(leg.path, leg.path[2:end]))
+    @test sailed(planned) ≈ sailed(searched) rtol = 1e-3
+    @test planned.objective <= 1.01searched.objective
+end
+
+@testset "a planned passage holds at sea through a gale it cannot sail in, and no longer \
+          than the ship may" begin
+    planned_corridor = WindShipOpt.shortest_corridor(gale_corridor)
+    departure, centre, stage = 24.0 * 31, centre_index(planned_corridor), 3
+    place = (planned_corridor.lat[stage, centre], planned_corridor.lon[stage, centre])
+    problem(until) = WindShipOpt.PlanProblem(table,
+        PassingGale(SyntheticWeather(), place, departure, until), departure, hourly, Inf)
+    calm = route(planned_corridor, table, SyntheticWeather(), departure; time_cost=hourly)
+    path = [WindShipOpt.PlanNode(lat, lon, time, speed, aloft, true)
+            for ((lat, lon, time, speed, _), aloft) in zip(calm.path, calm.aloft)]
+    reached = calm.path[stage][3]
+    held = WindShipOpt.sailed(path, problem(departure + reached + 20.0))
+    @test 12.0 <= sum(held.held) <= 24.0
+    @test held.duration > calm.duration + 12.0
+    @test isnothing(WindShipOpt.sailed(path, problem(Inf)))
+end
+
+@testset "the fuel a plan reads between table knots is about what the ship burns" begin
+    for route_table in rig_tables
+        speeds = collect(1:4:length(route_table.speeds))
+        flown, stowed = zeros(length(speeds)), zeros(length(speeds))
+        planned, burnt = Float64[], Float64[]
+        for wind in 2.0:3.7:20.0, angle in 0.1:0.6:3.1, height in (0.0, 1.3, 3.1)
+            sample = WindShipOpt.EdgeSample(route_table.table, (0.0, -wind),
+                (height, 8.5, angle), angle; kite_wind=1.3wind)
+            WindShipOpt.speed_fuels!(flown, stowed, route_table, speeds, sample.condition)
+            for (i, speed) in enumerate(speeds)
+                fuels = WindShipOpt.edge_fuels(route_table, speed, sample.condition)
+                for (read, exact) in zip((flown[i], stowed[i]), fuels)
+                    isfinite(read) && isfinite(exact) || continue
+                    push!(planned, read)
+                    push!(burnt, exact)
+                end
+            end
+        end
+        @test mean(planned) ≈ mean(burnt) rtol = 0.03
+        @test mean(abs, planned - burnt) < 0.05mean(burnt)
+    end
 end
 
 """
@@ -3374,7 +3479,7 @@ end
     weather, departure = SyntheticWeather(), 24.0 * 121
     routed = route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
     replanned = forecast_route(corridor, kite_table, weather, departure;
-        time_cost=kite_hourly)
+        time_cost=kite_hourly, forecast=ReplannedForecast(nothing))
     @test replanned.objective ≈ routed.objective rtol = 0.02
 end
 

@@ -498,6 +498,53 @@ struct UnpoweredCells
 end
 
 """
+    EngineOutputs
+
+What the engines of a [`PerformanceTable`](@ref) must make at the speeds of a
+[`RouteTable`](@ref), stored so that neighbouring speeds are read together.
+"""
+struct EngineOutputs
+    "output [W] with the rig flown and with any kite stowed at (added resistance knot,
+    speed, wind knot, angle knot)"
+    outputs::Array{NTuple{2, Float32}, 4}
+    "added resistance over H_s^2 [N/m^2] at (speed, period knot, heading knot)"
+    wave_resistance::Array{Float32, 3}
+end
+
+function EngineOutputs(table::PerformanceTable, slices)
+    winds, angles, layers = size(first(slices).trims)
+    outputs = [signed_output.(Ref(table), Ref(slices[speed].propeller),
+                   slices[speed].trims[wind, angle, layer][1:2],
+                   slices[speed].trims[wind, angle, layer][3:4])
+               for layer in 1:layers, speed in eachindex(slices), wind in 1:winds,
+                   angle in 1:angles]
+    wave_resistance = [slice.wave_resistance[period, heading]
+                       for slice in slices,
+                           period in axes(first(slices).wave_resistance, 1),
+                           heading in axes(first(slices).wave_resistance, 2)]
+    return EngineOutputs(outputs, wave_resistance)
+end
+
+"""
+    signed_output(table, propeller, thrust, rig_power)
+
+Engine output [W] of [`fuel_power`](@ref), at most `OUTPUT_CAP` times the installed power;
+where the rig alone is enough it runs on below that of an idle propeller, along the tangent
+at zero `thrust`, so that it interpolates between knots on either side.
+"""
+function signed_output(table::PerformanceTable, propeller::PropellerLoad, thrust, rig_power)
+    (; powertrain) = table.ship
+    delivered = thrust > 0 ? delivered_power(propeller, thrust) :
+                2thrust * propeller.thrust_factor * propeller.ideal_power_factor
+    output = delivered / powertrain.transmission_efficiency + rig_power +
+             powertrain.hotel_load
+    return min(output, OUTPUT_CAP * powertrain.installed_power)
+end
+
+"largest engine output kept in [`EngineOutputs`](@ref) over the installed power [-]"
+const OUTPUT_CAP = 50
+
+"""
     RouteTable
 
 A [`PerformanceTable`](@ref) at the speeds the router tries, with the
@@ -510,6 +557,7 @@ struct RouteTable{T <: PerformanceTable}
     slices::Vector{SpeedSlice}
     "where the engines power nothing, per speed"
     unpowered::Vector{UnpoweredCells}
+    outputs::EngineOutputs
 end
 
 "Whether the ship of `table` can fly a kite"
@@ -522,7 +570,8 @@ has_kite(table::RouteTable) = table.table.stowed_thrust !== table.table.flown_th
 """
 function RouteTable(table::PerformanceTable, speeds=routing_speeds(table))
     slices = [SpeedSlice(table, speed) for speed in speeds]
-    return RouteTable(table, speeds, slices, UnpoweredCells.(Ref(table), slices))
+    return RouteTable(table, speeds, slices, UnpoweredCells.(Ref(table), slices),
+        EngineOutputs(table, slices))
 end
 
 """
@@ -627,3 +676,44 @@ end
 "[`sea_layer`](@ref) at routing speed number `speed_index` of the [`RouteTable`](@ref) `table`"
 sea_layer(table::RouteTable, speed_index, condition::SeaCondition) =
     sea_layer(table.table, table.slices[speed_index], condition)
+
+"""
+    speed_fuels!(flown, stowed, table, speed_indices, condition)
+
+Fill `flown` and `stowed` with the [`edge_fuels`](@ref) [W] of the [`RouteTable`](@ref)
+`table` at each of `speed_indices` in the [`SeaCondition`](@ref) `condition`, interpolating
+its [`EngineOutputs`](@ref) instead of thrust.
+"""
+function speed_fuels!(flown, stowed, table::RouteTable, speed_indices,
+        condition::SeaCondition)
+    (; wind, angle, wave_height, wave_period, wave_heading) = condition
+    (; outputs, wave_resistance) = table.outputs
+    (; powertrain) = table.table.ship
+    layers = table.table.flown_thrust.knots[4]
+    sea_shares = wave_height^2 .* corner_shares(wave_period, wave_heading)
+    wind_shares = corner_shares(wind, angle)
+    for (i, speed) in enumerate(speed_indices)
+        waves = corner_sum(sea_shares, wave_period, wave_heading,
+            (period, heading) -> wave_resistance[speed, period, heading])
+        layer = KnotWeight(layers, waves).index
+        upper = (waves - layers[layer]) * layers.inverse_widths[layer]
+        below, above = map((layer, layer + 1)) do knot
+            corner_sum(wind_shares, wind, angle,
+                (wind_knot, angle_knot) -> outputs[knot, speed, wind_knot, angle_knot])
+        end
+        output = max.(powertrain.hotel_load, (1 - upper) .* below .+ upper .* above)
+        flown[i], stowed[i] = output_fuel.(Ref(powertrain), output)
+    end
+end
+
+"shares of the four corners of a table cell, the first index fastest"
+corner_shares(first::KnotWeight, second::KnotWeight) =
+    (first.lower * second.lower, first.upper * second.lower, first.lower * second.upper,
+        first.upper * second.upper)
+
+"sum over the corners of a cell of their `shares` of `value` at their two knots"
+@inline function corner_sum(shares, first::KnotWeight, second::KnotWeight, value)
+    i, j = first.index, second.index
+    return shares[1] .* value(i, j) .+ shares[2] .* value(i + 1, j) .+
+           shares[3] .* value(i, j + 1) .+ shares[4] .* value(i + 1, j + 1)
+end

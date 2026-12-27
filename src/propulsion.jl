@@ -119,8 +119,15 @@ end
 Fuel energy rate [W] to supply `delivered` propeller power [W] plus the hotel load on the
 fewest units that carry it, sharing the load equally, or `Inf` above the installed power.
 """
-function fuel_power(powertrain::Powertrain, delivered)
-    output = delivered / powertrain.transmission_efficiency + powertrain.hotel_load
+fuel_power(powertrain::Powertrain, delivered) = output_fuel(powertrain,
+    delivered / powertrain.transmission_efficiency + powertrain.hotel_load)
+
+"""
+    output_fuel(powertrain, output)
+
+[`fuel_power`](@ref) [W] of the units of `powertrain` making `output` [W] together.
+"""
+function output_fuel(powertrain::Powertrain, output)
     output <= powertrain.installed_power || return Inf
     units = output * powertrain.unit_count / powertrain.installed_power
     fewest = ceil(units)
