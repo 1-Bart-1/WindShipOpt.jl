@@ -10,7 +10,7 @@ Design optimisation of wind-assisted coasters for long ocean routes. It compares
 2. **Rig**: rigid wings and suction sails via a lifting-line polar and Flettner rotors via fitted coefficients, with array interference; kite via a quasi-steady crosswind model without reeling, with pattern centre, width, heading and angle of attack optimised per wind; all limited by heel and leeway.
 3. **Propulsion**: actuator-disk propeller with a viscous loss factor; a diesel engine on VLSFO, diesel-electric gensets on e-methanol or a dual-fuel engine on e-ammonia, each with a part-load efficiency curve.
 4. **Performance table**: required thrust over (speed, 10 m wind, true wind angle), kite flown and stowed, plus added resistance over (speed, peak period, wave heading), per design.
-5. **Routing**: forward dynamic programming over (stage, lateral node, arrival time) in a corridor, minimising fuel cost plus time cost.
+5. **Routing**: dynamic programming over (stage, lateral node, time) for the least cost of fuel and time. On known weather it plans backward over the whole ocean, then in narrower and finer bands around the path found; on forecasts it searches forward and re-plans daily.
 6. **Economics**: capital annuity, crew, maintenance, port calls and cargo interest; the time cost per hour makes the per-voyage optimum the per-tonne-km optimum.
 
 Every number the model assumes, with its sensitivity range and the reason for it, is in [`data/assumptions.yaml`](data/assumptions.yaml).

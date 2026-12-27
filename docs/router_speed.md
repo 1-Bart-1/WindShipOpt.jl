@@ -44,25 +44,25 @@ A coarser backward programme (`CostToGo` in `src/routing.jl`) estimates the cost
 
 ## What the grid costs to run
 
-The paper's convergence table gives the change of the cost saving on each grid against the reference. The computing time of one rig's 12 round trips on each, in CPU seconds on a shared machine, so ratios under about 1.2 are not firm:
+The search re-planned daily on known weather, on each grid tried: the change of the cost saving, in points, against the reference in the last row, on the 12 development departures, and the computing time of one rig's 12 round trips, in CPU seconds on a shared machine, so ratios under about 1.2 are not firm:
 
-| Stages, rows [nmi]                           | CPU [s] |
-| -------------------------------------------- | ------: |
-| 240, 60, time steps 4 times as long          |     160 |
-| 120, 30, time steps twice as long            |     359 |
-| 60, 15, far rows every eighth                |     914 |
-| 30, 7.5, far rows every eighth               |    2257 |
-| 60, 15                                       |    1972 |
-| 60, 15, time bins halved                     |    2926 |
-| 60, 7.5, far rows every eighth               |    2216 |
-| 45, 11.25                                    |    2199 |
-| 45, 11.25, graded, near 480 nmi              |    2124 |
-| 45, 11.25, graded, every second row at first |    1428 |
-| 45, 11.25, graded: the results               |     919 |
-| 240, 60, whole corridor                      |    3391 |
-| 30, 7.5, steps halved: the reference         |   13539 |
+| Stages, rows [nmi] | Kite | Rotors | Kite's gap to rotors | CPU [s] |
+|---|---:|---:|---:|---:|
+| 240, 60, time steps 4 times as long | −7.36 | −3.66 | −3.70 | 160 |
+| 120, 30, time steps twice as long | −3.69 | −1.79 | −1.90 | 359 |
+| 60, 15, far rows every eighth | −3.45 | −0.81 | −2.64 | 914 |
+| 30, 7.5, far rows every eighth | −2.65 | −0.29 | −2.36 | 2257 |
+| 60, 15 | −1.83 | −0.63 | −1.20 | 1972 |
+| 60, 15, time bins halved | −1.57 | −0.54 | −1.03 | 2926 |
+| 60, 7.5, far rows every eighth | −1.63 | −0.72 | −0.91 | 2216 |
+| 45, 11.25 | −0.44 | −0.58 | +0.14 | 2199 |
+| 45, 11.25, graded, near 480 nmi | −0.67 | −0.45 | −0.23 | 2124 |
+| 45, 11.25, graded, every second row at first | −0.79 | −0.43 | −0.36 | 1428 |
+| 45, 11.25, graded: in use | −0.97 | −0.62 | −0.35 | 919 |
+| 240, 60, whole corridor | −5.26 | −2.27 | −2.99 | 3391 |
+| 30, 7.5, steps halved: the reference | 0 | 0 | 0 | 13539 |
 
-Of the grids that meet the paper's standard (each rig's saving within 3 points of the reference and the gap between two rigs within 1 point), the grid of the results is the fastest tried. The reference takes 15 times its computing time. Halving the rows alone, to 7.5 nmi, meets the standard narrowly at more than twice the time. Keeping every fourth row to the end of each plan, rather than half as many each time the distance ahead doubles, takes 2.4 times the time; keeping every stage and row for the first 480 nmi, or every second row at first, 1.6 to 2.3 times. The search of the whole corridor at once on stages 240 nmi apart takes 3.7 times the time of the results. Against the check grid of stages 30 nmi and rows 7.5 nmi apart at the time steps of the results, the plan that keeps every fourth row to the end takes more than twice the time of the graded plan. A draft on stages 240 nmi apart and half the departures takes about as long as a draft on the grid of the results with one in six of them.
+Of the grids that meet the paper's standard (each rig's saving within 3 points of the reference and the gap between two rigs within 1 point), the one in use is the fastest tried. The converged savings lie 1.3 to 1.8 points above the reference's for the kite and 0.6 to 0.7 for the rotors, extrapolated from the three finest grids. The reference takes 15 times its computing time. Halving the rows alone, to 7.5 nmi, meets the standard narrowly at more than twice the time. Keeping every fourth row to the end of each plan, rather than half as many each time the distance ahead doubles, takes 2.4 times the time; keeping every stage and row for the first 480 nmi, or every second row at first, 1.6 to 2.3 times. The search of the whole corridor at once on stages 240 nmi apart takes 3.7 times the time of the results. Against the check grid of stages 30 nmi and rows 7.5 nmi apart at the time steps of the results, the plan that keeps every fourth row to the end takes more than twice the time of the graded plan. A draft on stages 240 nmi apart and half the departures takes about as long as a draft on the grid of the results with one in six of them.
 
 ## Planning on forecasts
 
@@ -96,7 +96,7 @@ The search for the speed held at a point skips, on an edge begun with the kite d
 
 ## A coarser search
 
-A perfect-foresight passage is already planned coarse to fine. Each plan keeps every stage and row for 240 nmi ahead of the ship and sparser rows beyond, and the ship re-plans once it has sailed the near part. On the 14-day kite passage to Guadeloupe leaving at 2016 h it plans 17 times, each on 140 to 437 of the corridor's 10,884 nodes, and the search keeps 10 to 80 states per stage. A coarse pass over the whole corridor with a fine band around its path would therefore save little, and taking the search limit from a coarser corridor was already rejected (above). After the final pass was cut to 6 h, a profile of two round trips with the kite and with rotors puts 37 to 43 % of the routing time in the cost to go, 33 % in the search and 18.5 % in the final pass.
+A passage the search plans on known weather is already planned coarse to fine. Each plan keeps every stage and row for 240 nmi ahead of the ship and sparser rows beyond, and the ship re-plans once it has sailed the near part. On the 14-day kite passage to Guadeloupe leaving at 2016 h it plans 17 times, each on 140 to 437 of the corridor's 10,884 nodes, and the search keeps 10 to 80 states per stage. A coarse pass over the whole corridor with a fine band around its path would therefore save little, and taking the search limit from a coarser corridor was already rejected (above). After the final pass was cut to 6 h, a profile of two round trips with the kite and with rotors puts 37 to 43 % of the routing time in the cost to go, 33 % in the search and 18.5 % in the final pass.
 
 The margins stay at 3 % and 6 %. On the 12 development departures, about 2,100 searches, we searched every passage again within 12 %, then 24 %. That search's best path ran more than 1 % above the estimate at departure in 5.5 % of searches without a rig, 18.6 % with the kite and 24.6 % with rotors, and more than 3 % in 0.5, 6.1 and 6.1 %. A 3 % pass that cuts off the best path often keeps a worse one within its limit rather than retrying, so a lower margin would cost accuracy, not only retries.
 
