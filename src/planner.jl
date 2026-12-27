@@ -711,8 +711,9 @@ end
 
 The cheapest [`Leg`](@ref) found through `corridor` on the known `weather` from `departure`
 [h]: the [`cheapest_path`](@ref) over the [`ocean_grid`](@ref), then the
-[`band_path`](@ref) around it in each band, planned again up to `settings.band_repeats`
-times while the ship sails it dearer than planned. A ship the weather keeps in port plans
+[`band_path`](@ref) around it in each band, planned again up to `settings.band_rounds`
+times in all while that makes the passage cheaper to sail or the ship sails it dearer
+than planned. A ship the weather keeps in port plans
 once it can leave. Options as for [`route`](@ref); `nothing` where the ship can sail none.
 """
 function planned_passage(corridor::Corridor, table::RouteTable, weather, departure;
@@ -723,21 +724,22 @@ function planned_passage(corridor::Corridor, table::RouteTable, weather, departu
     found = cheapest_path(grid, clock,
         SpeedChoice(table, settings.ocean_speed_stride, size(grid.lat, 2)), problem)
     isnothing(found) && return nothing
-    path, planned_cost = found
+    path = first(found)
     best = sailed(path, problem)
     wait = isnothing(best) ? 0.0 : first(best.held)
     wait > 0 && return delayed(planned_passage(corridor, table, weather, departure + wait;
             time_cost, arrival_by=arrival_by - wait, settings), wait, problem)
     for band in settings.bands
-        for _ in 0:settings.band_repeats
+        for _ in 1:settings.band_rounds
             found = band_path(path, corridor.mask, problem, band)
             isnothing(found) && break
             path, planned_cost = found
             leg = sailed(path, problem)
             path = retimed(path, leg)
-            cost = passage_cost(problem, leg)
-            cost < passage_cost(problem, best) && (best = leg)
-            cost <= (1 + settings.sailed_margin) * planned_cost && break
+            cost, least_cost = passage_cost(problem, leg), passage_cost(problem, best)
+            cost < least_cost && (best = leg)
+            cost >= (1 - settings.worthwhile_gain) * least_cost &&
+                cost <= (1 + settings.sailed_margin) * planned_cost && break
         end
     end
     return best

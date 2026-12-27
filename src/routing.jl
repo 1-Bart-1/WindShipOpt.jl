@@ -413,12 +413,14 @@ Base.@kwdef struct PlannerSettings
     spare_hours::Float64 = 24.0
     "the bands planned after it, each around the path found in the one before"
     bands::Tuple{Vararg{BandSettings}} = (
-        BandSettings(45.0, 24.0, 4, 3.0, 3, 4, 2),
+        BandSettings(45.0, 24.0, 4, 3.0, 8, 4, 2),
         BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1),
-        BandSettings(15.0, 0.0, 0, 1.0, 4, 1, 8))
-    "times a band is planned again while the ship sails its path dearer than planned"
-    band_repeats::Int = 2
-    "how much dearer than planned a passage is let be [-]"
+        BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8))
+    "times a band is planned at most, each time around the path found before"
+    band_rounds::Int = 6
+    "share of the cost a round must save to be worth another [-]"
+    worthwhile_gain::Float64 = 0.001
+    "how much dearer than planned a passage may sail without another round [-]"
     sailed_margin::Float64 = 0.01
 end
 
