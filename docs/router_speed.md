@@ -29,6 +29,8 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both agai
 | New York | 2.1 | 2.6 | 0.7 | 1.3 | 1.4 | 1.3 |
 | Kamsarmax to Tubarao | 0.6 | 2.2 | 0.3 | 1.2 | 0.3 | 1.0 |
 
+These shortfalls assume that halving every step halves the error, which overstates it on the way to Guadeloupe. There the kite's saving rises by 3.6, 1.1 and 0.3 points and the rotors' by 1.3, 0.6 and 0.2 as every step is halved from twice the settings in use to a quarter of them, so the two finest put the shortfall at 1.7 points for the kite, 1.0 for the rotors and 0.7 for the gap. Four times the fidelity takes about 40 times the processor time.
+
 On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
 
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.

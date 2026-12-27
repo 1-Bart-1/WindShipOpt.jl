@@ -3,46 +3,62 @@
 \section{How far the method converges}
 \label{app:convergence}
 
-The error that the verdicts between rigs carry from the method itself: the router's grid and search, the forecast, the scatter of routes of nearly equal cost, and the size sweep behind the missed-goal figures (\cref{sec:res_robustness}).
+The error that the verdicts between rigs carry from the method itself: the router's grids, the forecast, the scatter of routes of nearly equal cost, and the size sweep behind the missed-goal figures (\cref{sec:res_robustness}).
 
 \subsection{Convergence of the router}
 \label{app:routing_convergence}
 
-\stale{router_grid_study}{The router's grid and search are judged on the 12 departures of the \SI{140}{m} e-ammonia ship to Guadeloupe with \SI{3200}{m^2} of kite and with \SI{800}{m^2} of rotors, against the finest grid we can afford as reference: stages \SI{30}{nmi} and rows \SI{7.5}{nmi} apart with every time step halved (\cref{tab:routing_grid}). A setting is accepted when each rig's saving moves by at most 3 points from the reference and the gap between the two rigs by at most 1 point, and the cheapest accepted setting is taken. Refining the grid and the time steps together from stages \SI{240}{nmi} apart, each halving moves the savings about half as much as the one before, so the order fitted to the three coarsest grids predicts the finest within 0.15 points. Extrapolated from the three finest, the converged savings lie 1.3 to 1.8 points above the reference's for the kite and 0.6 to 0.7 for the rotors, so each error against the reference understates the true one by about that much. The grid of the results, stages \SI{45}{nmi} and rows \SI{11.25}{nmi} apart with the plan coarsening beyond the first \SI{240}{nmi}, meets this standard; stages \SI{60}{nmi} apart do not, as the kite's gap to the rotors moves by 1.2 points, and there the grid rather than the time steps carries the error. The time steps matter on the finest grid, where a stage takes less time to sail than a time bin: halving them there raises the kite's saving by 2.7 points. Searching the whole corridor at once understates the kite by 5.3 points.}
+\studyresult{router_grid_study}{The router's plans are judged against the same plans made finer: every spacing, time step and speed of all four halved, or halved twice, for the \SI{140}{m} e-ammonia ship to Guadeloupe without a rig, with \SI{3200}{m^2} of kite and with \SI{800}{m^2} of rotors, on the \given{12} departures of the results (\cref{tab:routing_fidelity}). Each halving of every step raises the savings by less than half as much as the halving before, the kite's by 3.6, 1.1 and 0.3 points and the rotors' by 1.3, 0.6 and 0.2. Extrapolated from the two finest, the plans of the results understate the kite's saving on this case by $1.7 \pm 0.4$ points, the rotors' by $1.0 \pm 0.2$ and the kite's gap to them by $0.7 \pm 0.5$.
 
-\stale{router_grid_study}{The bias does not shrink with the saving. Routed on VLSFO, where the rotors save 6.4 points of the cost against 20.6 on e-ammonia and the kite $-0.8$ against 13.2, the bias on their gap stays as large (\cref{sec:res_robustness}), 0.9 of its 2.0 points from one departure on which the grid of the results misses the kite's trade-wind route. The bias is therefore counted in points, the same on either fuel.}
+Because the error differs by route, it was measured once on every rig and \given{five} routes at the fidelity of the results and at twice that (\cref{tab:routing_check}), and extrapolated on the assumption that halving every step halves the error. That is cautious: to Guadeloupe, where the finer plans show the error falling faster, it gives 2.2 points for the kite and 1.1 for the gap instead of 1.7 and 0.7, so these errors are more likely too large than too small. The savings are understated almost everywhere, and the kite's most. We set a standard of \given{3} points on a saving and \given{1} on the gap between two rigs, and the router misses it with the kite: its gap to the rotors is \given{1.1} to \given{1.4} points too small on three routes and \given{4.5} to Houston. On that route its outbound passages cost up to 14\,\% more than at twice the fidelity, on much the same track but at other times, so the kite meets its wind less often. Plans twice as fine take six times the computing time, so the paper states the error, and lets a deck rig lead the kite only beyond the bias of the route (\cref{sec:res_robustness}).
 
-\stale{router_grid_study}{A draft run routes on the grid of the results on one in six of the final run's departures, since a coarser grid would bias it: stages \SI{240}{nmi} apart on half the departures would understate the kite's saving by 4 points. A draft saving lies about the final run's with a spread of \NumDraftSpreadKite{} points for the kite, \NumDraftSpreadRotors{} for the rotors and \NumDraftSpreadGap{} for the gap between them, measured on this case.}
+The bias does not shrink with the saving. Routed on VLSFO, where the rotors save 9.5 points of the cost against 22.4 on e-ammonia and the kite 7.4 against 19.2, the kite's gap to the rotors is $1.6 \pm 0.6$ points too small, against $1.1 \pm 0.8$ on e-ammonia. It is therefore counted in points, the same on either fuel.
 
-\stale{router_grid_study}{The chosen grid was checked once on every rig, for the \SI{140}{m} ship to Guadeloupe, New York and Houston and the Kamsarmax to Tubarão, 12 departures each, against stages \SI{30}{nmi} and rows \SI{7.5}{nmi} apart. Every cost saving lies within 1.7 points of it and every gap within 0.7 points, except the kite's gaps to the rotors and the wing sails to Guadeloupe, 2.0 and 1.6 points, where that grid's coarse time steps understate the kite. Every case found a passage on both grids. Bilbao, whose short crossing is checked apart, moves by at most 0.7 points in its savings and 0.8 in its gaps.}
+No single setting carries the error. A finer time step or finer rows in the plan over the whole ocean leave the kite's saving within 0.4 points of where it was, and only refining all the plans together raises it. Making that plan coarser, with stages twice as far apart or half as many speeds, or leaving out the last plan along the path, lowers the kite's saving by 0.5 to 0.9 points and the rotors' by at most 0.4, which would tilt the comparison against the kite.}
+
+A draft run routes as the final run does, on one in six of its departures, so it adds scatter but no bias: a draft saving lies about the final run's with a spread of \NumDraftSpreadKite{} points for the kite, \NumDraftSpreadRotors{} for the rotors and \NumDraftSpreadGap{} for the gap between them, measured on the ship to Guadeloupe.
 
 \begin{table}[tbp]
 \centering
 \footnotesize
-\caption{\stale{router_grid_study}{} Change of the cost saving per tonne-kilometre, in points, against the reference, stages \SI{30}{nmi} and rows \SI{7.5}{nmi} apart with every time step halved, for the \SI{140}{m} e-ammonia ship to Guadeloupe with a kite and with rotors: the mean over 12 departures with its standard error, and the change of the kite's gap to the rotors. The plan keeps every fourth row beyond the first \SI{240}{nmi}, to the end unless graded, and the time steps are those of the results unless scaled with the grid; the whole corridor is searched at once in the last row. Development runs of 2026-11-14 and 15, commits 4c05b87 to 2b0e5e5.}
-\label{tab:routing_grid}
+\caption{\studyresult{router_grid_study}{} Change of the cost saving per tonne-kilometre, in points, when the router's plans are made coarser or finer, against plans twice as fine as those of the results, for the \SI{140}{m} e-ammonia ship to Guadeloupe with a kite and with rotors: the mean over \given{12} departures with its standard error, and the change of the kite's gap to the rotors. The lower rows change one setting of the router of the results. Development runs at commit \commit{6114436769943ea1b0d3a9b8e6ad2084e4093ead}.}
+\label{tab:routing_fidelity}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
-Stages, rows [nmi] & Kite & Rotors & Gap \\
+Plans & Kite & Rotors & Gap \\
 \midrule
-240, 60, time steps 4 times as long & $-7.36 \pm 1.04$ & $-3.66 \pm 0.34$ & $-3.70$ \\
-120, 30, time steps twice as long & $-3.69 \pm 0.40$ & $-1.79 \pm 0.26$ & $-1.90$ \\
-60, 15, far rows every eighth & $-3.45 \pm 0.50$ & $-0.81 \pm 0.23$ & $-2.64$ \\
-30, 7.5, far rows every eighth & $-2.65 \pm 0.68$ & $-0.29 \pm 0.08$ & $-2.36$ \\
-60, 15 & $-1.83 \pm 0.57$ & $-0.63 \pm 0.11$ & $-1.20$ \\
-60, 15, time bins halved & $-1.57 \pm 0.53$ & $-0.54 \pm 0.11$ & $-1.03$ \\
-60, 7.5, far rows every eighth & $-1.63 \pm 0.52$ & $-0.72 \pm 0.14$ & $-0.91$ \\
-45, 11.25 & $-0.44 \pm 0.06$ & $-0.58 \pm 0.20$ & $+0.14$ \\
-45, 11.25, graded, near \SI{480}{nmi} & $-0.67 \pm 0.28$ & $-0.45 \pm 0.20$ & $-0.23$ \\
-45, 11.25, graded, every second row at first & $-0.79 \pm 0.19$ & $-0.43 \pm 0.19$ & $-0.36$ \\
-\textbf{45, 11.25, graded: the results} & $-0.97 \pm 0.29$ & $-0.62 \pm 0.25$ & $-0.35$ \\
-240, 60, whole corridor & $-5.26 \pm 0.51$ & $-2.27 \pm 0.26$ & $-2.99$ \\
-30, 7.5, steps halved: the reference & 0 & 0 & 0 \\
+Half as fine & $-4.70 \pm 1.03$ & $-1.88 \pm 0.31$ & $-2.82 \pm 0.93$ \\
+\textbf{As in the results} & $-1.12 \pm 0.34$ & $-0.56 \pm 0.20$ & $-0.56 \pm 0.38$ \\
+Twice as fine & 0 & 0 & 0 \\
+Four times as fine & $+0.29 \pm 0.08$ & $+0.20 \pm 0.05$ & $+0.09 \pm 0.11$ \\
+\midrule
+Ocean: rows \SI{30}{nmi} apart & $-1.45 \pm 0.51$ & $-0.39 \pm 0.20$ & $-1.06 \pm 0.38$ \\
+Ocean: hours 3 apart & $-1.30 \pm 0.38$ & $-0.49 \pm 0.17$ & $-0.81 \pm 0.43$ \\
+Ocean: no spare \SI{24}{h} & $-1.13 \pm 0.29$ & $-0.59 \pm 0.21$ & $-0.54 \pm 0.32$ \\
+Ocean: every eighth speed & $-1.65 \pm 0.62$ & $-0.53 \pm 0.18$ & $-1.12 \pm 0.67$ \\
+Ocean: stages \SI{120}{nmi} apart & $-1.97 \pm 0.63$ & $-0.55 \pm 0.23$ & $-1.42 \pm 0.58$ \\
+No plan along the path & $-1.98 \pm 0.37$ & $-0.93 \pm 0.20$ & $-1.04 \pm 0.41$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\stale{router_grid_study}{Speeds in whole knots from \SI{4}{kn} understate the cost saving by 0.39 points on average for the kite, 0.15 for the rotors and 0.06 for the wing sails.}
+\begin{table}[tbp]
+\centering
+\footnotesize
+\caption{\studyresult{router_grid_study}{} Error of the router by route: the cost saving per tonne-kilometre as routed less that of a converged plan, in points, extrapolated from the plans of the results and plans twice as fine, the mean over \given{12} departures with its standard error, on e-ammonia. Negative values are savings the paper understates; the gap is the kite's saving less the rotors'. Development runs at commit \commit{6114436769943ea1b0d3a9b8e6ad2084e4093ead}.}
+\label{tab:routing_check}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Ship and route & Kite & Wing sails & Rotors & Gap \\
+\midrule
+\SI{140}{m}, Guadeloupe & $-2.2 \pm 0.7$ & $-0.4 \pm 0.3$ & $-1.1 \pm 0.4$ & $-1.1 \pm 0.8$ \\
+\SI{140}{m}, Houston & $-5.0 \pm 1.0$ & $+0.1 \pm 0.2$ & $-0.5 \pm 0.3$ & $-4.5 \pm 1.0$ \\
+\SI{140}{m}, New York & $-2.1 \pm 3.1$ & $+0.8 \pm 1.0$ & $-0.7 \pm 0.8$ & $-1.4 \pm 2.5$ \\
+\SI{140}{m}, Bilbao & $-1.4 \pm 0.4$ & $0.0 \pm 0.1$ & $0.0 \pm 0.2$ & $-1.4 \pm 0.4$ \\
+Kamsarmax, Tubarão & $-0.6 \pm 0.2$ & $+0.3 \pm 0.1$ & $-0.3 \pm 0.2$ & $-0.3 \pm 0.3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Forecast plans}
 \label{app:forecast_studies}
