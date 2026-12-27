@@ -1296,9 +1296,9 @@ of the wing sails, by route, as the full check of the planner extrapolates it; t
 either fuel. Dakar, which that check leaves out, takes the mean of the others.
 """
 kite_gap_biases = let measured = Dict(
-        "rotors" => Dict("caribbean" => 1.1, "houston" => 4.5, "new_york" => 1.4,
+        "rotors" => Dict("caribbean" => 1.1, "houston" => 3.1, "new_york" => 1.4,
             "bilbao" => 1.4, "tubarao" => 0.3),
-        "wings" => Dict("caribbean" => 1.8, "houston" => 5.1, "new_york" => 2.9,
+        "wings" => Dict("caribbean" => 1.8, "houston" => 3.7, "new_york" => 2.9,
             "bilbao" => 1.4, "tubarao" => 0.9))
     Dict(rig => merge(biases, Dict("dakar" => mean(values(biases))))
          for (rig, biases) in measured)

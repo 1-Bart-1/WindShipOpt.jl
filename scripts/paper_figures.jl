@@ -3387,7 +3387,7 @@ Errors of a rig's cost saving [points], as the stated saving less the better est
 recorded runs of method studies measured, by row label.
 """
 recorded_errors = [
-    "router's grids, by route" => [effect("kite", -5.0, -0.6),
+    "router's grids, by route" => [effect("kite", -3.8, -0.6),
         effect("wings", -0.4, 0.8), effect("rotors", -1.1, 0.0)],
     "units picked by a score" => [effect("wings", -0.3, 0.0), effect("rotors", -0.8, 0.0)],
     "kite's pattern search" => [effect("kite", -0.34, 0.34; centre=0.0, directed=false)]]

@@ -29,18 +29,20 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both agai
 | New York | 2.1 | 2.6 | 0.7 | 1.3 | 1.4 | 1.3 |
 | Kamsarmax to Tubarao | 0.6 | 2.2 | 0.3 | 1.2 | 0.3 | 1.0 |
 
-These shortfalls assume that halving every step halves the error, which overstates it on the way to Guadeloupe. There the kite's saving rises by 3.6, 1.1 and 0.3 points and the rotors' by 1.3, 0.6 and 0.2 as every step is halved from twice the settings in use to a quarter of them, so the two finest put the shortfall at 1.7 points for the kite, 1.0 for the rotors and 0.7 for the gap. Four times the fidelity takes about 40 times the processor time.
+The kite's shortfall to Houston differs much between departures. On 12 more of them it is 2.6 points, and 1.7 on the gap to the rotors, so over all 24 it is 3.8 ± 0.7 points for the kite, 0.7 ± 0.2 for the rotors and 3.1 ± 0.7 for the gap, the values the paper uses.
 
-On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them. Over all twelve departures that gain is within the scatter, and refining the bands does more. The change of the saving, in points, with one part of the planner made finer (`9ad3ccf4`, `scripts/router_grid_study.jl`, 27 December 2026):
+These shortfalls assume that halving every step halves the error, which overstates it on the way to Guadeloupe. There the kite's saving rises by 3.6, 1.1 and 0.3 points and the rotors' by 1.3, 0.6 and 0.2 as every step is halved from twice the settings in use to a quarter of them, so the two finest put the shortfall at 1.7 points for the kite, 1.0 for the rotors and 0.7 for the gap. Twice the fidelity takes about 10 times the processor time of the routing, and four times roughly 100 times.
+
+On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Neither of the two cheaper refinements tried is worth its time. Halving the spacings and steps of all bands raises the savings of the kite and the rotors about alike, so it leaves the gap between them, for about 2.5 times the processor time. Ocean stages and rows of 30 nmi instead of 60 take twice the time and do not raise the kite's saving. Twelve departures to Houston are too few to judge by: on the 12 of the check the finer bands seemed to close the gap by 1.0 ± 0.4 points, most of it from two departures, and on the 60 others by 0.0 ± 0.2.
+
+The change of the saving, in points, with one part of the planner made finer (`scripts/router_grid_study.jl`, 27 December 2026; the savings to Guadeloupe over the 12 departures of the check, those to Houston over all 72), and the processor time of routing the 12 with no rig, the kite and the rotors, with the tables built beforehand, against 52 to 60 s to Guadeloupe and 60 to 73 s to Houston with the settings in use:
 
 | 140 m ship to | made finer | kite | rotors | gap | processor time |
 |---|---|---:|---:|---:|---:|
-| Guadeloupe | ocean stages and rows 30 nmi | −0.20 ± 0.22 | +0.15 ± 0.06 | −0.35 ± 0.22 | +4 % |
-| Guadeloupe | spacings and steps of all bands halved | +0.35 ± 0.08 | +0.25 ± 0.07 | +0.09 ± 0.09 | +11 % |
-| Houston | ocean stages and rows 30 nmi | +0.75 ± 0.54 | +0.33 ± 0.09 | +0.41 ± 0.55 | 0 % |
-| Houston | spacings and steps of all bands halved | +1.17 ± 0.46 | +0.14 ± 0.04 | +1.03 ± 0.44 | +14 % |
-
-The times include building each ship's tables and were taken on a busy machine, so they are not firm. The finer bands are not in use.
+| Guadeloupe | ocean stages and rows 30 nmi | −0.20 ± 0.22 | +0.15 ± 0.06 | −0.35 ± 0.22 | 121 s |
+| Guadeloupe | spacings and steps of all bands halved | +0.35 ± 0.08 | +0.25 ± 0.07 | +0.09 ± 0.09 | 137 s |
+| Houston | ocean stages and rows 30 nmi | −0.84 ± 0.37 | −0.43 ± 0.23 | −0.42 ± 0.43 | 130 s |
+| Houston | spacings and steps of all bands halved | +0.59 ± 0.18 | +0.40 ± 0.12 | +0.19 ± 0.20 | 165 s |
 
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
 
