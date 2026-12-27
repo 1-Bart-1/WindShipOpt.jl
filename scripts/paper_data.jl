@@ -1291,18 +1291,30 @@ cheapest_row(table, class, route, drive, rig) = cheapest_row(table, "class" => c
     "route" => route, "drive" => drive, "rig" => rig)
 
 """
-Points by which the router understates the kite's cost saving against the rotors', by route,
-as the full check of the planner extrapolates it; the same on either fuel. Dakar, which that
-check leaves out, takes the mean of the others.
+Points by which the router understates the kite's cost saving against that of the rotors and
+of the wing sails, by route, as the full check of the planner extrapolates it; the same on
+either fuel. Dakar, which that check leaves out, takes the mean of the others.
 """
-kite_gap_biases = let measured = Dict("caribbean" => 1.1, "houston" => 4.5,
-        "new_york" => 1.4, "bilbao" => 1.4, "tubarao" => 0.3)
-    merge(measured, Dict("dakar" => mean(values(measured))))
+kite_gap_biases = let measured = Dict(
+        "rotors" => Dict("caribbean" => 1.1, "houston" => 4.5, "new_york" => 1.4,
+            "bilbao" => 1.4, "tubarao" => 0.3),
+        "wings" => Dict("caribbean" => 1.8, "houston" => 5.1, "new_york" => 2.9,
+            "bilbao" => 1.4, "tubarao" => 0.9))
+    Dict(rig => merge(biases, Dict("dakar" => mean(values(biases))))
+         for (rig, biases) in measured)
 end
 
-"the [`kite_gap_biases`](@ref) [points] of a mean over fleet `cells` weighted by `weights`"
-kite_gap_bias(cells, weights) =
-    sum(weights .* [kite_gap_biases[cell.route] for cell in cells]) / sum(weights)
+"""
+    kite_gap_bias(rig, cells, weights=ones(length(cells)))
+
+The [`kite_gap_biases`](@ref) [points] against `rig` of a mean over fleet `cells`
+weighted by `weights`. Of the rigs the check leaves out, the suction sails take the larger, that of the
+wing sails, and the others that of the rotors.
+"""
+function kite_gap_bias(rig, cells, weights=ones(length(cells)))
+    biases = kite_gap_biases[rig in ("wings", "suction") ? "wings" : "rotors"]
+    return sum(weights .* [biases[cell.route] for cell in cells]) / sum(weights)
+end
 
 """
     lead_factor(n)
@@ -1376,7 +1388,7 @@ where the best does not clearly save.
 function fleet_leaders(savings, cells, weights=ones(length(cells)))
     best = argmax(rig -> savings[rig], keys(savings))
     clear(rival) = leads(rival, savings[best] - get(savings, rival, 0.0),
-        gap_error(cells, weights, best, rival), kite_gap_bias(cells, weights))
+        gap_error(cells, weights, best, rival), kite_gap_bias(best, cells, weights))
     clear("none") || return String[]
     return [rig for rig in keys(savings) if rig == best || !clear(rig)]
 end
@@ -2922,7 +2934,8 @@ function pair_leads(trips, departures)
                        for (rig, row) in best)
         gain(rig) = savings[pair_rig] - savings[rig]
         spread(rig) = gap_error([(; departures=costs)], [1.0], pair_rig, rig)
-        clear(rig) = leads(rig, gain(rig), spread(rig), kite_gap_biases[route])
+        clear(rig) = leads(rig, gain(rig), spread(rig),
+            kite_gap_bias(pair_rig, [(; route)]))
         rival = argmax(rig -> savings[rig], ("kite", "rotors"))
         error, n = spread(rival)
         (; ship, route, drive, rival, gain=gain(rival), error, n,

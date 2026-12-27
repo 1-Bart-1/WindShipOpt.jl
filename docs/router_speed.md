@@ -31,7 +31,16 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both agai
 
 These shortfalls assume that halving every step halves the error, which overstates it on the way to Guadeloupe. There the kite's saving rises by 3.6, 1.1 and 0.3 points and the rotors' by 1.3, 0.6 and 0.2 as every step is halved from twice the settings in use to a quarter of them, so the two finest put the shortfall at 1.7 points for the kite, 1.0 for the rotors and 0.7 for the gap. Four times the fidelity takes about 40 times the processor time.
 
-On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
+On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them. Over all twelve departures that gain is within the scatter, and refining the bands does more. The change of the saving, in points, with one part of the planner made finer (`9ad3ccf4`, `scripts/router_grid_study.jl`, 27 December 2026):
+
+| 140 m ship to | made finer | kite | rotors | gap | processor time |
+|---|---|---:|---:|---:|---:|
+| Guadeloupe | ocean stages and rows 30 nmi | −0.20 ± 0.22 | +0.15 ± 0.06 | −0.35 ± 0.22 | +4 % |
+| Guadeloupe | spacings and steps of all bands halved | +0.35 ± 0.08 | +0.25 ± 0.07 | +0.09 ± 0.09 | +11 % |
+| Houston | ocean stages and rows 30 nmi | +0.75 ± 0.54 | +0.33 ± 0.09 | +0.41 ± 0.55 | 0 % |
+| Houston | spacings and steps of all bands halved | +1.17 ± 0.46 | +0.14 ± 0.04 | +1.03 ± 0.44 | +14 % |
+
+The times include building each ship's tables and were taken on a busy machine, so they are not firm. The finer bands are not in use.
 
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
 
@@ -64,7 +73,7 @@ The search re-planned daily on known weather, on each grid tried: the change of 
 | 240, 60, whole corridor | −5.26 | −2.27 | −2.99 | 3391 |
 | 30, 7.5, steps halved: the reference | 0 | 0 | 0 | 13539 |
 
-Of the grids that meet the paper's standard (each rig's saving within 3 points of the reference and the gap between two rigs within 1 point), the one in use is the fastest tried. The converged savings lie 1.3 to 1.8 points above the reference's for the kite and 0.6 to 0.7 for the rotors, extrapolated from the three finest grids. The reference takes 15 times its computing time. Halving the rows alone, to 7.5 nmi, meets the standard narrowly at more than twice the time. Keeping every fourth row to the end of each plan, rather than half as many each time the distance ahead doubles, takes 2.4 times the time; keeping every stage and row for the first 480 nmi, or every second row at first, 1.6 to 2.3 times. The search of the whole corridor at once on stages 240 nmi apart takes 3.7 times the time of the results. Against the check grid of stages 30 nmi and rows 7.5 nmi apart at the time steps of the results, the plan that keeps every fourth row to the end takes more than twice the time of the graded plan. A draft on stages 240 nmi apart and half the departures takes about as long as a draft on the grid of the results with one in six of them.
+Of the grids that meet the paper's standard (each rig's saving within 3 points of the reference and the gap between two rigs within 1 point), the one in use is the fastest tried. The converged savings lie 1.3 to 1.8 points above the reference's for the kite and 0.6 to 0.7 for the rotors, extrapolated from the three finest grids. The reference takes 15 times its computing time. Halving the rows alone, to 7.5 nmi, meets the standard narrowly at more than twice the time. Keeping every fourth row to the end of each plan, rather than half as many each time the distance ahead doubles, takes 2.4 times the time; keeping every stage and row for the first 480 nmi, or every second row at first, 1.6 to 2.3 times. The search of the whole corridor at once on stages 240 nmi apart takes 3.7 times the time of the grid in use. Against the check grid of stages 30 nmi and rows 7.5 nmi apart at the time steps in use, the plan that keeps every fourth row to the end takes more than twice the time of the graded plan. A draft on stages 240 nmi apart and half the departures takes about as long as a draft on the grid in use with one in six of them.
 
 ## Planning on forecasts
 

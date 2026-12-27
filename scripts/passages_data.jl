@@ -69,7 +69,7 @@ from 0 and the east and north wind at it and every one onward.
 """
 function node_winds(ocean, leg, weather, departure)
     (; grid, path) = ocean
-    band = round(Int, node_wind.reach / grid_data(grid).lateral_spacing)
+    band = round(Int, node_wind.reach / row_spacing(grid))
     from, east, north = Int[], Vector{Int}[], Vector{Int}[]
     for (stage, (centre, node)) in enumerate(zip(path_laterals(ocean), path))
         _, _, hour = argmin(((lat, lon),) -> WindShipOpt.distance(lat, lon, node.lat,

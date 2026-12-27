@@ -6668,19 +6668,24 @@ end
 
 @testset "the router's bias on a mean over routes is the weighted mean of the routes'" begin
     cells = [(; route="houston"), (; route="tubarao")]
-    houston, tubarao = (PaperData.kite_gap_biases[cell.route] for cell in cells)
-    @test PaperData.kite_gap_bias(cells, [3.0, 1.0]) ≈ (3houston + tubarao) / 4
-    @test keys(PaperData.kite_gap_biases) == Set(string.(keys(WindShipOpt.COASTAL_PATHS)))
+    for (rig, biases) in PaperData.kite_gap_biases
+        houston, tubarao = (biases[cell.route] for cell in cells)
+        @test PaperData.kite_gap_bias(rig, cells, [3.0, 1.0]) ≈ (3houston + tubarao) / 4
+        @test keys(biases) == Set(string.(keys(WindShipOpt.COASTAL_PATHS)))
+    end
 end
 
 @testset "a fleet's cost goes to the clear leader, or to level within the error" begin
     rigs(kite, wings, rotors) = Dict("kite" => kite, "wings" => wings, "rotors" => rotors)
     band(savings, wobble=Dict()) = PaperData.fleet_band(fleet_cell(1.0, savings, wobble))
-    bias = PaperData.kite_gap_biases["caribbean"]
+    bias, wing_bias = (PaperData.kite_gap_biases[rig]["caribbean"]
+                       for rig in ("rotors", "wings"))
     @test band(rigs(5.0, 2.0, 3.0), Dict("kite" => 1.0, "rotors" => 1.0)) == "kite"
     @test band(rigs(5.0, 4.0, 2.0), Dict("kite" => 1.0, "wings" => 0.0)) == "level"
     @test band(rigs(2.0, 2.0, 3.0 + bias)) == "rotors"
     @test band(rigs(3.0, 2.0, 3.0 + bias)) == "level"
+    @test band(rigs(3.0, 3.1 + wing_bias, 2.0)) == "wings"
+    @test band(rigs(3.0, 3.0 + (bias + wing_bias) / 2, 2.0)) == "level"
     @test band(rigs(1.0, -1.0, 0.0), Dict("kite" => 1.0)) == "none"
     split = PaperData.fleet_split([fleet_cell(100.0, rigs(10.0, 0.0, 2.0)),
         fleet_cell(50.0, rigs(4.0, 0.0, 4.0)),

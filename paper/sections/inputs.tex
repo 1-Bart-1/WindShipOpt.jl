@@ -13,7 +13,7 @@
 \InputIfFileExists{sections/input_tables}{}{\tbd{Input tables pending: run the input\_tables step.}}
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{4.8cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
-\caption{Grids, solver settings and constants. Corridor spacings are those of the results, which the draft run shares on a sixth of the departures.}
+\caption{Grids, solver settings and constants. The draft run uses the same on a sixth of the departures.}
 \label{tab:numerics}\\
 \toprule
 Setting & Value & Use \\
@@ -53,9 +53,9 @@ Island disks & island radius plus about \SI{20}{nmi} & land mask \\
 Longest passage & 50 days & time bins \\
 \multicolumn{3}{@{}l}{\textit{Routing on known weather}}\\
 Plan over the ocean & stages and rows \SI{60}{nmi} apart, hours 6 apart, every fourth table speed; no passage over 1.25 times the shortest or slower than 0.85 times the cheapest speed in calm water plus \SI{24}{h} & first plan \\
-Wide band & stages \SI{60}{nmi} and rows \SI{24}{nmi} apart, 4 rows to either side; hours 3 apart, up to \SI{24}{h} from the times of the path; every fourth speed & second plan \\
-Narrow band & stages \SI{22.5}{nmi} and rows \SI{9}{nmi} apart, 4 rows to either side; hours 2 apart, up to \SI{6}{h} from the times of the path; every fourth speed & third plan \\
-Along the path & stages \SI{7.5}{nmi} apart; hours 1 apart, up to \SI{4}{h} from the times of the path; every speed up to 8 table speeds from the one held & last plan \\
+Wide band & stages \SI{60}{nmi} and rows \SI{24}{nmi} apart, 4 rows to either side; hours 3 apart, up to \SI{24}{h} from the times of the path; every fourth speed, up to 2 such steps beyond those the path holds & second plan \\
+Narrow band & stages \SI{22.5}{nmi} and rows \SI{9}{nmi} apart, 4 rows to either side; hours 2 apart, up to \SI{6}{h} from the times of the path; every fourth speed, up to 1 such step beyond those the path holds & third plan \\
+Along the path & stages \SI{7.5}{nmi} apart; hours 1 apart, up to \SI{4}{h} from the times of the path; every speed, up to 8 table speeds beyond those the path holds & last plan \\
 Step between stages & up to 2 rows to either side & all four plans \\
 Plans of one band & up to 3, while the last lowers the cost by over 0.3\,\% or costs over 2\,\% more to sail than planned & all plans but the first \\
 \multicolumn{3}{@{}l}{\textit{Routing on forecasts}}\\

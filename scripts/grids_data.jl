@@ -15,18 +15,21 @@ grid_edges(grid) = [sum(1 << (step - 1) for step in axes(grid.edge_course, 1)
                         if !isnan(grid.edge_course[step, node]); init=0)
                     for node in vec(CartesianIndices(grid.lat))]
 
+"widest spacing of the rows of the [`PlanGrid`](@ref) `grid` over its stages [nmi]"
+row_spacing(grid) = maximum(WindShipOpt.distance(grid.lat[1, stage], grid.lon[1, stage],
+    grid.lat[2, stage], grid.lon[2, stage]) for stage in axes(grid.lat, 2)) / NAUTICAL_MILE
+
 """
     grid_data(grid)
 
 The nodes of the [`PlanGrid`](@ref) `grid` for the site, stage after stage: positions
-[deg ×100], kinds (`w` water, `x` unusable) and [`grid_edges`](@ref); its row spacing [nmi].
+[deg ×100], kinds (`w` water, `x` unusable) and [`grid_edges`](@ref);
+its [`row_spacing`](@ref).
 """
 function grid_data(grid)
     laterals, stages = size(grid.lat)
-    rows = [WindShipOpt.distance(grid.lat[1, stage], grid.lon[1, stage], grid.lat[2, stage],
-                grid.lon[2, stage]) for stage in 1:stages]
     return (; stages, laterals, reach=WindShipOpt.PLAN_REACH,
-        lateral_spacing=maximum(rows) / NAUTICAL_MILE, lat=vec(round.(Int, 100 .* grid.lat)),
+        lateral_spacing=row_spacing(grid), lat=vec(round.(Int, 100 .* grid.lat)),
         lon=vec(round.(Int, 100 .* grid.lon)),
         kind=String([open ? 'w' : 'x' for open in vec(grid.open)]), edges=grid_edges(grid))
 end

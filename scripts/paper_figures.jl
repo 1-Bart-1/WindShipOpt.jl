@@ -1574,7 +1574,8 @@ end
 
 One winter outbound passage to Guadeloupe of a 140 m e-ammonia ship without a rig and
 with each rig, from passage_tracks.csv and passage_traces.csv: the routed tracks over the
-10 m wind six days after departure, each in the colour of its ship, and the speed, rig thrust and fuel power at each sample of the passage.
+10 m wind six days after departure, each in the colour of its ship, and the speed, rig
+thrust and fuel power at each sample of the passage.
 """
 function passage_figure()
     tracks = read_table(data_file("passage_tracks.csv"))
@@ -3383,11 +3384,11 @@ effect_rigs = ["kite", "wings", "rotors"]
 
 """
 Errors of a rig's cost saving [points], as the stated saving less the better estimate, that
-method studies measured and whose code has left the repository, by row label.
+recorded runs of method studies measured, by row label.
 """
 recorded_errors = [
     "router's grids, by route" => [effect("kite", -5.0, -0.6),
-        effect("wings", -0.4, 0.9), effect("rotors", -1.1, 0.0)],
+        effect("wings", -0.4, 0.8), effect("rotors", -1.1, 0.0)],
     "units picked by a score" => [effect("wings", -0.3, 0.0), effect("rotors", -0.8, 0.0)],
     "kite's pattern search" => [effect("kite", -0.34, 0.34; centre=0.0, directed=false)]]
 
