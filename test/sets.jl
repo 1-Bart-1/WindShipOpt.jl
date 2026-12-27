@@ -5273,8 +5273,8 @@ end
                   eachindex(trace.time)
         @test all(trimmed) do i
             force = WindShipOpt.rig_force(rig, table.ship.env,
-                hypot(trace.wind_east[i], trace.wind_north[i]), trace.true_wind_angle[i],
-                trace.speed[i], trace.trim[i])
+                WindShipOpt.wind_strength(trace.wind_east[i], trace.wind_north[i]),
+                trace.true_wind_angle[i], trace.speed[i], trace.trim[i])
             force.thrust == trace.rig_thrust[i]
         end
     end

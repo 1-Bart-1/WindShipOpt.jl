@@ -98,7 +98,7 @@ function push_trace_point!(trace, table::RouteTable, weather, departure, lat, lo
     east, north = wind(weather, lat, lon, point.time)
     sample = EdgeSample(table.table, weather, lat, lon, point.time, course, 0.0)
     wind_speed = sample.wind_speed
-    angle = true_wind_angle(east, north, hypot(east, north), course)
+    angle = true_wind_angle(east, north, wind_strength(east, north), course)
     speed = table.speeds[max(point.speed_index, 1)]
     standing = standing_rig(ship.rig)
     flown = flying || standing === ship.rig
