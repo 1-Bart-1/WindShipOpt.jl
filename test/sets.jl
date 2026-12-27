@@ -2710,6 +2710,27 @@ end
               for (searched, planned) in passages)
 end
 
+@testset "a planned passage records a plan of the ocean, then of each band around the path \
+          of the plan before" begin
+    passes = PlanPass[]
+    leg = forecast_route(gale_corridor, table, SyntheticWeather(), 24.0 * 31;
+        time_cost=hourly, passes)
+    bands = [pass.band for pass in passes]
+    @test issorted(bands) && unique(bands) == 0:3
+    for (before, pass) in zip(passes, passes[2:end])
+        centre = centre_index(pass.grid)
+        lat, lon = pass.grid.lat[centre, :], pass.grid.lon[centre, :]
+        nearest(node) = minimum(WindShipOpt.distance.(node.lat, node.lon, lat, lon))
+        spacing = maximum(WindShipOpt.distance.(lat[1:(end - 1)], lon[1:(end - 1)],
+            lat[2:end], lon[2:end]))
+        @test all(nearest(node) <= spacing for node in before.path)
+    end
+    @test all(any(pass.grid.open[:, stage] .&& pass.grid.lat[:, stage] .== node.lat)
+              for pass in passes for (stage, node) in enumerate(pass.path))
+    @test [point[1:2] for point in leg.path] in
+          [[(node.lat, node.lon) for node in pass.path] for pass in passes]
+end
+
 @testset "a planned passage runs from port to port and keeps off the land" begin
     mask = north_atlantic_mask()
     weather, departure = SyntheticWeather(), 24.0 * 31
@@ -3527,32 +3548,9 @@ end
     detour = WindShipOpt.route_pass(workspace, corridor, table, weather, departure, to_go,
         floatmax(); options...)
     @test detour.objective > best.objective
-    leg, limit = WindShipOpt.searched_leg(workspace, corridor, table, weather, departure,
+    leg = WindShipOpt.searched_leg(workspace, corridor, table, weather, departure,
         to_go, (prevfloat(detour.objective),); options...)
     @test leg.objective == best.objective
-    @test limit == Inf
-end
-
-@testset "a recorded search holds the path it found, the limit it kept and its states" begin
-    weather, departure = SyntheticWeather(), 24.0 * 31
-    record = SearchRecord()
-    leg = route(corridor, table, weather, departure; time_cost=hourly, record)
-    @test leg.path == route(corridor, table, weather, departure; time_cost=hourly).path
-    @test [point[1:2] for point in record.found.path] == [point[1:2] for point in leg.path]
-    @test leg.objective <= record.found.objective <= record.limit
-    @test record.limit == first(record.limits)
-    centre = centre_index(corridor)
-    @test record.estimate == record.to_go(centre, 1, 1, 0.0)
-    through = through_node(record)
-    @test through[1, centre] == record.estimate
-    laterals = [WindShipOpt.nearest_lateral(corridor, stage, point[1:2]...)
-                for (stage, point) in enumerate(record.found.path)]
-    @test all(through[stage, lateral] <= record.limit
-              for (stage, lateral) in enumerate(laterals))
-    kept = kept_states(record)
-    reached = isfinite.(record.cost)
-    @test count(kept) < count(reached)
-    @test all(any(kept[lateral, :, :, stage]) for (stage, lateral) in enumerate(laterals))
 end
 
 @testset "router settings return to those in force after a call under others" begin

@@ -676,8 +676,8 @@ passage_cost(problem, leg::Leg) = leg.objective + arrival_cost(problem, leg.dura
 """
     band_path(path, mask, problem, band)
 
-[`cheapest_path`](@ref) of `problem` in the band of the [`BandSettings`](@ref) `band` around
-`path`, as the ship really sails that.
+The [`band_grid`](@ref) of the [`BandSettings`](@ref) `band` around `path`, as the ship
+really sails that, and the [`cheapest_path`](@ref) of `problem` in it.
 """
 function band_path(path, mask, problem::PlanProblem, band)
     path = respaced(path, band.stage_spacing)
@@ -685,7 +685,19 @@ function band_path(path, mask, problem::PlanProblem, band)
     grid = band_grid(path, mask, band.row_spacing, band.half_rows)
     clock = band_clock(path, size(grid.lat, 1), band.time_step, band.half_steps)
     choice = SpeedChoice(problem.table, band.speed_stride, path, band.speed_spread)
-    return cheapest_path(grid, clock, choice, problem)
+    return grid, cheapest_path(grid, clock, choice, problem)
+end
+
+"""
+    PlanPass
+
+One plan of a [`planned_passage`](@ref): the number of its band, 0 over the whole ocean, the
+[`PlanGrid`](@ref) it chose from and the [`PlanNode`](@ref)s of the path it found.
+"""
+struct PlanPass
+    band::Int
+    grid::PlanGrid
+    path::Vector{PlanNode}
 end
 
 """
@@ -707,17 +719,18 @@ end
 
 """
     planned_passage(corridor, table, weather, departure; time_cost, arrival_by=Inf,
-                    settings=ROUTER_SETTINGS[].planner)
+                    settings=ROUTER_SETTINGS[].planner, passes=PlanPass[])
 
 The cheapest [`Leg`](@ref) found through `corridor` on the known `weather` from `departure`
 [h]: the [`cheapest_path`](@ref) over the [`ocean_grid`](@ref), then the
 [`band_path`](@ref) around it in each band, planned again up to `settings.band_rounds`
 times in all while that makes the passage cheaper to sail or sailing it costs more than
-planned. A ship the weather keeps in port plans once it can leave. Options as for
-[`route`](@ref); `nothing` where the ship can sail none.
+planned. A ship the weather keeps in port plans once it can leave. `passes` receives each
+[`PlanPass`](@ref) in turn. Options as for [`route`](@ref); `nothing` where the ship can
+sail none.
 """
 function planned_passage(corridor::Corridor, table::RouteTable, weather, departure;
-        time_cost, arrival_by=Inf, settings=ROUTER_SETTINGS[].planner)
+        time_cost, arrival_by=Inf, settings=ROUTER_SETTINGS[].planner, passes=PlanPass[])
     problem = PlanProblem(table, weather, departure, time_cost, arrival_by)
     grid, travelled = ocean_grid(corridor, settings)
     clock = ocean_clock(travelled, table, problem.prices, problem.arrival_by, settings)
@@ -728,12 +741,14 @@ function planned_passage(corridor::Corridor, table::RouteTable, weather, departu
     best = sailed(path, problem)
     wait = isnothing(best) ? 0.0 : first(best.held)
     wait > 0 && return delayed(planned_passage(corridor, table, weather, departure + wait;
-            time_cost, arrival_by=arrival_by - wait, settings), wait, problem)
-    for band in settings.bands
+            time_cost, arrival_by=arrival_by - wait, settings, passes), wait, problem)
+    push!(passes, PlanPass(0, grid, path))
+    for (number, band) in enumerate(settings.bands)
         for _ in 1:settings.band_rounds
-            found = band_path(path, corridor.mask, problem, band)
+            grid, found = band_path(path, corridor.mask, problem, band)
             isnothing(found) && break
             path, planned_cost = found
+            push!(passes, PlanPass(number, grid, path))
             leg = sailed(path, problem)
             path = retimed(path, leg)
             cost, least_cost = passage_cost(problem, leg), passage_cost(problem, best)
