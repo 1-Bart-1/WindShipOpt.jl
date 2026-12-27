@@ -6,6 +6,18 @@ The paper describes the router's method and the approximations that change its a
 
 The router needs the fuel power of the ship models millions of times, so `PerformanceTable` in `src/performance.jl` solves each rig's best setting once per cell and the router reads the result: over speed through the water, true wind speed at 10 m height, true wind angle and the waves' added resistance, with the rig at its best setting and, for a kite, stowed. The heave and pitch of the launch mast behind the kite's extra launch wind in a sea are tabulated the same way, per metre of significant wave height over speed, peak period and heading. The grids are the paper's; they are the only way the tables change a result.
 
+## The planner of known weather
+
+With perfect foresight, which is every result but the forecast result, `planned_passage` in `src/planner.jl` finds a passage. It runs the same kind of backward programme three times over: once over the whole ocean on a coarse grid, then in two bands around the path found, each narrower and finer than the one before, and then along the last path alone at every speed. The passage it returns is then sailed and costed by the same simulation as every other leg, so its cost never rests on the plan's shortcuts. What makes it fast:
+
+- **Rates at the nodes.** The cost per hour of each course and speed is read once at each node and hour, and an edge costs the mean of its two ends. The search below samples the weather along each edge again for every speed and time it leaves at, and there spends nearly all its time.
+- **Fuel from a table of engine output.** `EngineOutputs` holds what the engines must make at each speed, stored so that all the speeds at one place and hour are read together. It interpolates the output instead of the thrust.
+- **A backward programme.** Values are kept on fixed hours and read between them, so there are no states to store, sort or prune.
+
+An edge read only at its ends can miss a patch of storm in the middle that no speed gets through: the ship then holds there, and pays for it. With stages 120 nmi apart over the ocean and 45 nmi in the second band, the 140 m e-ammonia ship with a 3,200 m² kite held on 3 of 24 legs between Rotterdam and New York, and its passages cost 7.6 % more on average than the best found by any setting. With 60 and 22.5 nmi, those in use, it held on none and they cost 1.6 % more, for 40 % more computing time.
+
+The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
+
 ## Skipping states by the cost to go
 
 A coarser backward programme (`CostToGo` in `src/routing.jl`) estimates the cost from each node and aloft state to the destination on time knots 24 h apart. The forward programme skips any state or edge whose cost so far plus this estimate exceeds the estimate at departure by more than 3 %, repeats at 6 % if its best passage ends above that limit or it finds none, and then searches all states. The paper states the rule and its measured effect on the savings. How the settings were chosen:
@@ -50,7 +62,7 @@ Of the grids that meet the paper's standard (each rig's saving within 3 points o
 
 Routing the three ships of the development case on 4 threads, a process holds 2.4 GB at the end, 1.0 GB of it weather and libraries shared with other processes, against 5.8 GB with the states held whole and the components computed in each process.
 
-## Where one round trip's time goes
+## Where the time of a round trip by the search goes
 
 Profiled warm on one thread on 22 November 2026, one round trip of the development case takes 8 to 10 s with rotors and 17 to 24 s with a kite, by departure. Half of it is the final pass along the path found, which tries every speed on time bins of a quarter hour, and the search and the cost to go take about a quarter each. In all three the time goes to the points sampled along the edges. Interpolating the weather and setting the sea state on the edge's course takes 35 to 40 % of the round trip, and finding the speed the engines hold at each point 35 % with rotors and 45 % with a kite. A speed the engines cannot hold is tried from the commanded speed down, 2.0 speeds per point on average with rotors and 3.7 with a kite. The weather reads are bound by arithmetic, not by memory: points near the last one, as the router reads them, take 170 ns for wind and waves, against 370 ns at random points, so storing the variables of a cell side by side would gain little. The lookup of the performance table already works on its four values at once.
 

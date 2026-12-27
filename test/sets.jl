@@ -3846,7 +3846,7 @@ end
             [WindShipOpt.UnpoweredCells(fill(false, size(marks.cells)),
                  fill(false, size(marks.planes)), fill(false, size(marks.planes)),
                  marks.resisting_waves)
-             for marks in route_table.unpowered])
+             for marks in route_table.unpowered], route_table.outputs)
         centre, straight = centre_index(corridor), WindShipOpt.MAX_LATERAL_STEP + 1
         samples = [WindShipOpt.EdgeSample(route_table.table, weather, corridor, stage,
                        centre, straight, 0.5, departure)
@@ -6117,13 +6117,13 @@ kite_trip = round_trip(Ship(kite_design, assumptions; route=:caribbean),
 end
 
 @testset "a kite routed at half its canopy life costs no more than its route at the \
-          full life costed at half" begin
+          full life costed at half, over a year's departures" begin
     shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
-    departure = [24.0 * 241]
+    departures = monthly_departures[1:2:end]
     found = round_trip(Ship(kite_design, assumptions; route=:caribbean), corridors...,
-        SyntheticWeather(), departure, assumptions)
+        SyntheticWeather(), departures, assumptions)
     again = round_trip(Ship(kite_design, shorter; route=:caribbean), corridors...,
-        SyntheticWeather(), departure, shorter)
+        SyntheticWeather(), departures, shorter)
     case = (; design=kite_design, assumptions=shorter, route=:caribbean, corridors)
     @test again.cost_per_tonne_km <= PaperData.changed_cost(case, found)
 end
