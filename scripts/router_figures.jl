@@ -191,7 +191,7 @@ plan_names = ["ocean_plan", "wide_band", "narrow_band"]
 plan_colours = style_colour.(plan_names)
 
 "diameters [pt] of the nodes of the plans of [`plan_names`](@ref) on the zoomed map"
-plan_dots = [3.2, 2.4, 1.6]
+plan_dots = [3.6, 3.0, 2.2]
 
 "colour of the hours a kite flies along a passage"
 flight_shade = (palette[1], 0.25)
@@ -254,7 +254,7 @@ the edges of the first plan and the wind met; and its [`draw_passage!`](@ref) wi
 function router_panels!(positions, case; window, titles)
     overview = map_axis(positions.overview, ocean_limits(case), titles.overview)
     overview.xticks = WilkinsonTicks(4)
-    draw_plans!(overview, case; dots=[1.1, 1.3, 0.9])
+    draw_plans!(overview, case; dots=[1.2, 1.6, 1.4])
     west, east, south, north = window
     poly!(overview, Rect2f(west, south, east - west, north - south); color=:transparent,
         strokecolor=window_colour, strokewidth=line_width)
@@ -352,23 +352,22 @@ map_height(limits) = (limits[4] - limits[3]) / (limits[2] - limits[1])
     router_figure()
 
 The [`router_panels!`](@ref) of the [`router_case`](@ref): the overview of its plans beside
-the legend and the key of the wind arrows, the zoom into 13° by 5° around where the passage
+the legend and the key of the wind arrows, the zoom into 14° by 5° around where the passage
 stands after 8 days across the page, and speed and wind beneath them on one time axis.
 """
 function router_figure()
     case = router_case()
-    window = window_around(last(case.plans).path, 8 * 24; width=13, height=5)
-    figure = Figure(size=(page_width, 625))
+    window = window_around(last(case.plans).path, 8 * 24; width=14, height=5)
+    figure = Figure(size=(page_width, 595))
     top = GridLayout(figure[1, 1])
     zoom = router_panels!((; overview=top[1:2, 1], zoom=figure[2, 1], speed=figure[3, 1],
             wind=figure[4, 1]), case; window,
         titles=(; overview="(a) the three plans",
             zoom="(b) their nodes near the passage",
             speed="(c) speed held", wind="(d) wind met at 10 m height"))
-    Legend(top[1, 2], router_legend_entries()...; valign=:top,
-        halign=:left)
+    Legend(top[1, 2], router_legend_entries()...; valign=:top, halign=:left)
     key = met_wind_key!(top[2, 2], met_wind_scale)
-    rowsize!(figure.layout, 1, Fixed(150))
+    rowsize!(figure.layout, 1, Fixed(145))
     rowsize!(figure.layout, 2, Aspect(1, map_height(window)))
     foreach(row -> rowsize!(figure.layout, row, Fixed(42)), 3:4)
     Makie.colorbuffer(figure)

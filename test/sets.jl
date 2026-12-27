@@ -6668,9 +6668,9 @@ end
 
 @testset "the router's bias on a mean over routes is the weighted mean of the routes'" begin
     cells = [(; route="houston"), (; route="tubarao")]
-    houston, tubarao = PaperData.kite_gap_biases["houston"], PaperData.kite_gap_biases["tubarao"]
+    houston, tubarao = (PaperData.kite_gap_biases[cell.route] for cell in cells)
     @test PaperData.kite_gap_bias(cells, [3.0, 1.0]) ≈ (3houston + tubarao) / 4
-    @test keys(PaperData.kite_gap_biases) == Set(string.(PaperData.route_names))
+    @test keys(PaperData.kite_gap_biases) == Set(string.(keys(WindShipOpt.COASTAL_PATHS)))
 end
 
 @testset "a fleet's cost goes to the clear leader, or to level within the error" begin
