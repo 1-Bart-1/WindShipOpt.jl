@@ -25,9 +25,8 @@ import {
   type RouteWinds,
 } from "./passages";
 import { useJson } from "../load";
-import { position, type Grid } from "../grid/grid";
-import { excessColour, type NodeSearch } from "../grid/search";
-import { figureColours } from "../paper";
+import type { Grid } from "../grid/grid";
+import { planColour, planNodes, type LegPlans } from "../grid/plans";
 import { NMI_PER_RADIAN, windowOutline, type WindowExtent } from "./routerView";
 import { Select } from "../Select";
 import type { Cameras } from "./scene";
@@ -169,24 +168,19 @@ export function SceneFrame({ title, aspect, shown, children }: { title: string; 
   );
 }
 
-/** What the globe draws of the router: the corridor it searched on `grid`, as `search` holds it, and the frame of its window of `extent`. */
+/** What the globe draws of the router: the nodes of its `plans`, the first over `grid`, and the frame of its window of `extent`. */
 export interface GlobeRouter {
   grid: Grid;
-  search?: NodeSearch;
+  plans: LegPlans;
   extent?: WindowExtent;
 }
 
-/** The nodes of `router`'s corridor the search reached, coloured as the paper's figure of the router colours them. */
-function corridorPoints({ grid, search }: GlobeRouter) {
-  if (!search) return undefined;
-  return search.level.flatMap((level, node) => {
-    if (level === "unreached") return [];
-    const [lon, lat] = position(grid, node);
-    const colour = level === "pruned" ? figureColours.pruned : level === "unestimated" ? figureColours.unestimated
-      : excessColour(search.excess[node], search.bottom, search.top);
-    return [{ lat, lon, colour }];
-  });
-}
+/** The nodes of `router`'s plans, in their colours of the paper's figure of the router. */
+const planPoints = ({ grid, plans }: GlobeRouter) =>
+  planNodes(grid, plans).flatMap(({ name, places }) => places.map(([lon, lat]) => ({ lat, lon, colour: planColour(name) })));
+
+/** Width [nmi] of a node on the globe. */
+const GLOBE_NODE = 16;
 
 /** How a 3D view of the page is drawn: for a video while `recording`, starting from the view `cameras` keep, which it keeps current otherwise. */
 interface SceneRecording {
@@ -196,7 +190,7 @@ interface SceneRecording {
 
 /**
  * The globe of `leg` and its `baseline` in the wind `field`, the ship at the cursor of `timeline`, and where given the
- * corridor the `router` searched and its window.
+ * nodes the `router` planned on and its window.
  */
 export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recording = false, cameras }: SceneRecording & {
   leg?: Leg; baseline?: Leg; rig: PassageDesign["rig"]; field?: RouteWinds["winds"][number]; timeline: Timeline; router?: GlobeRouter;
@@ -213,8 +207,8 @@ export function GlobeCanvas({ leg, baseline, rig, field, timeline, router, recor
   }, [leg, baseline, rig]);
   useEffect(() => { scene.current?.showWinds(field ?? undefined); update(); }, [field]);
   useEffect(() => {
-    scene.current?.showCorridor(router && corridorPoints(router), router ? (0.8 * router.grid.stage_spacing) / NMI_PER_RADIAN : 0);
-  }, [router?.grid, router?.search]);
+    scene.current?.showNodes(router && planPoints(router), GLOBE_NODE / NMI_PER_RADIAN);
+  }, [router?.grid, router?.plans]);
   useEffect(update, [router?.extent]);
   useEffect(() => {
     let frame = 0;

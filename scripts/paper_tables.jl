@@ -2163,13 +2163,12 @@ end
     goal_numbers()
 
 Name and text of the goals the abstracts state: canopy life and the canopy price with its
-range; of the
-[`kite_gap_bias`](@ref); and of the `DRAFT_SPREAD` of a draft result [points].
+range; the range over the routes of the [`kite_gap_biases`](@ref); and of the `DRAFT_SPREAD` of a draft result [points].
 """
 function goal_numbers()
     return ["CanopyLifeGoal" => @sprintf("\\num{%.0f}", assumptions[:canopy_life]),
         "CanopyPrice" => estimate_text(reference_canopy_price(assumptions)),
-        "KiteGapBias" => @sprintf("%.1f", kite_gap_bias),
+        "KiteGapBias" => value_range(values(kite_gap_biases), one_decimal),
         ("DraftSpread" * uppercasefirst(string(part)) => one_decimal(spread)
          for (part, spread) in pairs(DRAFT_SPREAD))...]
 end

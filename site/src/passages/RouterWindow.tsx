@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { geoPath, type GeoPermissibleObjects, type GeoProjection } from "d3-geo";
 import { feature } from "topojson-client";
-import { formatCount, kindOf, optionsFrom, position, routesThrough, trackNodes, type Edge, type Grid, type GridData } from "../grid/grid";
-import { EXCESS_CEILING, excessColour, windsAt, type NodeSearch } from "../grid/search";
+import { edgesFrom, formatCount, position, routesThrough, type Edge, type Grid, type GridData } from "../grid/grid";
+import { firstPath, planColour, planNodes, PLANS, windsAt, type LegPlans, type PlanNodes } from "../grid/plans";
 import { useJson } from "../load";
 import { figureStyle } from "../paper";
 import { stateAt, type Leg, type Timeline } from "./passages";
@@ -18,6 +18,15 @@ const { colours, sizes, labels, router } = figureStyle;
 const PX = 4 / 3;
 
 type LandTopology = Parameters<typeof feature>[0] & { objects: { land: never } };
+
+/** The colour of a picked node and the passages through it. */
+const PICKED = colours.accent;
+
+/** Radius [px] of a node of each plan, the largest first. */
+const NODE_RADIUS = { ocean_plan: 3, wide_band: 2.2, narrow_band: 1.5 };
+
+/** Stages and rows of the first plan between two wind arrows. */
+const WIND_EVERY = 2;
 
 /** The land at 1:50 million, loaded once it is first drawn. */
 let land: Promise<GeoPermissibleObjects> | undefined;
@@ -40,10 +49,10 @@ function useSize(box: React.RefObject<HTMLElement | null>) {
 }
 
 interface RouterWindowProps {
+  /** the grid of the first plan */
   grid: Grid;
   leg: Leg;
-  /** what the router's search held at each node, where the run recorded it */
-  search?: NodeSearch;
+  plans: LegPlans;
   extent: WindowExtent;
   timeline: Timeline;
   /** whether the replay runs; a node can be picked only while it does not */
@@ -55,11 +64,11 @@ interface RouterWindowProps {
 }
 
 /**
- * The router's corridor around the ship as it sails `leg`, as in panel (b) of the paper's figure of the router: over the next
- * `WINDOW_HOURS` of the passage, every water node coloured by what the search found there, the edges allowed from each node of
- * the passage, the passage and the 10 m wind it met; while paused, a picked node shows every passage allowed through it.
+ * The router's plans around the ship as it sails `leg`, as in panel (b) of the paper's figure of the router: over the next
+ * `WINDOW_HOURS` of the passage, the nodes of each plan, the first plan's path and the edges it could take, the passage and
+ * the 10 m wind it met; while paused, a picked node of the first plan shows every passage that plan could take through it.
  */
-export function RouterWindow({ grid, leg, search, extent, timeline, playing, onAspect, ends }: RouterWindowProps) {
+export function RouterWindow({ grid, leg, plans, extent, timeline, playing, onAspect, ends }: RouterWindowProps) {
   const box = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(box);
   const hours = useTimeline(timeline, () => timeline.hours);
@@ -70,8 +79,8 @@ export function RouterWindow({ grid, leg, search, extent, timeline, playing, onA
   useEffect(() => { if (playing) setPicked(undefined); }, [playing]);
   useEffect(() => setPicked(undefined), [leg]);
 
-  const points = useMemo(() => leg.columns.lat.map((lat, k) => [leg.columns.lon[k] / 100, lat / 100] as [number, number]), [leg]);
-  const path = useMemo(() => trackNodes(grid, points), [grid, points]);
+  const nodes = useMemo(() => planNodes(grid, plans), [grid, plans]);
+  const path = useMemo(() => firstPath(grid, plans), [grid, plans]);
   const through = useMemo(() => (picked === undefined ? undefined : routesThrough(grid, picked)), [grid, picked]);
 
   const scale = Math.min(width / (2 * extent.halfWidth), height / (2 * extent.halfHeight));
@@ -82,15 +91,14 @@ export function RouterWindow({ grid, leg, search, extent, timeline, playing, onA
     <figure className="flex h-full flex-col gap-1">
       <div ref={box} className="relative min-h-0 flex-1">
         {projection && (
-          <WindowMap grid={grid} leg={leg} search={search} projection={projection} scale={scale} width={width} height={height}
+          <WindowMap grid={grid} leg={leg} nodes={nodes} projection={projection} scale={scale} width={width} height={height}
             path={path} hours={hours} landShape={landShape} picked={picked} through={through?.edges}
             onPick={playing ? undefined : setPicked} />
         )}
       </div>
       <figcaption className="grid gap-1 text-[11px] leading-tight">
-        <WindowLegend search={search} winds={Boolean(leg.wind)} />
-        {search && <ExcessBar search={search} />}
-        <PickedNode grid={grid} search={search} node={picked} count={through?.count} playing={playing} ends={ends} />
+        <WindowLegend winds={Boolean(leg.wind)} />
+        <PickedNode grid={grid} node={picked} count={through?.count} playing={playing} ends={ends} />
       </figcaption>
     </figure>
   );
@@ -99,7 +107,7 @@ export function RouterWindow({ grid, leg, search, extent, timeline, playing, onA
 interface WindowMapProps {
   grid: Grid;
   leg: Leg;
-  search?: NodeSearch;
+  nodes: PlanNodes[];
   projection: GeoProjection;
   scale: number;
   width: number;
@@ -112,26 +120,22 @@ interface WindowMapProps {
   onPick?: (node: number) => void;
 }
 
-/** The map of the router's window: land, nodes, the edges from the passage's nodes, the passage, the wind and the ship. */
-function WindowMap({ grid, leg, search, projection, scale, width, height, path, hours, landShape, picked, through, onPick }: WindowMapProps) {
+/** The map of the router's window: land, the nodes of each plan, the first plan's path and edges, the passage, the wind and the ship. */
+function WindowMap({ grid, leg, nodes, projection, scale, width, height, path, hours, landShape, picked, through, onPick }: WindowMapProps) {
   const place = (node: number) => projection(position(grid, node));
   const inside = ([x, y]: [number, number], room = 0) => x >= -room && x <= width + room && y >= -room && y <= height + room;
-  const stages = stagesInView(grid, path, projection, width, height);
-  const nodes: { node: number; x: number; y: number }[] = [];
-  for (let stage = stages[0]; stage <= stages[1]; stage++)
-    for (let node = stage * grid.laterals; node < (stage + 1) * grid.laterals; node++) {
-      if (kindOf(grid, node) !== "w") continue;
-      const point = place(node);
-      if (point && inside(point)) nodes.push({ node, x: point[0], y: point[1] });
-    }
-  const shown = new Set(nodes.map((entry) => entry.node));
+  const dots = nodes.map(({ name, places }) => ({ name, points: places.map((each) => projection(each)).filter((point) => point && inside(point)) as [number, number][] }));
+  const shown = [...grid.kind].flatMap((kind, node) => {
+    const point = kind === "w" ? place(node) : null;
+    return point && inside(point) ? [{ node, x: point[0], y: point[1] }] : [];
+  });
+  const visible = new Set(shown.map((entry) => entry.node));
   const segment = (edge: Edge) => {
     const [from, to] = [place(edge.from), place(edge.to)];
     return from && to ? `M${from[0]},${from[1]}L${to[0]},${to[1]}` : "";
   };
-  const fans = path.filter((node) => shown.has(node)).flatMap((node) => optionsFrom(grid, node, leg.direction));
-  const picks = (through ?? []).filter((edge) => shown.has(edge.from) || shown.has(edge.to));
-  const dot = Math.min(0.4 * grid.lateral_spacing * scale, 4);
+  const drawn = (edges: Edge[]) => edges.filter((edge) => visible.has(edge.from) || visible.has(edge.to)).map(segment).join("");
+  const steps = path.slice(1).map((to, stage) => ({ from: path[stage], to }));
   const state = stateAt(leg, hours);
   const ship = projection([state.lon, state.lat]);
 
@@ -139,43 +143,27 @@ function WindowMap({ grid, leg, search, projection, scale, width, height, path, 
     if (!onPick) return;
     const frame = event.currentTarget.getBoundingClientRect();
     const [x, y] = [event.clientX - frame.left, event.clientY - frame.top];
-    const nearest = nodes.reduce((best, entry) => (Math.hypot(entry.x - x, entry.y - y) < Math.hypot(best.x - x, best.y - y) ? entry : best), nodes[0]);
+    const nearest = shown.reduce((best, entry) => (Math.hypot(entry.x - x, entry.y - y) < Math.hypot(best.x - x, best.y - y) ? entry : best), shown[0]);
     if (nearest && Math.hypot(nearest.x - x, nearest.y - y) < 16) onPick(nearest.node);
   };
 
   return (
     <svg width={width} height={height} className={`absolute inset-0 border-2 ${onPick ? "cursor-pointer" : ""}`} style={{ borderColor: colours.accent }}
-      onPointerDown={pick} role="img" aria-label="The router's corridor over the next day of the passage: its nodes coloured by what the search found, the edges allowed from the passage's nodes, the passage and the wind it met">
+      onPointerDown={pick} role="img" aria-label="The router's plans over the next day of the passage: the nodes of each, the path of the first and the edges it could take, the passage and the wind it met">
       <rect width={width} height={height} fill="#ffffff" />
       {landShape && <path d={geoPath(projection)(landShape) ?? ""} fill="var(--brand-paper-deep)" stroke="var(--brand-ink)" strokeOpacity={0.4} strokeWidth={sizes.rule * PX} />}
-      <path d={fans.map(segment).join("")} stroke={colours.guide} strokeWidth={sizes.dimension * PX} fill="none" />
-      <path d={picks.map(segment).join("")} stroke={colours.purple} strokeOpacity={0.6} strokeWidth={sizes.dimension * PX} fill="none" />
-      {nodes.map(({ node, x, y }) => <NodeMark key={node} level={search?.level[node]} excess={search?.excess[node]} search={search} x={x} y={y} dot={dot} />)}
+      <path d={drawn(path.flatMap((node) => edgesFrom(grid, node)))} stroke={colours.guide} strokeWidth={sizes.dimension * PX} fill="none" />
+      <path d={drawn(through ?? [])} stroke={PICKED} strokeOpacity={0.6} strokeWidth={sizes.dimension * PX} fill="none" />
+      {dots.map(({ name, points }) => points.map(([x, y], k) => <circle key={`${name}${k}`} cx={x} cy={y} r={NODE_RADIUS[name]} fill={planColour(name)} />))}
+      <path d={drawn(steps)} stroke={colours.ocean_plan} strokeWidth={sizes.line * PX} fill="none" />
       <Track leg={leg} projection={projection} />
-      {leg.wind && <WindArrows grid={grid} leg={leg} stages={stages} place={place} length={(leg.wind.rows * grid.lateral_spacing * scale) / router.arrow_wind} inside={inside} />}
-      {picked !== undefined && shown.has(picked) && (
-        <circle cx={place(picked)![0]} cy={place(picked)![1]} r={dot + 3} fill="none" stroke={colours.purple} strokeWidth={2 * sizes.line * PX} />
+      {leg.wind && <WindArrows grid={grid} leg={leg} place={place} length={(WIND_EVERY * grid.lateral_spacing * scale) / router.arrow_wind} inside={inside} />}
+      {picked !== undefined && visible.has(picked) && (
+        <circle cx={place(picked)![0]} cy={place(picked)![1]} r={NODE_RADIUS.ocean_plan + 3} fill="none" stroke={PICKED} strokeWidth={2 * sizes.line * PX} />
       )}
       {ship && <circle cx={ship[0]} cy={ship[1]} r={4} fill="var(--brand-ink)" stroke="#ffffff" strokeWidth={1.5} />}
     </svg>
   );
-}
-
-/** The first and last stage of `grid` with a node within the map, from the stages of the passage's nodes. */
-function stagesInView(grid: Grid, path: number[], projection: GeoProjection, width: number, height: number): [number, number] {
-  const near = path.filter((node) => {
-    const point = projection(position(grid, node));
-    return point && point[0] > -width && point[0] < 2 * width && point[1] > -height && point[1] < 2 * height;
-  }).map((node) => Math.floor(node / grid.laterals));
-  return near.length ? [Math.max(Math.min(...near) - 2, 0), Math.min(Math.max(...near) + 2, grid.stages - 1)] : [0, -1];
-}
-
-/** A node, as the paper's figure draws it: coloured by its excess where kept, dark where kept with no estimate, open where pruned, small where not reached. */
-function NodeMark({ level, excess, search, x, y, dot }: { level?: string; excess?: number; search?: NodeSearch; x: number; y: number; dot: number }) {
-  if (!search || level === "unreached") return <circle cx={x} cy={y} r={search ? dot / 2 : dot} fill={colours.unreached} />;
-  if (level === "pruned") return <circle cx={x} cy={y} r={dot} fill="none" stroke={colours.pruned} strokeWidth={Math.max(sizes.node_outline * PX, 0.75)} />;
-  const fill = level === "unestimated" ? colours.unestimated : excessColour(excess!, search.bottom, search.top);
-  return <circle cx={x} cy={y} r={dot} fill={fill} />;
 }
 
 /** The passage, twice as wide in the kite's colour where the kite flies. */
@@ -191,18 +179,17 @@ function Track({ leg, projection }: { leg: Leg; projection: GeoProjection }) {
   );
 }
 
-/** Arrows of the wind the passage met at the nodes of `stages`, each `length` px per m/s, those whose tip stays on the map. */
-function WindArrows({ grid, leg, stages, place, length, inside }: {
+/** Arrows of the wind the passage met at every `WIND_EVERY`-th node of the first plan, each `length` px per m/s, those whose tip stays on the map. */
+function WindArrows({ grid, leg, place, length, inside }: {
   grid: Grid;
   leg: Leg;
-  stages: [number, number];
   place: (node: number) => [number, number] | null;
   length: number;
   inside: (point: [number, number]) => boolean;
 }) {
   const head = sizes.arrow_length * PX;
   const half = (sizes.arrow_width * PX) / 2;
-  const arrows = windsAt(grid, leg.wind!, stages[0], stages[1]).flatMap(({ node, east, north }) => {
+  const arrows = windsAt(grid, leg.wind!, WIND_EVERY).flatMap(({ node, east, north }) => {
     const from = place(node);
     const speed = Math.hypot(east, north);
     if (!from || speed === 0) return [];
@@ -216,30 +203,28 @@ function WindArrows({ grid, leg, stages, place, length, inside }: {
 }
 
 /** A legend swatch of `kind`. */
-function Swatch({ kind, colour }: { kind: "line" | "wide" | "dot" | "ring" | "small" | "arrow"; colour: string }) {
+function Swatch({ kind, colour }: { kind: "line" | "wide" | "thin" | "arrow"; colour: string }) {
   return (
     <svg width={18} height={10} className="mr-1 inline-block align-middle" aria-hidden>
       {kind === "line" && <line x1={1} x2={17} y1={5} y2={5} stroke={colour} strokeWidth={sizes.line * PX} />}
+      {kind === "thin" && <line x1={1} x2={17} y1={5} y2={5} stroke={colour} strokeWidth={sizes.dimension * PX} />}
       {kind === "wide" && <line x1={1} x2={17} y1={5} y2={5} stroke={colour} strokeWidth={2 * sizes.line * PX} />}
-      {kind === "dot" && <circle cx={9} cy={5} r={3.5} fill={colour} />}
-      {kind === "ring" && <circle cx={9} cy={5} r={3.5} fill="none" stroke={colour} />}
-      {kind === "small" && <circle cx={9} cy={5} r={1.75} fill={colour} />}
       {kind === "arrow" && <path d="M1,5L12,5M17,5L12,2.5L12,7.5Z" stroke={colour} fill={colour} strokeWidth={sizes.rule * PX} />}
     </svg>
   );
 }
 
-/** What the map draws, each with its mark, of the kinds of node only those `search` holds. */
-function WindowLegend({ search, winds }: { search?: NodeSearch; winds: boolean }) {
-  const has = (level: string) => search?.level.includes(level as never) ?? false;
+/** What the map draws, each with its mark. */
+function WindowLegend({ winds }: { winds: boolean }) {
   const entries: [string, React.ReactNode, boolean][] = [
+    ...PLANS.map((name): [string, React.ReactNode, boolean] => [labels[name], (
+      <svg width={12} height={10} className="mr-1 inline-block align-middle" aria-hidden><circle cx={6} cy={5} r={NODE_RADIUS[name]} fill={planColour(name)} /></svg>
+    ), true]),
+    [labels.first_path, <Swatch kind="line" colour={colours.ocean_plan} />, true],
+    [labels.edges, <Swatch kind="thin" colour={colours.guide} />, true],
     [labels.passage, <Swatch kind="line" colour="#000000" />, true],
     [labels.flying, <Swatch kind="wide" colour={colours.kite} />, true],
-    [labels.edges, <Swatch kind="line" colour={colours.guide} />, true],
     [labels.met_wind, <Swatch kind="arrow" colour={colours.wind} />, winds],
-    [labels.unestimated, <Swatch kind="dot" colour={colours.unestimated} />, has("unestimated")],
-    [labels.pruned, <Swatch kind="ring" colour={colours.pruned} />, has("pruned")],
-    [labels.unreached, <Swatch kind="small" colour={colours.unreached} />, has("unreached")],
   ];
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-0.5">
@@ -248,38 +233,15 @@ function WindowLegend({ search, winds }: { search?: NodeSearch; winds: boolean }
   );
 }
 
-/** The colour bar of the excess, as in the paper's figure: the theme's map on a square-root scale with round ticks. */
-function ExcessBar({ search }: { search: NodeSearch }) {
-  const share = (value: number) => Math.sqrt((value - search.bottom) / (search.top - search.bottom));
-  const ticks = router.excess_ticks.filter((tick) => tick >= search.bottom && tick <= search.top);
-  return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2">
-      <span>{labels.excess}</span>
-      <div className="relative mb-3 h-2.5" style={{ background: `linear-gradient(to right, ${figureStyle.colour_maps.excess.join(", ")})` }}>
-        {ticks.map((tick) => (
-          <span key={tick} className="absolute top-full -translate-x-1/2 font-mono text-[10px]" style={{ left: `${100 * share(tick)}%` }}>{tick}</span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** What the search found at the picked `node`, and how many passages the grid allows through it, or how to pick one. */
-function PickedNode({ grid, search, node, count, playing, ends }: { grid: Grid; search?: NodeSearch; node?: number; count?: number; playing: boolean; ends: [string, string] }) {
+/** How many passages the first plan could take through the picked `node`, or how to pick one. */
+function PickedNode({ grid, node, count, playing, ends }: { grid: Grid; node?: number; count?: number; playing: boolean; ends: [string, string] }) {
   if (node === undefined)
-    return <p className="screen-only text-ink-light">{playing ? "Pause to pick a node." : "Click a node to see every passage the router allowed through it."}</p>;
+    return <p className="screen-only text-ink-light">{playing ? "Pause to pick a node." : "Click a node of the first plan to see every passage it could take through it."}</p>;
   const [lon, lat] = position(grid, node);
   const where = `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
-  const excess = search?.excess[node] ?? NaN;
-  const found = !search ? "" : {
-    unreached: "the search never reached it",
-    pruned: "the search reached it but pruned it, every passage through it estimated above its limit",
-    unestimated: "the search kept it but has no estimate of the cost onward",
-    kept: `the router estimated the best passage through it to cost ${excess >= EXCESS_CEILING ? "at least " : ""}${excess.toFixed(1)} % more than the one it found`,
-  }[search.level[node]];
   return (
     <p>
-      <span className="font-semibold">Node at {where}</span>{found && `: ${found}`}. <PowerOfTen text={formatCount(count ?? 0)} /> passages from {ends[0]} to {ends[1]} through it, drawn in purple.
+      <span className="font-semibold">Node at {where}</span>: <PowerOfTen text={formatCount(count ?? 0)} /> passages from {ends[0]} to {ends[1]} the first plan could take through it, drawn in orange.
     </p>
   );
 }

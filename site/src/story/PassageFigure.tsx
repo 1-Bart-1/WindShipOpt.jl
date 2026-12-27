@@ -5,13 +5,13 @@ import { useMemo, useState } from "react";
 import { Commit } from "../Commit";
 import { figureColours, figureStyle } from "../paper";
 import type { Grid } from "../grid/grid";
-import type { NodeSearch } from "../grid/search";
 import { Panels } from "../passages/Panels";
 import { GlobeCanvas, SceneFrame, ShipViews, useTimeline } from "../passages/PassageView";
 import { firstPattern, rigColour, rigNoun, stateAt, type Leg, type PassageDesign, type PassageIndex, type RouteWinds, type Timeline } from "../passages/passages";
 import { RouterWindow } from "../passages/RouterWindow";
 import { WINDOW_HOURS, windowExtent } from "../passages/routerView";
 import type { Cameras } from "../passages/scene";
+import { Missing } from "./Section";
 
 export interface PassageFigureProps {
   leg: Leg;
@@ -20,9 +20,8 @@ export interface PassageFigureProps {
   design: PassageDesign;
   /** the wind the passage left in */
   field?: RouteWinds["winds"][number];
-  /** the router's grid of the route, where the run exported it, and what its search held at each node */
+  /** the grid of the router's first plan, where the run exported it with the leg's plans */
   grid?: Grid;
-  search?: NodeSearch;
   /** the route's ends in the order sailed */
   ends: [string, string];
   timeline: Timeline;
@@ -35,26 +34,28 @@ export interface PassageFigureProps {
 }
 
 /** A routed passage: the router's map around the ship, the globe, the ship and its rig, and the passage's speed panels, on one time cursor. */
-export function PassageFigure({ leg, baseline, design, field, grid, search, ends, timeline, playing, wide, recording, cameras }: PassageFigureProps) {
+export function PassageFigure({ leg, baseline, design, field, grid, ends, timeline, playing, wide, recording, cameras }: PassageFigureProps) {
   const [aspect, setAspect] = useState(1);
+  const { plans } = leg;
+  const router = useMemo(() => grid && plans && { grid, plans }, [grid, plans]);
   const extent = useMemo(() => windowExtent(leg, aspect), [leg, aspect]);
   return (
     <div className={`grid gap-3 ${wide ? "min-h-0 flex-1 grid-cols-2" : "shrink-0"}`}>
-      <SceneFrame title="The router near the ship" aspect={wide ? "h-full min-h-[300px]" : "h-[50svh]"} shown={Boolean(grid)}>
-        {grid && (
+      <SceneFrame title="The router near the ship" aspect={wide ? "h-full min-h-[300px]" : "h-[50svh]"} shown>
+        {router ? (
           <div className="h-full px-3 pb-2 pt-9">
-            <RouterWindow grid={grid} leg={leg} search={search} extent={extent} timeline={timeline} playing={playing}
+            <RouterWindow {...router} leg={leg} extent={extent} timeline={timeline} playing={playing}
               onAspect={setAspect} ends={ends} />
           </div>
-        )}
+        ) : <div className="px-3 pt-9"><Missing>This run did not record how the router planned the passage.</Missing></div>}
       </SceneFrame>
       <div className="flex min-h-0 flex-col gap-3">
         <div className={`grid gap-3 ${wide ? "min-h-[130px] flex-1 grid-cols-2" : ""}`}>
           <SceneFrame title="The passage" aspect={wide ? "h-full" : "h-[55svh]"} shown>
             <GlobeCanvas leg={leg} baseline={baseline} rig={design.rig} field={field} timeline={timeline}
-              router={grid && { grid, search, extent }} recording={recording} cameras={cameras} />
+              router={router && { ...router, extent }} recording={recording} cameras={cameras} />
             <Clock timeline={timeline} />
-            <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(field)} window={Boolean(grid)} />
+            <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(field)} window={Boolean(router)} />
           </SceneFrame>
           <SceneFrame title="Ship and rig" aspect={wide ? "h-full" : "h-[40svh]"} shown>
             <ShipViews design={design} stateOf={(hours) => stateAt(leg, hours)} firstPattern={firstPattern(leg)} timeline={timeline}
@@ -63,7 +64,7 @@ export function PassageFigure({ leg, baseline, design, field, grid, search, ends
         </div>
         <div className="panel py-2">
           <Panels leg={leg} baseline={baseline} colour={rigColour(design.rig)} timeline={timeline} panelHeight={wide ? 44 : 80}
-            windowHours={grid && WINDOW_HOURS} />
+            windowHours={router && WINDOW_HOURS} />
         </div>
       </div>
     </div>

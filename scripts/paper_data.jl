@@ -1291,11 +1291,18 @@ cheapest_row(table, class, route, drive, rig) = cheapest_row(table, "class" => c
     "route" => route, "drive" => drive, "rig" => rig)
 
 """
-Points by which the router understates the kite's cost saving against a deck rig's: the
-kite's lead over the rotors at the results' grid against the converged grid, extrapolated
-on the development case, the same on either fuel
+Points by which the router understates the kite's cost saving against the rotors', by route,
+as the full check of the planner extrapolates it; the same on either fuel. Dakar, which that
+check leaves out, takes the mean of the others.
 """
-kite_gap_bias = 1.6
+kite_gap_biases = let measured = Dict("caribbean" => 1.1, "houston" => 4.5,
+        "new_york" => 1.4, "bilbao" => 1.4, "tubarao" => 0.3)
+    merge(measured, Dict("dakar" => mean(values(measured))))
+end
+
+"the [`kite_gap_biases`](@ref) [points] of a mean over fleet `cells` weighted by `weights`"
+kite_gap_bias(cells, weights) =
+    sum(weights .* [kite_gap_biases[cell.route] for cell in cells]) / sum(weights)
 
 """
     lead_factor(n)
@@ -1309,15 +1316,14 @@ function lead_factor(n)
 end
 
 """
-    leads(rig, rival, gap, (error, n))
+    leads(rival, gap, (error, n), bias)
 
-Whether `rig` saves clearly more than `rival` ("none" for no rig): its `gap` [points] of
+Whether a rig saves clearly more than `rival` ("none" for no rig): its `gap` [points] of
 cost saving over it exceeds the `error` [points] of that gap over `n` departures times the
-[`lead_factor`](@ref), plus the [`kite_gap_bias`](@ref) where `rival` is the kite.
+[`lead_factor`](@ref), plus the [`kite_gap_bias`](@ref) `bias` where `rival` is the kite.
 """
-function leads(rig, rival, gap, (error, n))
-    return gap > lead_factor(n) * error + (rival == "kite" ? kite_gap_bias : 0.0)
-end
+leads(rival, gap, (error, n), bias) =
+    gap > lead_factor(n) * error + (rival == "kite" ? bias : 0.0)
 
 """
     departure_saving(cell, rig, departures)
@@ -1369,8 +1375,8 @@ where the best does not clearly save.
 """
 function fleet_leaders(savings, cells, weights=ones(length(cells)))
     best = argmax(rig -> savings[rig], keys(savings))
-    clear(rival) = leads(best, rival, savings[best] - get(savings, rival, 0.0),
-        gap_error(cells, weights, best, rival))
+    clear(rival) = leads(rival, savings[best] - get(savings, rival, 0.0),
+        gap_error(cells, weights, best, rival), kite_gap_bias(cells, weights))
     clear("none") || return String[]
     return [rig for rig in keys(savings) if rig == best || !clear(rig)]
 end
@@ -2916,7 +2922,7 @@ function pair_leads(trips, departures)
                        for (rig, row) in best)
         gain(rig) = savings[pair_rig] - savings[rig]
         spread(rig) = gap_error([(; departures=costs)], [1.0], pair_rig, rig)
-        clear(rig) = leads(pair_rig, rig, gain(rig), spread(rig))
+        clear(rig) = leads(rig, gain(rig), spread(rig), kite_gap_biases[route])
         rival = argmax(rig -> savings[rig], ("kite", "rotors"))
         error, n = spread(rival)
         (; ship, route, drive, rival, gain=gain(rival), error, n,

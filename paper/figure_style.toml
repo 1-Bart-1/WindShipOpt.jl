@@ -75,7 +75,7 @@ met_wind = "wind at 10 m height, as met"
 ocean_plan = "first plan: whole ocean"
 wide_band = "second plan: a band"
 narrow_band = "third plan: a narrower band"
-first_path = "path and speed of the first plan"
+first_path = "what the first plan chose"
 
 [router] # the map of the router's plans
 arrow_wind = 15.0 # wind [m/s] an arrow draws as long as the arrows lie apart
