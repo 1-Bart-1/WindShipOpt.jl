@@ -420,6 +420,9 @@ function trim_resistance(table::PerformanceTable, waves)
     return clamp(waves, first(knots), last(knots))
 end
 
+"speed [m/s] of a wind of two perpendicular components"
+wind_strength(along, across) = sqrt(along^2 + across^2)
+
 """
     kite_aloft(table, speed, headwind, crosswind)
 
@@ -430,7 +433,7 @@ kite_aloft(table::PerformanceTable, speed, headwind, crosswind) =
     kite_aloft(kite_rig(table.ship.rig), speed, headwind, crosswind)
 kite_aloft(rig, speed, headwind, crosswind) = false
 kite_aloft(rig::KiteRig, speed, headwind, crosswind) =
-    rig.min_flight_wind <= hypot(headwind + speed, crosswind) <= rig.max_wind
+    rig.min_flight_wind <= wind_strength(headwind + speed, crosswind) <= rig.max_wind
 
 """
     kite_launchable(table, speed, headwind, crosswind, wave_height)
@@ -445,7 +448,7 @@ kite_launchable(table::PerformanceTable, speed, headwind, crosswind, wave_height
 kite_launchable(rig, speed, headwind, crosswind, wave_height) = false
 
 function kite_launchable(rig::KiteRig, speed, headwind, crosswind, wave_height)
-    apparent = hypot(headwind + speed, crosswind)
+    apparent = wind_strength(headwind + speed, crosswind)
     return kite_aloft(rig, speed, headwind, crosswind) &&
            wave_height <= rig.launch_max_wave_height &&
            rig.launch_min_wind + extra_launch_wind(rig, wave_height) <= apparent <=
@@ -465,7 +468,7 @@ kite_landable(rig, speed, headwind, crosswind, wave_height) = true
 kite_landable(rig::KiteRig, speed, headwind, crosswind, wave_height) =
     wave_height <= rig.landing_max_wave_height &&
     rig.launch_min_wind + extra_launch_wind(rig, wave_height) <= rig.landing_max_wind &&
-    hypot(headwind + speed, crosswind) <= rig.landing_max_wind
+    wind_strength(headwind + speed, crosswind) <= rig.landing_max_wind
 
 """
     fuel_power(table, propeller, thrust, rig_power)
@@ -689,20 +692,21 @@ function speed_fuels!(flown, stowed, table::RouteTable, speed_indices,
     (; wind, angle, wave_height, wave_period, wave_heading) = condition
     (; outputs, wave_resistance) = table.outputs
     (; powertrain) = table.table.ship
-    layers = table.table.flown_thrust.knots[4]
-    sea_shares = wave_height^2 .* corner_shares(wave_period, wave_heading)
-    wind_shares = corner_shares(wind, angle)
-    for (i, speed) in enumerate(speed_indices)
+    layers, kite = table.table.flown_thrust.knots[4], has_kite(table)
+    sea_shares = Float32.(wave_height^2 .* corner_shares(wave_period, wave_heading))
+    wind_shares = Float32.(corner_shares(wind, angle))
+    @inbounds for (i, speed) in enumerate(speed_indices)
         waves = corner_sum(sea_shares, wave_period, wave_heading,
             (period, heading) -> wave_resistance[speed, period, heading])
-        layer = KnotWeight(layers, waves).index
-        upper = (waves - layers[layer]) * layers.inverse_widths[layer]
-        below, above = map((layer, layer + 1)) do knot
-            corner_sum(wind_shares, wind, angle,
-                (wind_knot, angle_knot) -> outputs[knot, speed, wind_knot, angle_knot])
-        end
-        output = max.(powertrain.hotel_load, (1 - upper) .* below .+ upper .* above)
-        flown[i], stowed[i] = output_fuel.(Ref(powertrain), output)
+        layer = KnotWeight(layers, Float64(waves))
+        below, above = layer.index, layer.index + 1
+        ends = corner_sum(wind_shares, wind, angle,
+            (wind_knot, angle_knot) -> (outputs[below, speed, wind_knot, angle_knot]...,
+                outputs[above, speed, wind_knot, angle_knot]...))
+        output = max.(powertrain.hotel_load,
+            layer.lower .* ends[1:2] .+ layer.upper .* ends[3:4])
+        flown[i] = output_fuel(powertrain, first(output))
+        stowed[i] = kite ? output_fuel(powertrain, last(output)) : flown[i]
     end
 end
 
@@ -714,6 +718,6 @@ corner_shares(first::KnotWeight, second::KnotWeight) =
 "sum over the corners of a cell of their `shares` of `value` at their two knots"
 @inline function corner_sum(shares, first::KnotWeight, second::KnotWeight, value)
     i, j = first.index, second.index
-    return shares[1] .* value(i, j) .+ shares[2] .* value(i + 1, j) .+
+    @inbounds return shares[1] .* value(i, j) .+ shares[2] .* value(i + 1, j) .+
            shares[3] .* value(i, j + 1) .+ shares[4] .* value(i + 1, j + 1)
 end

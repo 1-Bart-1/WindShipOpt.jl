@@ -89,6 +89,7 @@ end
 
 function on_island(islands, lat, lon)
     for island in islands
+        EARTH_RADIUS * deg2rad(abs(lat - island.lat)) < island.radius || continue
         distance(lat, lon, island.lat, island.lon) < island.radius && return true
     end
     return false

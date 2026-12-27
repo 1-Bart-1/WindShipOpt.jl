@@ -413,15 +413,15 @@ Base.@kwdef struct PlannerSettings
     spare_hours::Float64 = 24.0
     "the bands planned after it, each around the path found in the one before"
     bands::Tuple{Vararg{BandSettings}} = (
-        BandSettings(45.0, 24.0, 4, 3.0, 8, 4, 2),
+        BandSettings(60.0, 24.0, 4, 3.0, 8, 4, 2),
         BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1),
         BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8))
     "times a band is planned at most, each time around the path found before"
-    band_rounds::Int = 6
+    band_rounds::Int = 3
     "share of the cost a round must save to be worth another [-]"
-    worthwhile_gain::Float64 = 0.001
-    "how much dearer than planned a passage may sail without another round [-]"
-    sailed_margin::Float64 = 0.01
+    worthwhile_gain::Float64 = 0.003
+    "how much more than planned a passage may cost to sail without another round [-]"
+    sailed_margin::Float64 = 0.02
 end
 
 """
@@ -514,7 +514,7 @@ end
 
 """
     EdgeSample(table, (east, north), (wave_height, wave_period, wave_from), course,
-               spread=0.0; kite_wind=table.kite_wind_factor * hypot(east, north))
+               spread=0.0; kite_wind=table.kite_wind_factor * wind_strength(east, north))
 
 [`EdgeSample`](@ref) for the [`PerformanceTable`](@ref) `table` of a 10 m wind [m/s], the
 [`waves`](@ref) on `course` [rad from north] and a true wind `kite_wind` [m/s] at the
@@ -523,9 +523,9 @@ speed [m/s]. A kite's ship takes its whole table at the 10 m wind that gives `ki
 """
 function EdgeSample(table::PerformanceTable, wind_10m, (wave_height, wave_period,
             wave_from), course, spread=0.0;
-        kite_wind=table.kite_wind_factor * hypot(wind_10m...))
+        kite_wind=table.kite_wind_factor * wind_strength(wind_10m...))
     east, north = wind_10m
-    wind_speed = hypot(east, north)
+    wind_speed = wind_strength(east, north)
     cosine = true_wind_cosine(east, north, wind_speed, course)
     table_wind = table.kite_wind_factor > 0 ? kite_wind / table.kite_wind_factor :
                  wind_speed
@@ -543,7 +543,7 @@ True wind speed [m/s] at the reference height of the kite of the [`PerformanceTa
 the 10 m wind (`east`, `north`) on the table's profile; zero without a kite.
 """
 kite_wind(weather, table::PerformanceTable, lat, lon, time, (east, north)) =
-    table.kite_wind_factor * hypot(east, north)
+    table.kite_wind_factor * wind_strength(east, north)
 kite_wind(weather::ERA5Weather, table::PerformanceTable, lat, lon, time, wind_10m) =
     table.kite_height > 0 ? wind_aloft(weather, lat, lon, time, table.kite_height) : 0.0
 

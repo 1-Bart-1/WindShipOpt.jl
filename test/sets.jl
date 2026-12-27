@@ -6116,16 +6116,16 @@ kite_trip = round_trip(Ship(kite_design, assumptions; route=:caribbean),
     @test PaperData.changed_cost(today, kite_trip) > kite_trip.cost_per_tonne_km
 end
 
-@testset "a kite routed at half its canopy life costs no more than its route at the \
-          full life costed at half, over a year's departures" begin
-    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
+@testset "a kite routed at a tenth of its canopy life costs less than its route at the \
+          full life costed at a tenth, over a year's departures" begin
+    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 10)
     departures = monthly_departures[1:2:end]
     found = round_trip(Ship(kite_design, assumptions; route=:caribbean), corridors...,
         SyntheticWeather(), departures, assumptions)
     again = round_trip(Ship(kite_design, shorter; route=:caribbean), corridors...,
         SyntheticWeather(), departures, shorter)
     case = (; design=kite_design, assumptions=shorter, route=:caribbean, corridors)
-    @test again.cost_per_tonne_km <= PaperData.changed_cost(case, found)
+    @test again.cost_per_tonne_km < PaperData.changed_cost(case, found)
 end
 
 @testset "a change of only what a route costs is recosted on the base route, its fuel \

@@ -712,8 +712,8 @@ end
 The cheapest [`Leg`](@ref) found through `corridor` on the known `weather` from `departure`
 [h]: the [`cheapest_path`](@ref) over the [`ocean_grid`](@ref), then the
 [`band_path`](@ref) around it in each band, planned again up to `settings.band_rounds`
-times in all while that makes the passage cheaper to sail or the ship sails it dearer
-than planned. A ship the weather keeps in port plans once it can leave. Options as for
+times in all while that makes the passage cheaper to sail or sailing it costs more than
+planned. A ship the weather keeps in port plans once it can leave. Options as for
 [`route`](@ref); `nothing` where the ship can sail none.
 """
 function planned_passage(corridor::Corridor, table::RouteTable, weather, departure;
