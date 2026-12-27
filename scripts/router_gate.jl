@@ -35,6 +35,19 @@ GATE_HEADER = "ship,rig,route,departure,cost,fuel,flight"
 "departures of the gate: every sixth of the 14-day departures, twelve on ERA5"
 gate_departures() = departures[1:6:end]
 
+"the fields `names` of the settings `from`, each divided by `factor`, by name"
+finer(from, factor, names) = (name => getfield(from, name) / factor for name in names)
+
+"""
+the planner's default bands with their spacings and steps divided by `factor`, as wide and
+as long as before
+"""
+finer_bands(factor) = map(WindShipOpt.PlannerSettings().bands) do band
+    WindShipOpt.with_changed(band; half_rows=round(Int, band.half_rows * factor),
+        half_steps=round(Int, band.half_steps * factor),
+        finer(band, factor, (:stage_spacing, :row_spacing, :time_step))...)
+end
+
 """
     planner_fidelity(factor=1; forecast=nothing)
 
@@ -44,19 +57,17 @@ times the rows and knots of a band and `factor` times as many speeds.
 """
 function planner_fidelity(factor=1; forecast=nothing)
     settings = WindShipOpt.RouterSettings()
-    finer(from, names) = (name => getfield(from, name) / factor for name in names)
     more(count) = round(Int, count * factor)
-    bands = map(settings.planner.bands) do band
-        WindShipOpt.with_changed(band; half_rows=more(band.half_rows),
-            half_steps=more(band.half_steps), speed_spread=more(band.speed_spread),
-            finer(band, (:stage_spacing, :row_spacing, :time_step))...)
+    bands = map(finer_bands(factor)) do band
+        WindShipOpt.with_changed(band; speed_spread=more(band.speed_spread))
     end
-    planner = WindShipOpt.with_changed(settings.planner; bands, finer(settings.planner,
-        (:ocean_stage_spacing, :ocean_row_spacing, :ocean_time_step))...)
+    planner = WindShipOpt.with_changed(settings.planner; bands,
+        finer(settings.planner, factor,
+            (:ocean_stage_spacing, :ocean_row_spacing, :ocean_time_step))...)
     return (; scale=1 / factor, forecast,
         settings=WindShipOpt.with_changed(settings; planner,
             routing_speeds=more(settings.routing_speeds - 1) + 1,
-            finer(settings, (:edge_sample_hours, :time_step, :to_go_step,
+            finer(settings, factor, (:edge_sample_hours, :time_step, :to_go_step,
                 :final_time_step, :to_go_sample_hours, :far_sample_hours))...))
 end
 
@@ -80,13 +91,13 @@ gate_case_list(entries, drive=:ammonia) =
      for (ship, route, rigs) in entries for rig in rigs]
 
 """
-    development_cases(drive=:ammonia)
+    development_cases(drive=:ammonia, route=:caribbean)
 
-The 140 m ship to Guadeloupe without a rig, with a kite and with rotors, on `drive`; on
-e-ammonia, the case on which every planner setting is chosen.
+The 140 m ship on `route` without a rig, with a kite and with rotors, on `drive`; on
+e-ammonia to Guadeloupe, the case on which every planner setting is chosen.
 """
-development_cases(drive=:ammonia) =
-    gate_case_list([("140m", :caribbean, ("none", "kite", "rotors"))], drive)
+development_cases(drive=:ammonia, route=:caribbean) =
+    gate_case_list([("140m", route, ("none", "kite", "rotors"))], drive)
 
 """
     gate_cases()

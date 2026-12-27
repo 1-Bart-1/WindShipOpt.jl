@@ -3,16 +3,17 @@
 
 # Error and run time of the planner per fidelity, on the gate's development cases:
 #
-#   julia +1.13 --project=. -t auto scripts/router_grid_study.jl <out_dir> [entry...]
+#   julia +1.13 --project=. -t auto scripts/router_grid_study.jl <out_dir> <cases> [entry...]
 #   julia +1.13 --project=. -t auto scripts/router_grid_study.jl --table <out_dir> <entry>
 #   julia +1.13 --project=. scripts/router_grid_study.jl --draft <out_dir> <final> <today> \
 #       <entry...>
 #
-# Routes each named entry of `STUDY`, or all of them, into <out_dir>/<entry>, skipping cases
-# already there. `--table` prints, per entry, the CPU time per case and each rig's saving
-# against the entry named <entry>, and whether it meets the standard against it. `--draft`
-# prints, per entry and number of departures, the run time against <today> and the bias and
-# spread of the savings and gap against <final>.
+# Routes each named entry of `STUDY`, or all of them, on the cases `STUDY_CASES` names
+# <cases> into <out_dir>/<entry>, skipping cases already there; each set of cases needs an
+# <out_dir> of its own. `--table` prints, per entry, the CPU time per case and each rig's
+# saving against the entry named <entry>, and whether it meets the standard against it.
+# `--draft` prints, per entry and number of departures, the run time against <today> and the
+# bias and spread of the savings and gap against <final>.
 include(joinpath(@__DIR__, "router_gate.jl"))
 
 "default fidelity with `changes` made to the [`PlannerSettings`](@ref)"
@@ -23,28 +24,35 @@ function changed(; changes...)
 end
 
 """
-The study's entries by name: the planner by default and with every spacing and step halved;
-the search that re-plans daily on the same weather; and the planner with one setting of its
-plan over the whole ocean changed, or its last band left out.
+The study's entries by name: the planner by default and with every spacing and step doubled,
+halved and quartered; the search that re-plans daily on the same weather; and the planner
+with only its plan over the whole ocean or only its bands changed.
 """
-STUDY = Dict("base" => planner_fidelity(), "steps_half" => planner_fidelity(2),
+STUDY = Dict("base" => planner_fidelity(), "steps_double" => planner_fidelity(0.5),
+    "steps_half" => planner_fidelity(2), "steps_quarter" => planner_fidelity(4),
     "search" => planner_fidelity(; forecast=ReplannedForecast(nothing)),
+    "ocean_grid_30" => changed(; ocean_stage_spacing=30.0, ocean_row_spacing=30.0),
     "ocean_rows_30" => changed(; ocean_row_spacing=30.0),
     "ocean_stages_120" => changed(; ocean_stage_spacing=120.0),
     "ocean_step_3" => changed(; ocean_time_step=3.0),
     "ocean_speeds_8" => changed(; ocean_speed_stride=8),
     "ocean_spare_0" => changed(; spare_hours=0.0),
+    "bands_half" => changed(; bands=finer_bands(2)),
     "bands_2" => changed(; bands=WindShipOpt.PlannerSettings().bands[1:2]))
 
-"""
-    run_study(out_dir, names=keys(STUDY))
+"the cases the study routes, by name"
+STUDY_CASES = Dict("guadeloupe" => development_cases(),
+    "vlsfo" => development_cases(:vlsfo), "houston" => development_cases(:ammonia, :houston))
 
-Route the e-ammonia development cases of each entry of `STUDY` in `names` into
+"""
+    run_study(out_dir, cases, names=keys(STUDY))
+
+Route the `STUDY_CASES` named `cases` by each entry of `STUDY` in `names` into
 `out_dir`/<name>.
 """
-function run_study(out_dir, names=keys(STUDY))
+function run_study(out_dir, cases, names=keys(STUDY))
     for name in names
-        gate_trips(joinpath(out_dir, name), development_cases(:ammonia), STUDY[name])
+        gate_trips(joinpath(out_dir, name), STUDY_CASES[cases], STUDY[name])
         empty!(WindShipOpt.FREE_WORKSPACES)
         GC.gc()
         println(name, " done")
@@ -125,5 +133,5 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     first(ARGS) == "--table" ? study_table(ARGS[2:end]...) :
     first(ARGS) == "--draft" ? draft_table(ARGS[2:4]..., ARGS[5:end]) :
-    run_study(ARGS[1], length(ARGS) > 1 ? ARGS[2:end] : keys(STUDY))
+    run_study(ARGS[1:2]..., length(ARGS) > 2 ? ARGS[3:end] : keys(STUDY))
 end
