@@ -5,21 +5,21 @@
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from check_sources import PAPER, index_rows
 from library_catalogue import bibliography, catalogue
 
-BIB = """% ---------------- towing kites
-@article{kite2013,
+BIB = """@article{kite2013,
   title = {Control of {Towing} Kites},
   year = {2013}
 }
 """
 
 
-def row(key, file, title="", topic=""):
+def row(key, file, title="", topic="towing kites"):
     return {"key": key, "file": file, "status": "held_unread", "title": title,
             "topic": topic}
 
@@ -41,7 +41,7 @@ class LibraryCatalogue(unittest.TestCase):
         self.assertIn("## Towing kites\n\n- `kite2013`: Control of Towing Kites "
                       "([pdf](kite2013.pdf), [txt](kite2013.txt); held unread)", text)
 
-    def test_source_outside_the_bibliography_uses_its_own_title_and_topic(self):
+    def test_source_outside_the_bibliography_uses_its_own_title(self):
         text = self.write([row("plan", "plan.pdf", "A plan", "ships")], ["plan.pdf"])
         self.assertIn("## Ships\n\n- `plan`: A plan ([pdf](plan.pdf)", text)
 
@@ -56,12 +56,21 @@ class LibraryCatalogue(unittest.TestCase):
         text = self.write([], [], ["notes"])
         self.assertIn("- [notes](notes/): What it holds.\n", text)
 
-    def test_every_recorded_source_has_a_title_and_a_topic(self):
-        entries = bibliography((PAPER / "literature.bib").read_text(encoding="utf-8"))
-        unnamed = [source["key"] for source in index_rows(PAPER) if source["file"]
-                   and not all(entries.get(source["key"],
-                                           (source["title"], source["topic"])))]
+    def test_every_held_source_has_a_title(self):
+        titles = bibliography((PAPER / "literature.bib").read_text(encoding="utf-8"))
+        unnamed = [source["key"] for source in index_rows(PAPER)
+                   if source["file"] and not titles.get(source["key"], source["title"])]
         self.assertEqual(unnamed, [])
+
+    def test_every_source_has_a_topic_shared_with_others(self):
+        sources = Counter(source["topic"] for source in index_rows(PAPER))
+        self.assertNotIn("", sources)
+        self.assertEqual([topic for topic, count in sources.items() if count < 5], [])
+
+    def test_paper_has_one_record(self):
+        papers = Counter(source["doi"].lower() for source in index_rows(PAPER))
+        del papers[""]
+        self.assertEqual([doi for doi, count in papers.items() if count > 1], [])
 
 
 if __name__ == "__main__":
