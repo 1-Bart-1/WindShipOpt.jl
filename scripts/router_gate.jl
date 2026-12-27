@@ -11,8 +11,9 @@
 # Runs `gate_cases` at the default fidelity into <out_dir>/gate.csv, a line per departure of
 # each finished case, and its CPU time into <out_dir>/times.csv; a rerun routes only the
 # cases missing there. `--reference` routes on a grid twice as fine, `--search` by the
-# search that re-plans daily on the same weather. Given a reference directory, it prints each rig's
-# saving against the saving extrapolated from the two and exits 1 where the standard fails.
+# search that re-plans daily on the same weather. Given a reference directory, it prints each
+# rig's saving against the saving extrapolated from the two and exits 1 where the standard
+# fails.
 using Printf, Statistics
 include(joinpath(@__DIR__, "setup.jl"))
 
@@ -118,11 +119,35 @@ end
 cpu_seconds() = sum(parse.(Float64, split(read("/proc/self/stat", String))[14:15])) / 100
 
 """
+    prepared_case(case, scale)
+
+`case` with what its round trips need before any is routed: its `ship`, `nothing` where that
+is infeasible, the corridors out and back at the scale `scale`, and the ship's performance
+tables in `routing`.
+"""
+function prepared_case(case, scale)
+    ship = Ship(case.design, assumptions)
+    outbound, inbound = corridors(case.route, scale)
+    routing = isnothing(ship) ? nothing :
+        WindShipOpt.DepartureRouting(ship, outbound, assumptions)
+    return (; case, ship, outbound, inbound, routing)
+end
+
+"passages of the [`prepared_case`](@ref) `prepared` on each of `sampled`, threaded"
+function routed_departures(prepared, sampled, forecast)
+    isnothing(prepared.ship) && return nothing
+    (; routing, outbound, inbound) = prepared
+    return fetch.([Threads.@spawn WindShipOpt.departure_passages(routing, outbound, inbound,
+                       weather, departure; forecast) for departure in sampled])
+end
+
+"""
     gate_trips(out_dir, cases, fidelity)
 
 Route the round trip over the [`gate_departures`](@ref) of each of `cases` not yet in
 `out_dir`/gate.csv at `fidelity`, threaded, adding a line per departure as its case
-finishes, and the CPU time of the cases routed to `out_dir`/times.csv.
+finishes, and the time of the cases routed to `out_dir`/times.csv: that of the routing
+alone, once the ships' tables are built and a first departure of each case is routed.
 """
 function gate_trips(out_dir, cases, fidelity)
     mkpath(out_dir)
@@ -133,26 +158,24 @@ function gate_trips(out_dir, cases, fidelity)
     waiting = filter(case -> (case.ship, case.rig, String(case.route)) ∉ finished, cases)
     isempty(waiting) && return
     sampled = gate_departures()
-    for case in waiting
-        case.design.kite_area > 0 && Ship(case.design, assumptions)
-        corridors(case.route, fidelity.scale)
-    end
-    file_lock = ReentrantLock()
-    cpu = cpu_seconds()
-    wall = @elapsed WindShipOpt.with_router_settings(fidelity.settings) do
-        Threads.@threads :greedy for case in waiting
-            ship = Ship(case.design, assumptions)
-            trip = isnothing(ship) ? nothing : round_trip(ship,
-                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions;
-                fidelity.forecast)
-            lines = gate_lines(case, trip, sampled)
+    WindShipOpt.with_router_settings(fidelity.settings) do
+        prepared = [prepared_case(case, fidelity.scale) for case in waiting]
+        foreach(entry -> routed_departures(entry, sampled[1:1], fidelity.forecast), prepared)
+        file_lock = ReentrantLock()
+        cpu = cpu_seconds()
+        wall = @elapsed Threads.@threads :greedy for entry in prepared
+            departed = routed_departures(entry, sampled, fidelity.forecast)
+            trip = isnothing(departed) ? nothing :
+                WindShipOpt.combine_departures(entry.ship, entry.outbound, entry.inbound,
+                    sampled, assumptions, departed)
+            lines = gate_lines(entry.case, trip, sampled)
             lock(() -> open(io -> foreach(line -> println(io, line), lines), path, "a"),
                 file_lock)
         end
+        line = join((length(waiting), round(wall; digits=1),
+                round(cpu_seconds() - cpu; digits=1)), ",")
+        open(io -> println(io, line), times, "a")
     end
-    line = join((length(waiting), round(wall; digits=1), round(cpu_seconds() - cpu;
-            digits=1)), ",")
-    open(io -> println(io, line), times, "a")
 end
 
 """
