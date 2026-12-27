@@ -20,6 +20,17 @@ A coarse plan can also be right about the track and days wrong about the time, s
 
 On 36 legs of the development case (no rig, kite and rotors, 27 December 2026) the planner takes 0.52 s of processor time a leg and the search 6.3 s, 12 times as much, with the tables built beforehand. Three settings that would save more time were left out, since they cost mostly the kite and would tilt the comparison between rigs. On 144 other legs to Guadeloupe and Houston, against a plan at twice the fidelity, the kite ship's passages cost 1.8 % more with the settings in use. Weighing half as many speeds over the ocean raises that by about 1 %, and leaving out of the ocean plan the hours only a fast ship reaches by 0.7 to 4.9 %, since a kite ship in a good wind sails at up to twice its cheapest speed in calm water. Trying fewer speeds along the last path makes single passages up to 25 % more expensive.
 
+The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both against the savings extrapolated to a converged plan from the planner and the planner at twice the fidelity. Neither meets the standard of 3 points on a saving and 1 on a gap, and the planner is the closer of the two except on the way to Houston, where a kite's outbound passages can cost up to 14 % more than at twice the fidelity, on much the same track but at other times. The shortfall in points of saving, and in the gap between kite and rotors:
+
+| 140 m ship to, or bulk carrier | kite, planner | kite, search | rotors, planner | rotors, search | gap, planner | gap, search |
+|---|---|---|---|---|---|---|
+| Guadeloupe | 2.2 | 3.7 | 1.1 | 1.8 | 1.1 | 2.0 |
+| Houston | 5.0 | 4.2 | 0.5 | 1.2 | 4.5 | 3.0 |
+| New York | 2.1 | 2.6 | 0.7 | 1.3 | 1.4 | 1.3 |
+| Kamsarmax to Tubarao | 0.6 | 2.2 | 0.3 | 1.2 | 0.3 | 1.0 |
+
+On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
+
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
 
 ## Skipping states by the cost to go
