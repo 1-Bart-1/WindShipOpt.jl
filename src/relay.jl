@@ -49,15 +49,16 @@ function BurnSweep(speeds, slices, layer_knots)
 end
 
 """
-    sweep_costs!(costs, sweep, table, sample, state, time_price)
+    sweep_costs!(costs, loads, sweep, table, sample, state, time_price)
 
 Fill `costs` with the cost per metre [USD/m] of sailing at each speed of the
 [`BurnSweep`](@ref) `sweep` in the [`EdgeSample`](@ref) `sample`, an hour costing
-`time_price` [USD/h], with the kite down (`state` 1) or aloft (`state` 2); `Inf32` where the
-engines or the kite of the [`PerformanceTable`](@ref) `table` cannot.
+`time_price` [USD/h], with the kite down (`state` 1) or aloft (`state` 2), and `loads` with
+the output that takes over the installed power of the [`PerformanceTable`](@ref) `table`'s
+ship; both `Inf32` where the kite cannot fly.
 """
-function sweep_costs!(costs, sweep::BurnSweep, table::PerformanceTable, sample::EdgeSample,
-        state, time_price)
+function sweep_costs!(costs, loads, sweep::BurnSweep, table::PerformanceTable,
+        sample::EdgeSample, state, time_price)
     (; speeds, layers, trims, wave_resistance, thrust_factor, inverse_disk_load,
         ideal_power_factor) = sweep
     (; wind, angle, wave_height, wave_period, wave_heading) = sample.condition
@@ -103,9 +104,10 @@ function sweep_costs!(costs, sweep::BurnSweep, table::PerformanceTable, sample::
         part = 1 - load / max(ceil(load), 1.0f0)
         burn = output / (peak * (1 - penalty * part^2))
         apparent = (headwind + speeds[i])^2 + crosswind
-        holds = (output <= installed) & (calmest <= apparent) & (apparent <= strongest)
+        flies = (calmest <= apparent) & (apparent <= strongest)
         cost = (burn * fuel_price + hourly) / (3600 * speeds[i])
-        costs[i] = ifelse(holds, cost, Inf32)
+        costs[i] = ifelse(flies, cost, Inf32)
+        loads[i] = ifelse(flies, output / installed, Inf32)
     end
     return costs
 end
@@ -133,34 +135,42 @@ kite_limits(rig::KiteRig, aloft) = aloft ?
     (Float32(rig.min_flight_wind^2), Float32(rig.max_wind^2)) : (0.0f0, Inf32)
 
 """
-    cheapest_speed(costs, sweep, hour_shift)
+    cheapest_speed(costs, loads, sweep, hour_shift)
 
 Speed [m/s] of least cost, an hour costing `hour_shift` [USD/h] more than in `costs`, and
 its entry of `costs` [USD/m]: the vertex of the parabola through the cheapest speed of the
-[`BurnSweep`](@ref) `sweep` and its neighbours.
+[`BurnSweep`](@ref) `sweep` the engines hold by `loads` and its neighbours, or, where they
+do not hold a cheaper next speed, the [`held_share`](@ref) of the way to it.
 """
-function cheapest_speed(costs, sweep::BurnSweep, hour_shift)
+function cheapest_speed(costs, loads, sweep::BurnSweep, hour_shift)
     (; speeds) = sweep
     shift = Float32(hour_shift / 3600)
     best, least = 0, Inf32
     @inbounds for i in 1:SWEEP_SPEEDS
         cost = costs[i] + shift / speeds[i]
-        cost < least && ((best, least) = (i, cost))
+        cost < least && loads[i] <= 1 && ((best, least) = (i, cost))
     end
     best == 0 && return 0.0, Inf
-    speed = speeds[best]
-    if 1 < best < SWEEP_SPEEDS
-        below = costs[best - 1] + shift / speeds[best - 1]
-        above = costs[best + 1] + shift / speeds[best + 1]
+    total(i) = checkbounds(Bool, costs, i) ? costs[i] + shift / speeds[i] : Inf32
+    below, above = total(best - 1), total(best + 1)
+    up = held_share(loads, best)
+    share, saved = 0.0f0, 0.0f0
+    if up == 1 && best > 1 && loads[best - 1] <= 1
         bend = below - 2least + above
-        if isfinite(bend) && bend > 0
-            offset = (below - above) / 2bend
-            least -= (below - above) * offset / 4
-            speed += offset * (offset > 0 ? speeds[best + 1] - speed :
-                               speed - speeds[best - 1])
-        end
+        bend > 0 && ((share, saved) = ((below - above) / 2bend, (below - above)^2 / 8bend))
+    elseif above < least
+        share, saved = up, up * (least - above)
     end
-    return Float64(speed), Float64(least - shift / speed)
+    share == 0 && return Float64(speeds[best]), Float64(costs[best])
+    speed = speeds[best] + abs(share) * (speeds[best + (share > 0 ? 1 : -1)] - speeds[best])
+    return Float64(speed), Float64(least - saved - shift / speed)
+end
+
+"Share of the way from speed number `i`, which the engines hold by `loads`, to the next."
+function held_share(loads, i)
+    i < length(loads) && isfinite(loads[i + 1]) || return 0.0f0
+    loads[i + 1] <= 1 && return 1.0f0
+    return (1 - loads[i]) / (loads[i + 1] - loads[i])
 end
 
 """
@@ -311,7 +321,9 @@ struct RelayRace{C <: Corridor, T <: RouteTable, W}
     and of the stage reached"
     leaving::Array{NTuple{2, Float64}, 3}
     reaching::Array{NTuple{2, Float64}, 3}
+    "cost per metre [USD/m] and engine load [-] at each speed of the sweep"
     costs::Vector{Float32}
+    loads::Vector{Float32}
 end
 
 function RelayRace(corridor::Corridor, table::RouteTable, weather, departure, time_cost)
@@ -321,7 +333,7 @@ function RelayRace(corridor::Corridor, table::RouteTable, weather, departure, ti
         BurnSweep(table.speeds, table.slices, table.table.flown_thrust.knots[4]), weather,
         Float64(departure), Float64(time_cost), fill(NO_BATON, 2, rows, stages),
         fill((Inf, 0.0), 2, slopes, rows), fill((Inf, 0.0), 2, slopes, rows),
-        zeros(Float32, SWEEP_SPEEDS))
+        zeros(Float32, SWEEP_SPEEDS), zeros(Float32, SWEEP_SPEEDS))
 end
 
 "kite states of the ship of `race`"
@@ -336,7 +348,7 @@ worth `hourly` [USD/h]. Returns the cost of a launch there [USD], `Inf` where no
 possible, and whether a kite can land.
 """
 function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, hourly)
-    (; corridor, table, sweep, weather, costs, time_cost) = race
+    (; corridor, table, sweep, weather, costs, loads, time_cost) = race
     ship_table = table.table
     stage = lanes.stages[k]
     lat, lon = corridor.lat[stage, row], corridor.lon[stage, row]
@@ -352,8 +364,8 @@ function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, h
         isnan(course) && continue
         sample = EdgeSample(ship_table, wind_10m, sea, course; kite_wind=aloft_wind)
         for state in kite_states(race)
-            sweep_costs!(costs, sweep, ship_table, sample, state, time_cost)
-            speed, cost = cheapest_speed(costs, sweep, hourly - time_cost)
+            sweep_costs!(costs, loads, sweep, ship_table, sample, state, time_cost)
+            speed, cost = cheapest_speed(costs, loads, sweep, hourly - time_cost)
             node_costs[state, step, row] = (cost, speed)
         end
         has_kite(table) || continue
@@ -562,18 +574,19 @@ Cost [USD] of the edge of `track` that leaves `stage`, met `hours` after departu
 track's speed or the highest one below it the ship can hold; `Inf` where it holds none.
 """
 function edge_cost(race::RelayRace, track, stage, hours)
-    (; corridor, table, sweep, weather, costs, time_cost) = race
+    (; corridor, table, sweep, weather, costs, loads, time_cost) = race
     row, next = track.rows[stage], track.rows[stage + 1]
     lat, lon = edge_point(corridor, stage, row, next, 0.5)
     distance, course, _ = hop(corridor, stage, stage + 1, row, next - row)
     sample = EdgeSample(table.table, weather, lat, lon, race.departure + hours, course)
-    sweep_costs!(costs, sweep, table.table, sample, 1 + track.flying[stage], time_cost)
-    speed = track.speeds[stage]
-    (; index, lower, upper) = KnotWeight(sweep.speeds, speed)
-    cost = lower * costs[index] + upper * costs[index + 1]
-    isfinite(cost) && return distance * cost
-    held = findlast(isfinite, view(costs, 1:index))
-    return isnothing(held) ? Inf : Float64(distance * costs[held])
+    sweep_costs!(costs, loads, sweep, table.table, sample, 1 + track.flying[stage],
+        time_cost)
+    (; index, upper) = KnotWeight(sweep.speeds, track.speeds[stage])
+    held = findlast(<=(1), view(loads, 1:index))
+    isnothing(held) && return Inf
+    share = min(held == index ? upper : 1.0, held_share(loads, held))
+    share == 0 && return distance * Float64(costs[held])
+    return distance * Float64((1 - share) * costs[held] + share * costs[held + 1])
 end
 
 """
@@ -693,7 +706,9 @@ end
 
 Sail the edge that leaves `stage` from the arrival of `sailing` in `slot` and kite `state`,
 at each of `hour_prices` searching the cheapest commanded speed by `SAIL_SPEED_STEPS` from
-the track's own, every speed tried handing on its arrivals.
+the track's own, every speed tried handing on its arrivals. Where arrivals are kept apart in
+time, the speeds either side of the one that arrives at the track's hour are tried too, so
+that a ship its track slows ahead of a storm can keep to it.
 """
 function sail_on!(sailing::Sailing, stage, state, slot, hour_prices)
     (; race, track, delay, arrivals, hours, costs) = sailing
@@ -703,12 +718,19 @@ function sail_on!(sailing::Sailing, stage, state, slot, hour_prices)
     start = EdgeSample(table.table, weather, corridor, stage, row, step, 0.0,
         departure + arrivals[slot, state, stage].hours)
     fill!(costs, NaN)
+    sail(speed_index) = isnan(costs[speed_index]) &&
+                        sail_at!(sailing, start, stage, state, slot, step, speed_index)
+    if size(arrivals, 1) > 1
+        left = track.hours[stage + 1] - arrivals[slot, state, stage].hours
+        speed = corridor.edge_length[stage, row, step] / 3600max(left, eps())
+        on_time = clamp(searchsortedfirst(table.speeds, speed), 2, length(costs))
+        foreach(sail, (on_time - 1, on_time))
+    end
     hourly = time_cost + delay[stage + 1]
     best = clamp(searchsortedfirst(table.speeds, track.speeds[stage]), 1, length(costs))
     for hour_price in hour_prices
         best = cheapest_command(length(costs), best) do speed_index
-            isnan(costs[speed_index]) &&
-                sail_at!(sailing, start, stage, state, slot, step, speed_index)
+            sail(speed_index)
             costs[speed_index] + hour_price * hourly * hours[speed_index]
         end
     end
@@ -830,6 +852,13 @@ function relay_route(corridor::Corridor, table::RouteTable, weather, departure; 
 end
 
 """
+[`route_corridors`](@ref) `scale` of the paper's passages on known weather. A
+[`relay!`](@ref) launches, lands and changes speed at stages alone, which costs a kite more
+than the other rigs; stages closer together still gain nothing.
+"""
+const KNOWN_WEATHER_SCALE = 0.25
+
+"""
 widest spacing of a corridor's stages that [`known_route`](@ref) relays on [m]: a relay
 reads the weather at the ends of an edge alone, and beyond this it changes between them
 """
@@ -903,7 +932,8 @@ end
 
 The cheapest `Passage` of successive [`relay!`](@ref)s, each in [`narrow_lanes`](@ref) of
 the next of `widths` around the track before, starting from the `track` and `delay` prices
-of `passage` and its `leg`, if any, and each sailed with `effort`; `nothing` without a leg.
+of `passage` and its `leg`, if any, and each sailed with `effort`, or with `THOROUGH_SAIL`
+where that gets stuck; `nothing` without a leg.
 """
 function refined(race::RelayRace, passage, widths, effort=THOROUGH_SAIL)
     best = isnothing(passage.leg) ? nothing : passage
@@ -913,6 +943,7 @@ function refined(race::RelayRace, passage, widths, effort=THOROUGH_SAIL)
         found = relay!(race, narrow_lanes(race.corridor, track.rows, width), delay)
         isnothing(found) && break
         leg = sail_track(race, found, delay, effort)
+        isnothing(leg) && (leg = sail_track(race, found, delay))
         track = isnothing(leg) ? found : sailed_track(leg, found)
         isnothing(leg) || !isnothing(best) && best.leg.objective <= leg.objective ||
             (best = (; leg, track, delay=copy(delay)))

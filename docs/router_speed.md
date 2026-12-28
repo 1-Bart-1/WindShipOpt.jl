@@ -12,19 +12,23 @@ Building a table shares what its cells have in common. The resistance coefficien
 
 Every result but those on forecasts lets the ship know the weather of its whole passage. Such a passage needs no re-planning, and `src/relay.jl` finds it without the time bins of `route`:
 
-1. **Relay.** Stage by stage, each node keeps one passage per kite state, a baton, with its own clock: it reads the weather once, at the hour its cheapest passage arrives. Sixteen speeds are priced together from tables in single precision, and each course through the node takes its cheapest speed. A relay over the whole corridor, on every fifth row and hops of two stages, takes about 3 ms, or 5 ms with a kite.
+1. **Relay.** Stage by stage, each node keeps one passage per kite state, a baton, with its own clock: it reads the weather once, at the hour its cheapest passage arrives. Sixteen speeds are priced together from tables in single precision, and each course through the node takes its cheapest speed. A speed the engines cannot quite hold is replaced by the one that uses all their power: rounding down to the next of the sixteen instead turned ships away from storms they could cross slowly. A relay over the whole corridor, on every fifth row and hops of two stages, takes about 40 ms, or 70 ms with a kite.
 2. **Price of a delay.** One passage per node has to weigh a cheap late arrival against a dear early one. Each stage has a price for an hour: what the edges ahead would cost more, sailed eight hours later rather than eight hours earlier, along the last track.
 3. **Lanes.** Further relays keep every stage and row but only 12, then 6 rows to either side of the last track.
-4. **Sailing.** Each track is sailed in the simulation that prices every leg (`sail_edge!` and `kite_passage`), which chooses the speed on each edge and when the kite flies. At its best effort it keeps thirteen arrivals an hour apart per stage and kite state, since the cheapest arrival at one stage is often not the start of the cheapest passage.
+4. **Sailing.** Each track is sailed in the simulation that prices every leg (`sail_edge!` and `kite_passage`), which chooses the speed on each edge and when the kite flies. At its best effort it keeps thirteen arrivals an hour apart per stage and kite state, since the cheapest arrival at one stage is often not the start of the cheapest passage, and leaves each at the speed that is cheapest at three prices of an hour.
 5. **Starts.** Five relays start with an hour worth 0.4 to 2.5 times the ship's time cost; the three cheapest are refined, and the best is refined again at three other prices. A single start misses the kite's best weather most often.
 
 A liner's hour is worth what brings it in on time, found by bisection. A gale at departure holds the ship in port six hours at a time.
 
-On the 72 passages of the development case (bare, kite and rotors, twelve departures out and back) the cost stays on average 0.1 % above the best passage any search found without a rig, 1.1 % with the kite and 0.2 % with rotors. A third of them were also routed by `route` over the whole corridor, about 14 s a leg against 0.3 to 0.5 s.
+These passages run on a corridor a quarter as coarse as that of `route`, stages 11.25 nmi and rows 2.8 nmi apart (`KNOWN_WEATHER_SCALE`). A relay launches, lands and changes speed at stages alone, which costs a kite more than the other rigs. On 48 kite passages to New York and Houston the cost stays 2.1 % above the best known with stages 22.5 nmi apart, 0.7 % at 11.25 nmi and 0.8 % at 5.6 nmi; more starts, wider lanes or more relays at 22.5 nmi leave it at 1.6 % or more.
+
+On the full check (every rig, the 140 m ship to Guadeloupe, Houston, New York and Bilbao and the Kamsarmax to Tubarão, 12 departures each), against a grid twice as fine again, no saving moves by more than 0.45 points and no gap between two rigs by more than 0.52, and every case is completed. Over its 240 round trips the cost is on average 0.1 % above the cheapest any run of either search found without a rig, 0.3 % with the kite and with wing sails and 0.1 % with rotors; the planner on forecasts, given the true weather, stays 1.3, 2.8, 1.3 and 1.6 % above it. The check took 0.83 thousand processor seconds against 8.8 thousand with that planner. The gain is smallest on the development case: tables and twelve round trips to Guadeloupe take 5.7 s without a rig, 16.6 s with the kite and 12.5 s with rotors, against 13.6, 42.2 and 35.3 s (four threads, quiet shared machine, December 2026).
+
+Two ways to save a further quarter were rejected because the kite alone paid for them. Whole-corridor relays on 90 nmi hops raised its excess cost from 0.7 to 1.6 %. Sailing each track with seven arrivals and one price of an hour lowered its saving on all five routes and moved its gap to the rotors by up to 1.2 points.
 
 A relay reads the weather only at the ends of an edge. On corridors with stages over 200 nmi apart, where that misjudges a kite by several per cent, `route` plans instead; on so few nodes it is quick.
 
-What else was tried on the same passages, scored by the same simulation as the excess cost over the best passage then known (three starts for the relay and the bending, before the final sailing kept several arrivals):
+What else was tried, on twelve passages of the development case with stages 45 nmi apart, scored by the same simulation as the excess cost [%] over the best passage then known (three starts for the relay and the bending, before the final sailing kept several arrivals):
 
 | Search                                              | No rig | Kite | Rotors | ms a leg, kite |
 | --------------------------------------------------- | -----: | ---: | -----: | -------------: |
@@ -33,7 +37,7 @@ What else was tried on the same passages, scored by the same simulation as the e
 | sampling smooth tracks and keeping the best         |   0.18 | 7.95 |   8.02 |           1105 |
 | labels in space and time, 12 h apart                |   1.04 | 9.83 |  12.16 |           2268 |
 
-These are twelve passages, timed under load, so only the large differences count. The kite separates the kinds: when it can launch depends on the hour, so its cost has many valleys, and a search that follows one track ends in the nearest.
+These were timed under load, so only the large differences count. The kite separates the kinds: when it can launch depends on the hour, so its cost has many valleys, and a search that follows one track ends in the nearest.
 
 ## Skipping states by the cost to go
 

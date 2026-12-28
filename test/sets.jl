@@ -5718,9 +5718,10 @@ end
 
 @testset "a smoke run routes on coarse corridors and router settings, a final as set" begin
     @eval PaperData paper_run = (; fidelity=:smoke)
-    @test PaperData.corridor_scale() == 4.0
+    @test PaperData.corridor_scale() == PaperData.corridor_scale(false) == 4.0
     @eval PaperData paper_run = (; fidelity=:final)
-    @test PaperData.corridor_scale() == 1.0
+    @test PaperData.corridor_scale() == PaperData.corridor_scale(:foresight) == 1.0
+    @test PaperData.corridor_scale(false) == WindShipOpt.KNOWN_WEATHER_SCALE
     in_force(fidelity) =
         PaperRuns.fidelity_routing(() -> WindShipOpt.ROUTER_SETTINGS[], fidelity)
     @test in_force(:smoke) == PaperRuns.smoke_router != WindShipOpt.RouterSettings()

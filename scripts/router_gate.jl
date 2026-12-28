@@ -100,13 +100,14 @@ end
 cpu_seconds() = sum(parse.(Float64, split(read("/proc/self/stat", String))[14:15])) / 100
 
 """
-    gate_trips(out_dir, cases, fidelity)
+    gate_trips(out_dir, cases, fidelity; forecast=nothing)
 
 Route the round trip over the [`gate_departures`](@ref) of each of `cases` not yet in
-`out_dir`/gate.csv at `fidelity`, threaded, adding a line per departure as its case
-finishes, and the CPU time of the cases routed to `out_dir`/times.csv.
+`out_dir`/gate.csv at `fidelity`, planned on `forecast` or else on known weather, threaded,
+adding a line per departure as its case finishes, and the CPU time of the cases routed to
+`out_dir`/times.csv.
 """
-function gate_trips(out_dir, cases, fidelity)
+function gate_trips(out_dir, cases, fidelity; forecast=nothing)
     mkpath(out_dir)
     path, times = joinpath(out_dir, "gate.csv"), joinpath(out_dir, "times.csv")
     isfile(path) || write(path, GATE_HEADER * "\n")
@@ -125,7 +126,8 @@ function gate_trips(out_dir, cases, fidelity)
         Threads.@threads :greedy for case in waiting
             ship = Ship(case.design, assumptions)
             trip = isnothing(ship) ? nothing : round_trip(ship,
-                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions)
+                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions;
+                forecast)
             lines = gate_lines(case, trip, sampled)
             lock(() -> open(io -> foreach(line -> println(io, line), lines), path, "a"),
                 file_lock)
@@ -260,8 +262,9 @@ gate_passes(out_dir, reference_dir) =
 
 if abspath(PROGRAM_FILE) == @__FILE__
     directories = filter(!startswith("--"), ARGS)
-    fidelity = "--reference" in ARGS ? (; scale=0.5, settings=WindShipOpt.RouterSettings()) :
-               planner_fidelity()
+    finer = "--reference" in ARGS ? 2 : 1
+    fidelity = (; scale=WindShipOpt.KNOWN_WEATHER_SCALE / finer,
+        settings=WindShipOpt.RouterSettings())
     gate_trips(first(directories), gate_cases(), fidelity)
     length(directories) > 1 && exit(gate_passes(directories...) ? 0 : 1)
 end

@@ -13,15 +13,17 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
-    corridor_scale()
+    corridor_scale(forecast=true)
 
-Scale of the corridors the run in use routes its passages on: four times coarser in a
-smoke run, which tries code rather than computing results.
+Scale of the corridors the run in use routes its passages on: `KNOWN_WEATHER_SCALE` where
+`forecast` is false, else 1, and 4 in a smoke run, which tries code rather than computing
+results.
 """
-corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
+corridor_scale(forecast=true) = paper_run.fidelity == :smoke ? 4.0 :
+                                forecast === false ? WindShipOpt.KNOWN_WEATHER_SCALE : 1.0
 
 """
-    trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
+    trip_case(design; assumptions, route, forecast, scale, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
 corridor `scale` ([`corridor_scale`](@ref)), with perfect foresight where `forecast` is
@@ -31,7 +33,7 @@ for the output. With `paths`, the outbound and return corridors of the shortest 
 in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=corridor_scale(), forecast=false, held_knots=nothing, paths=nothing,
+        forecast=false, scale=corridor_scale(forecast), held_knots=nothing, paths=nothing,
         labels...)
     course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
@@ -2938,7 +2940,7 @@ The legs `out` and `back` [`route_round_trip`](@ref) finds on the outbound and r
 [`LegTrace`](@ref) of each leg; `nothing` if either leg fails.
 """
 function traced_round_trip(tables, name, departure, hourly)
-    outbound, inbound = corridors(name, corridor_scale())
+    outbound, inbound = corridors(name, corridor_scale(false))
     route_tables = RouteTable.(tables)
     hours = turnaround(first(route_tables), outbound)
     trip = WindShipOpt.route_round_trip(route_tables, outbound, inbound, weather,
