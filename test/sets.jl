@@ -6032,6 +6032,28 @@ end
     @test PaperData.recosting_error(table, "y", 1.0, "kite") == 0.0
 end
 
+@testset "the reference kite wears the same per flight hour at half its canopy life as at \
+          twice its canopy price" begin
+    kite = WindShipOpt.KiteRig(3200.0, assumptions[:kite_aspect_ratio],
+        Hull(140.0, assumptions), assumptions; courses=Float64[])
+    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
+    pricier = PaperData.at_canopy_price(2PaperData.reference_canopy_price(assumptions))
+    @test WindShipOpt.wear_cost(kite, shorter) ≈ WindShipOpt.wear_cost(kite, pricier)
+    @test WindShipOpt.wear_cost(kite, shorter) > WindShipOpt.wear_cost(kite, assumptions)
+end
+
+@testset "the kite's recosting error at a short canopy life grows with the square of what \
+          its canopy costs per hour" begin
+    table = Dict("change" => fill("canopy_price", 2), "relative" => fill(1.0, 2),
+        "rig" => ["none", "kite"], "departure" => [0, 0],
+        "cost_recosted" => [10.0, 10.5], "cost_rerouted" => [10.0, 10.4])
+    numbers = Dict(PaperData.recosting_numbers(table))
+    rise = assumptions[:canopy_life] / first(PaperData.canopy_lives) - 1
+    @test numbers["RecostingCanopyLife"] == PaperData.one_decimal(rise^2)
+    @test numbers["RecostingPriceRerouted"] == "\$-\$4"
+    @test numbers["RecostingPriceRecosted"] == "\$-\$5"
+end
+
 @testset "routing anew that costs more than recosting on average is router scatter and \
           sets no cost error" begin
     costs = (; cost_recosted=[10.0, 8.0, 10.0, 8.0], cost_rerouted=[10.0, 8.5, 10.0, 8.2])
