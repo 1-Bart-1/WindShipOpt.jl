@@ -2410,7 +2410,8 @@ end
 @testset "a ship re-planning on the real weather sails close to perfect foresight" begin
     weather, departure = SyntheticWeather(), 24.0 * 31
     leg = route(corridor, table, weather, departure; time_cost=hourly)
-    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
+    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly,
+        forecast=ReplannedForecast(nothing))
     @test length(sailed.path) == size(corridor.lat, 1)
     @test sailed.path[end][1:2] == leg.path[end][1:2]
     @test sailed.objective ≈ leg.objective rtol = 0.01
@@ -2443,7 +2444,8 @@ and sails cheaper.
 """
 sailed_on_planned_weather(kite_table, kite_hourly, weather, departure) =
     on_whole_corridor() do
-        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
+        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly,
+            forecast=ReplannedForecast(nothing))
     end
 
 """
@@ -3353,7 +3355,7 @@ end
     weather, departure = SyntheticWeather(), 24.0 * 121
     routed = route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
     replanned = forecast_route(corridor, kite_table, weather, departure;
-        time_cost=kite_hourly)
+        time_cost=kite_hourly, forecast=ReplannedForecast(nothing))
     @test replanned.objective ≈ routed.objective rtol = 0.02
 end
 
