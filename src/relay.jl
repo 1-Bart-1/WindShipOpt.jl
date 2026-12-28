@@ -10,14 +10,12 @@ const SWEEP_LAYERS = (1, 5, 8)
 """
     BurnSweep
 
-The thrust and rig power of a [`RouteTable`](@ref) in single precision, stored speed by speed
-so that [`sweep_costs!`](@ref) prices `SWEEP_SPEEDS` speeds at one point together.
+The thrust and rig power of a [`RouteTable`](@ref) in single precision, stored speed by
+speed so that [`sweep_costs!`](@ref) prices `SWEEP_SPEEDS` speeds at one point together.
 """
 struct BurnSweep
     "routing speeds [m/s], ascending"
     speeds::Vector{Float32}
-    "number of each of `speeds` among those of the `RouteTable`"
-    speed_indices::Vector{Int}
     "added resistance of the layers of `trims` [N]"
     layers::NTuple{3, Float32}
     "(flown and stowed thrust [N], flown and stowed rig power [W]) at (speed, quantity,
@@ -41,9 +39,10 @@ function BurnSweep(speeds, slices, layer_knots)
              wind in 1:winds, angle in 1:angles]
     periods, headings = size(first(slices).wave_resistance)
     wave_resistance = [Float32(chosen[i].wave_resistance[period, heading])
-                       for i in eachindex(chosen), period in 1:periods, heading in 1:headings]
+                       for i in eachindex(chosen), period in 1:periods,
+                       heading in 1:headings]
     propellers = [slice.propeller for slice in chosen]
-    return BurnSweep(speeds[speed_indices], speed_indices,
+    return BurnSweep(speeds[speed_indices],
         Float32.(getindex.(Ref(layer_knots), SWEEP_LAYERS)), trims, wave_resistance,
         getfield.(propellers, :thrust_factor), getfield.(propellers, :inverse_disk_load),
         getfield.(propellers, :ideal_power_factor))
@@ -78,7 +77,8 @@ function sweep_costs!(costs, sweep::BurnSweep, table::PerformanceTable, sample::
     transmission = Float32(powertrain.transmission_efficiency)
     hotel, installed = Float32(powertrain.hotel_load), Float32(powertrain.installed_power)
     units = Float32(powertrain.unit_count)
-    peak, penalty = Float32(powertrain.peak_efficiency), Float32(powertrain.part_load_penalty)
+    peak = Float32(powertrain.peak_efficiency)
+    penalty = Float32(powertrain.part_load_penalty)
     fuel_price = Float32(3600fuel.price)
     hourly = Float32(time_price + (aloft ? table.wear_cost : 0.0))
     headwind, crosswind = Float32(sample.headwind), Float32(sample.crosswind^2)
@@ -135,8 +135,8 @@ kite_limits(rig::KiteRig, aloft) = aloft ?
 """
     cheapest_speed(costs, sweep, hour_shift)
 
-Speed [m/s] of least cost, an hour costing `hour_shift` [USD/h] more than in `costs`, and its
-entry of `costs` [USD/m]: the vertex of the parabola through the cheapest speed of the
+Speed [m/s] of least cost, an hour costing `hour_shift` [USD/h] more than in `costs`, and
+its entry of `costs` [USD/m]: the vertex of the parabola through the cheapest speed of the
 [`BurnSweep`](@ref) `sweep` and its neighbours.
 """
 function cheapest_speed(costs, sweep::BurnSweep, hour_shift)
@@ -251,8 +251,8 @@ function whole_lanes(corridor::Corridor)
 end
 
 """
-Rows hop `k` of `lanes` shifts by on `slope` on a corridor of `reach`, `nothing` where it does
-not run on that slope.
+Rows hop `k` of `lanes` shifts by on `slope` on a corridor of `reach`, `nothing` where it
+does not run on that slope.
 """
 function slope_shift(lanes::Lanes, k, slope, reach)
     1 <= k <= length(lanes.shifts) || return nothing
@@ -331,9 +331,9 @@ kite_states(race::RelayRace) = has_kite(race.table) ? (1:2) : (1:1)
     price_node!(node_costs, race, lanes, k, row, hours, hourly)
 
 Set `node_costs` at `row` of stage number `k` of `lanes` to the cost per metre and the speed
-that make each course through it cheapest at `hours` [h] since departure, an hour being worth
-`hourly` [USD/h]. Returns the cost of a launch there [USD], `Inf` where none is possible, and
-whether a kite can land.
+that make each course through it cheapest at `hours` [h] since departure, an hour being
+worth `hourly` [USD/h]. Returns the cost of a launch there [USD], `Inf` where none is
+possible, and whether a kite can land.
 """
 function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, hourly)
     (; corridor, table, sweep, weather, costs, time_cost) = race
@@ -372,8 +372,8 @@ function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, h
 end
 
 """
-Course [rad] through `row` of stage number `k` of `lanes` on `slope`: that of the hop leaving
-it, or of the hop reaching it where none leaves; `NaN` without either.
+Course [rad] through `row` of stage number `k` of `lanes` on `slope`: that of the hop
+leaving it, or of the hop reaching it where none leaves; `NaN` without either.
 """
 function node_course(corridor, lanes::Lanes, k, row, slope)
     (; stages) = lanes
@@ -390,12 +390,12 @@ end
 """
     relay!(race, lanes, delay)
 
-The passage a relay over `lanes` finds. Each stage hands its [`Baton`](@ref)s on to the next:
-a node keeps, for each kite state, the one passage that is cheapest there once every hour it
-took is charged `delay` [USD/h] of its stage on top of its cost, and sails on from the time
-that passage arrived. Weather is read once per node, at that time, and each hop costs the
-mean of the cheapest costs per metre at its ends. Returns the row, hours since departure and
-speed [m/s] at every stage and whether the kite flies there, or `nothing`.
+The passage a relay over `lanes` finds. Each stage hands its [`Baton`](@ref)s on to the
+next: a node keeps, for each kite state, the one passage that is cheapest there once every
+hour it took is charged `delay` [USD/h] of its stage on top of its cost, and sails on from
+the time that passage arrived. Weather is read once per node, at that time, and each hop
+costs the mean of the cheapest costs per metre at its ends. Returns the row, hours since
+departure and speed [m/s] at every stage and whether the kite flies there, or `nothing`.
 """
 function relay!(race::RelayRace, lanes::Lanes, delay)
     (; corridor, batons, leaving, reaching, time_cost) = race
@@ -469,8 +469,8 @@ end
 handed_total(baton::Baton, late) = baton.objective + late * baton.hours
 
 """
-Launch the kite at `row` of `stage` at the cost `launch` [USD] where that beats arriving with
-it aloft, or land it where it is `landable` and that beats arriving with it down.
+Launch the kite at `row` of `stage` at the cost `launch` [USD] where that beats arriving
+with it aloft, or land it where it is `landable` and that beats arriving with it down.
 """
 function change_kite!(race::RelayRace, stage, row, launch, landable)
     (; batons) = race
@@ -494,7 +494,7 @@ const Track = @NamedTuple begin
     flying::Vector{Bool}
 end
 
-"The [`Track`](@ref) of the passage that won the [`relay!`](@ref) `race` over `lanes`, at every stage."
+"The [`Track`](@ref) of the passage that won the [`relay!`](@ref) `race` over `lanes`."
 function run_track(race::RelayRace, lanes::Lanes)
     (; corridor, batons) = race
     (; stages) = lanes
@@ -532,10 +532,11 @@ const DELAY_PROBE_HOURS = 8.0
 """
     delay_price!(delay, race, track, share=1)
 
-Move `delay` a `share` of the way to what one hour later at each stage of `track` adds to the
-cost still to come [USD/h], the hour itself left out: the rate at which the cost of the edges
-ahead, sailed at the track's speeds and kite states, changes between `DELAY_PROBE_HOURS`
-earlier and later. An hour in all stays worth `DELAY_LIMITS` times the ship's time cost.
+Move `delay` a `share` of the way to what one hour later at each stage of `track` adds to
+the cost still to come [USD/h], the hour itself left out: the rate at which the cost of the
+edges ahead, sailed at the track's speeds and kite states, changes between
+`DELAY_PROBE_HOURS` earlier and later. An hour in all stays worth `DELAY_LIMITS` times the
+ship's time cost.
 """
 function delay_price!(delay, race::RelayRace, track, share=1)
     (; corridor, time_cost) = race
@@ -810,9 +811,8 @@ Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` o
 corridor from each of `RELAY_STARTS`, each followed by relays in narrow lanes around its
 track with delays priced by [`delay_price!`](@ref), the `REFINED_STARTS` cheapest of them
 as sailed by [`sail_track`](@ref) refined further, and the best once more at each of
-`RESTARTS`. With a finite `arrival_by` [h] the hour is worth what
-brings the ship in by then, or as early as it can. Returns `nothing` where no passage
-leaves port at `departure`.
+`RESTARTS`. With a finite `arrival_by` [h] the hour is worth what brings the ship in by
+then, or as early as it can. Returns `nothing` where no passage leaves port at `departure`.
 """
 function relay_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf)
@@ -830,8 +830,8 @@ function relay_route(corridor::Corridor, table::RouteTable, weather, departure; 
 end
 
 """
-widest spacing of a corridor's stages that [`known_route`](@ref) relays on [m]: a relay reads
-the weather at the ends of an edge alone, and beyond this it changes between them
+widest spacing of a corridor's stages that [`known_route`](@ref) relays on [m]: a relay
+reads the weather at the ends of an edge alone, and beyond this it changes between them
 """
 const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
 
@@ -839,9 +839,9 @@ const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
     known_route(corridor, table, weather, departure; time_cost, arrival_by=Inf)
 
 The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
-corridor of stages over `WIDEST_RELAY_STAGES` apart, for a ship that waits in port, kite down on its
-hotel load, `FORECAST_INTERVAL` at a time while no passage leaves; `nothing` after
-`LONGEST_HOLD`.
+corridor of stages over `WIDEST_RELAY_STAGES` apart, for a ship that waits in port, kite
+down on its hotel load, `FORECAST_INTERVAL` at a time while no passage leaves; `nothing`
+after `LONGEST_HOLD`.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf)
@@ -868,8 +868,8 @@ function after_hold(leg::Leg, held, table::RouteTable, time_cost)
 end
 
 """
-The `REFINED_STARTS` cheapest passages from `RELAY_STARTS` of `race`, each its leg, track and
-delay prices, cheapest first; fewer where fewer get through.
+The `REFINED_STARTS` cheapest passages from `RELAY_STARTS` of `race`, each its leg, track
+and delay prices, cheapest first; fewer where fewer get through.
 """
 function started(race::RelayRace)
     (; corridor) = race
@@ -877,8 +877,8 @@ function started(race::RelayRace)
     passages = Passage[]
     for worth in RELAY_STARTS
         delay = evenly_priced(race, worth)
-        track = @something relay!(race, wide, delay) relay!(race, whole_lanes(corridor),
-            delay) Some(nothing)
+        track = relay!(race, wide, delay)
+        isnothing(track) && (track = relay!(race, whole_lanes(corridor), delay))
         isnothing(track) && continue
         passage = refined(race, (; leg=nothing, track, delay), START_WIDTHS, QUICK_SAIL)
         isnothing(passage) || push!(passages, passage)
@@ -901,9 +901,9 @@ end
 """
     refined(race, passage, widths, effort=THOROUGH_SAIL)
 
-The cheapest `Passage` of successive [`relay!`](@ref)s, each in [`narrow_lanes`](@ref) of the
-next of `widths` around the track before, starting from the `track` and `delay` prices of
-`passage` and its `leg`, if any, and each sailed with `effort`; `nothing` without a leg.
+The cheapest `Passage` of successive [`relay!`](@ref)s, each in [`narrow_lanes`](@ref) of
+the next of `widths` around the track before, starting from the `track` and `delay` prices
+of `passage` and its `leg`, if any, and each sailed with `effort`; `nothing` without a leg.
 """
 function refined(race::RelayRace, passage, widths, effort=THOROUGH_SAIL)
     best = isnothing(passage.leg) ? nothing : passage
@@ -937,8 +937,7 @@ function on_schedule(race::RelayRace, passage, arrival_by)
     least, most = log.(SCHEDULE_LIMITS)
     worth, best, near = 0.0, passage.leg, passage
     for _ in 1:SCHEDULE_TRIALS
-        best.duration <= arrival_by < Inf && best.duration > arrival_by - SCHEDULE_SLACK &&
-            break
+        arrival_by - SCHEDULE_SLACK < best.duration <= arrival_by && break
         near.leg.duration > arrival_by ? (least = worth) : (most = worth)
         worth = (least + most) / 2
         hurried = with_changed(race; time_cost=exp(worth) * race.time_cost)

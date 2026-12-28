@@ -2549,7 +2549,7 @@ end
     @test sail(1.0).duration < earlier.duration
 end
 
-@testset "a trim choice started from its neighbour's needs no more than one searched anew" begin
+@testset "a trim started from its neighbour's needs no more than one searched anew" begin
     for sizes in ((; kite_area=800.0), (; rotor_area=200.0), (; wing_area=400.0),
         (; kite_area=800.0, wing_area=400.0))
 

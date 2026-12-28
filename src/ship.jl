@@ -704,7 +704,7 @@ function TrimOutput(ship::Ship, rig, speed, wind_10m, true_angle, added_resistan
         HullBalance(ship, speed, windage, drag))
 end
 
-"[`TrimOutput`](@ref) `output` with the hull's drag before leeway and rudder raised by `more` [N]"
+"[`TrimOutput`](@ref) `output` with `more` [N] of hull drag before leeway and rudder"
 function with_drag(output::TrimOutput, more)
     drag = output.drag + more
     return with_changed(output; drag,
@@ -847,7 +847,8 @@ function best_trims(ship::Ship, rig, speed, wind_10m, true_angle, added_resistan
     calm = TrimOutput(ship, rig, speed, wind_10m, true_angle, 0.0)
     choices = trim_choices(rig, ship.env, wind_10m, true_angle, speed)
     forces = map(settings -> scanned_forces(calm, settings), choices)
-    trims_at(added) = map(settings -> SettingTrim(with_drag(calm, added), settings), choices)
+    trims_at(added) =
+        map(settings -> SettingTrim(with_drag(calm, added), settings), choices)
     found = best_choice(trims_at(first(added_resistances)), forces)
     results = [trim_result(found)]
     for added in Iterators.drop(added_resistances, 1)
@@ -1072,7 +1073,7 @@ const JOINT_TRIM_ITERATIONS = 200
 "standard deviation of the engine output over the simplex that ends a joint trim [W]"
 const JOINT_TRIM_TOLERANCE = 1.0
 
-"Required thrust [N], rig force and setting of `found`, as [`best_trim`](@ref) returns them."
+"Required thrust [N], rig force and setting of `found`, as of [`best_trim`](@ref)."
 function trim_result(found::TrimChoice)
     (; trim, position) = found
     setting = trim_setting(trim, position)
