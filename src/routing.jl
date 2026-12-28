@@ -2459,12 +2459,12 @@ end
     forecast_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
                    forecast=nothing, live_steps=nothing)
 
-Passage of a ship that plans by [`forecast_plan`](@ref), weighing the rest of the plan it
+Passage of a ship that knows the real weather, by [`known_route`](@ref), where `forecast` is
+`nothing`. Any other ship plans by [`forecast_plan`](@ref), weighing the rest of the plan it
 holds, on the [`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans
 at the first node 24 hours or more after the last plan or past the plan's near part, on
-`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), the real weather
-where `nothing`, or a [`ReplannedForecast`](@ref) with its own interval that may sail
-live. It sails each plan in the real `weather` until the next re-plan by
+`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref) or a
+[`ReplannedForecast`](@ref) with its own interval that may sail live. It sails each plan in the real `weather` until the next re-plan by
 [`sail_planned_edge!`](@ref), launching and landing the kite where the real weather of an
 edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
 [`sail_live_edge!`](@ref). Fuel, flight hours and objective are those of the real weather.
@@ -2477,6 +2477,8 @@ holding 72 h at one node or on one edge.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
         time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
+    isnothing(forecast) &&
+        return known_route(corridor, table, weather, departure; time_cost, arrival_by)
     ship_table = table.table
     prices = (; fuel=ship_table.ship.fuel.price, time=time_cost)
     stage_count = size(corridor.lat, 1)
