@@ -1,12 +1,43 @@
 # What the router does for speed
 
-The paper describes the router's method and the approximations that change its answer. This page holds the rest: what the code does only to reach that answer sooner, why each is safe, and what the settings cost to run. The settings themselves are `RouterSettings` in `src/routing.jl` and the grids of the paper's table of grids, solver settings and constants. Every figure here is from development runs on the 12 development departures of the 140 m e-ammonia ship to Guadeloupe unless another case is named, on code of 14 and 15 November 2026 (commits 4c05b87 to 2b0e5e5) or earlier, so read them as guidance for the next change and measure again.
+The paper describes the router's method and the approximations that change its answer. This page holds the rest: what the code does only to reach that answer sooner, why each is safe, and what the settings cost to run. The settings themselves are `RouterSettings` in `src/routing.jl` and the grids of the paper's table of grids, solver settings and constants. Unless a section says otherwise, every figure here is from development runs on the 12 development departures of the 140 m e-ammonia ship to Guadeloupe unless another case is named, on code of 14 and 15 November 2026 (commits 4c05b87 to 2b0e5e5) or earlier, so read them as guidance for the next change and measure again.
 
 ## The performance table
 
 The router needs the fuel power of the ship models millions of times, so `PerformanceTable` in `src/performance.jl` solves each rig's best setting once per cell and the router reads the result: over speed through the water, true wind speed at 10 m height, true wind angle and the waves' added resistance, with the rig at its best setting and, for a kite, stowed. The heave and pitch of the launch mast behind the kite's extra launch wind in a sea are tabulated the same way, per metre of significant wave height over speed, peak period and heading. The grids are the paper's; they are the only way the tables change a result.
 
+Building a table shares what its cells have in common. The resistance coefficient of a hull in regular waves does not depend on the sea's peak period, so it is computed once per speed, heading and wave frequency and summed over the spectrum of all sixteen periods. The force of a rig at a trim does not depend on the waves, so the scan over its trims is made once for all eight added resistances. From one added resistance to the next the best trim moves little: where the last one still needs no more engine output than every scanned trim, a few steps from it replace a search, unless they meet a limit of heel, leeway or rudder. Against a search in every cell, no trim of about 2,600 checked, over five rigs, needed over 2 kW more. On four threads two tables take 0.14 s without a rig, 0.58 s with a kite and 0.66 s with rotors, against 1.6, 4.7 and 4.4 s (December 2026).
+
+## Passages on known weather
+
+Every result but those on forecasts lets the ship know the weather of its whole passage. Such a passage needs no re-planning, and `src/relay.jl` finds it without the time bins of `route`:
+
+1. **Relay.** Stage by stage, each node keeps one passage per kite state, a baton, with its own clock: it reads the weather once, at the hour its cheapest passage arrives. Sixteen speeds are priced together from tables in single precision, and each course through the node takes its cheapest speed. A relay over the whole corridor, on every fifth row and hops of two stages, takes about 3 ms, or 5 ms with a kite.
+2. **Price of a delay.** One passage per node has to weigh a cheap late arrival against a dear early one. Each stage has a price for an hour: what the edges ahead would cost more, sailed eight hours later rather than eight hours earlier, along the last track.
+3. **Lanes.** Further relays keep every stage and row but only 12, then 6 rows to either side of the last track.
+4. **Sailing.** Each track is sailed in the simulation that prices every leg (`sail_edge!` and `kite_passage`), which chooses the speed on each edge and when the kite flies. At its best effort it keeps thirteen arrivals an hour apart per stage and kite state, since the cheapest arrival at one stage is often not the start of the cheapest passage.
+5. **Starts.** Five relays start with an hour worth 0.4 to 2.5 times the ship's time cost; the three cheapest are refined, and the best is refined again at three other prices. A single start misses the kite's best weather most often.
+
+A liner's hour is worth what brings it in on time, found by bisection. A gale at departure holds the ship in port six hours at a time.
+
+On the 72 passages of the development case (bare, kite and rotors, twelve departures out and back) the cost stays on average 0.1 % above the best passage any search found without a rig, 1.1 % with the kite and 0.2 % with rotors. A third of them were also routed by `route` over the whole corridor, about 14 s a leg against 0.3 to 0.5 s.
+
+A relay reads the weather only at the ends of an edge. On corridors with stages over 200 nmi apart, where that misjudges a kite by several per cent, `route` plans instead; on so few nodes it is quick.
+
+What else was tried on the same passages, scored by the same simulation as the excess cost over the best passage then known (three starts for the relay and the bending, before the final sailing kept several arrivals):
+
+| Search                                              | No rig | Kite | Rotors | ms a leg, kite |
+| --------------------------------------------------- | -----: | ---: | -----: | -------------: |
+| relay                                               |   0.07 | 1.13 |   0.55 |            711 |
+| bending a track downhill                            |   0.27 | 6.35 |   2.92 |           1135 |
+| sampling smooth tracks and keeping the best         |   0.18 | 7.95 |   8.02 |           1105 |
+| labels in space and time, 12 h apart                |   1.04 | 9.83 |  12.16 |           2268 |
+
+These are twelve passages, timed under load, so only the large differences count. The kite separates the kinds: when it can launch depends on the hour, so its cost has many valleys, and a search that follows one track ends in the nearest.
+
 ## Skipping states by the cost to go
+
+This and the sections below are about `route` and the planner on forecasts, which planned passages on known weather too when these measurements were made.
 
 A coarser backward programme (`CostToGo` in `src/routing.jl`) estimates the cost from each node and aloft state to the destination on time knots 24 h apart. The forward programme skips any state or edge whose cost so far plus this estimate exceeds the estimate at departure by more than 3 %, repeats at 6 % if its best passage ends above that limit or it finds none, and then searches all states. The paper states the rule and its measured effect on the savings. How the settings were chosen:
 
@@ -69,7 +100,7 @@ The search for the speed held at a point skips, on an edge begun with the kite d
 
 ## A coarser search
 
-A perfect-foresight passage is already planned coarse to fine. Each plan keeps every stage and row for 240 nmi ahead of the ship and sparser rows beyond, and the ship re-plans once it has sailed the near part. On the 14-day kite passage to Guadeloupe leaving at 2016 h it plans 17 times, each on 140 to 437 of the corridor's 10,884 nodes, and the search keeps 10 to 80 states per stage. A coarse pass over the whole corridor with a fine band around its path would therefore save little, and taking the search limit from a coarser corridor was already rejected (above). After the final pass was cut to 6 h, a profile of two round trips with the kite and with rotors puts 37 to 43 % of the routing time in the cost to go, 33 % in the search and 18.5 % in the final pass.
+The planner on forecasts already plans coarse to fine. Each plan keeps every stage and row for 240 nmi ahead of the ship and sparser rows beyond, and the ship re-plans once it has sailed the near part. On the 14-day kite passage to Guadeloupe leaving at 2016 h it plans 17 times, each on 140 to 437 of the corridor's 10,884 nodes, and the search keeps 10 to 80 states per stage. A coarse pass over the whole corridor with a fine band around its path would therefore save little, and taking the search limit from a coarser corridor was already rejected (above). After the final pass was cut to 6 h, a profile of two round trips with the kite and with rotors puts 37 to 43 % of the routing time in the cost to go, 33 % in the search and 18.5 % in the final pass.
 
 The margins stay at 3 % and 6 %. On the 12 development departures, about 2,100 searches, we searched every passage again within 12 %, then 24 %. That search's best path ran more than 1 % above the estimate at departure in 5.5 % of searches without a rig, 18.6 % with the kite and 24.6 % with rotors, and more than 3 % in 0.5, 6.1 and 6.1 %. A 3 % pass that cuts off the best path often keeps a worse one within its limit rather than retrying, so a lower margin would cost accuracy, not only retries.
 

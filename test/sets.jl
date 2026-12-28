@@ -5740,6 +5740,12 @@ end
     @eval PaperData paper_run = (; fidelity=:final)
 end
 
+@testset "the forecast result re-plans on known weather as it does on forecasts" begin
+    plans = PaperData.forecast_result_plans
+    @test first.(plans) == ("false", "live")
+    @test PaperData.forecast_source(last(first(plans))) == ReplannedForecast(nothing)
+end
+
 @testset "a forecast's wave error is scored only at leads both it and ERA5 store" begin
     archive = small_archive(joinpath(mktempdir(), "forecast"), era5, year -> 0.0)
     leads = 6.0:6.0:24.0

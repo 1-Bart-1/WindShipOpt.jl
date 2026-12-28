@@ -93,12 +93,14 @@ end
 """
     forecast_source(plan)
 
-What a case plans on: nothing where `plan` is false (perfect foresight), and where it is
-`:live` the control forecast weighing its wind error, re-planned daily and sailed live,
-choosing speed and kite hour by hour on the weather met.
+What a case plans on: nothing where `plan` is false (perfect foresight), the weather it
+meets, re-planned daily as a forecast is, where it is `:foresight`, and where it is `:live`
+the control forecast weighing its wind error, re-planned daily and sailed live, choosing
+speed and kite hour by hour on the weather met.
 """
 function forecast_source(plan)
     plan === false && return nothing
+    plan === :foresight && return ReplannedForecast(nothing)
     plan === :live || throw(ArgumentError("no forecast plan $plan"))
     return ReplannedForecast(expected_forecast(); live=true)
 end
@@ -1927,9 +1929,12 @@ function forecast_error()
     return ForecastError(first(leads), table["wind_blend"])
 end
 
-"plans of the paper's forecast result: perfect foresight, and the plan the results use,
-sailed live"
-forecast_result_plans = (false, :live)
+"""
+plans of the paper's forecast result, by their names in forecast_result.csv: perfect
+foresight and the forecast sailed live, both by the planner that re-plans daily, so that
+their difference is the forecast's alone
+"""
+forecast_result_plans = (("false", :foresight), ("live", :live))
 
 """
     forecast_result_data()
@@ -1945,8 +1950,8 @@ function forecast_result_data()
     cases, trips = [], []
     for departure in smoke_cut(paper_departures)
         step_cases = vec([trip_case(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...);
-                              forecast=plan, rig, plan=string(plan), departure)
-                          for (rig, area) in rigs, plan in forecast_result_plans])
+                              forecast=plan, rig, plan=name, departure)
+                          for (rig, area) in rigs, (name, plan) in forecast_result_plans])
         append!(cases, step_cases)
         append!(trips, round_trips(step_cases, [departure]))
     end
@@ -1966,7 +1971,7 @@ function write_kept_shares(name, cases, trips)
         println(io, "rig,plan,kept,kept_error")
         for (rig, _) in reference_rigs
             all_saved = [plan_savings(cases, trips, rig, plan, smoke_cut(paper_departures))
-                         for plan in (:live, false)]
+                         for plan in (:live, :foresight)]
             usable = complete_departures(all_saved)
             saved, perfect = [saved[usable] for saved in all_saved]
             n = length(usable)

@@ -2464,9 +2464,10 @@ Passage of a ship that knows the real weather, by [`known_route`](@ref), where `
 holds, on the [`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans
 at the first node 24 hours or more after the last plan or past the plan's near part, on
 `forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref) or a
-[`ReplannedForecast`](@ref) with its own interval that may sail live. It sails each plan in the real `weather` until the next re-plan by
-[`sail_planned_edge!`](@ref), launching and landing the kite where the real weather of an
-edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
+[`ReplannedForecast`](@ref) with its own interval that may sail live. It sails each plan in
+the real `weather` until the next re-plan by [`sail_planned_edge!`](@ref), launching and
+landing the kite where the real weather of an edge and the [`plan_values`](@ref) ahead make
+that cheapest, or live by
 [`sail_live_edge!`](@ref). Fuel, flight hours and objective are those of the real weather.
 Where no plan leaves its node or the real weather stops the next edge, the ship holds there
 with the kite stowed on its hotel load until the next forecast, 6 h later, and plans again;
