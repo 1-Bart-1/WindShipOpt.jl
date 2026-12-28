@@ -704,6 +704,13 @@ function TrimOutput(ship::Ship, rig, speed, wind_10m, true_angle, added_resistan
         HullBalance(ship, speed, windage, drag))
 end
 
+"[`TrimOutput`](@ref) `output` with the hull's drag before leeway and rudder raised by `more` [N]"
+function with_drag(output::TrimOutput, more)
+    drag = output.drag + more
+    return with_changed(output; drag,
+        alone=HullBalance(output.ship, output.speed, output.windage, drag))
+end
+
 """
     required_thrust(output, force)
     required_thrust(ship, speed, wind_10m, true_angle, force, added_resistance=0)
@@ -731,15 +738,21 @@ end
 
 """
     trim_point(output, setting)
+    trim_point(output, force)
 
 Engine output, propeller and rig power together [W], required propeller thrust [N] and rig
-force of [`TrimOutput`](@ref) `output` at the rig trim `setting`; output and thrust `Inf`
-where the rig force exceeds the heel, leeway or rudder limit.
+force of [`TrimOutput`](@ref) `output` at the rig trim `setting`, or with the rig
+delivering `force`; output and thrust `Inf` where the rig force exceeds the heel, leeway or
+rudder limit.
 """
-function trim_point(output::TrimOutput, setting)
+trim_point(output::TrimOutput, setting) = trim_point(output, rig_force(output, setting))
+
+"force of the rig of `output` at the trim `setting`"
+rig_force(output::TrimOutput, setting) = rig_force(output.rig, output.ship.env,
+    output.wind_10m, output.true_angle, output.speed, setting)
+
+function trim_point(output::TrimOutput, force::RigForce)
     (; ship, speed) = output
-    force = rig_force(output.rig, ship.env, output.wind_10m, output.true_angle, speed,
-        setting)
     thrust = required_thrust(output, force)
     isfinite(thrust) || return (; output=Inf, thrust, force)
     engine = delivered_power(ship.propeller, ship.env, speed, thrust) /
@@ -783,17 +796,22 @@ Value of the trim variable of `trim_range` that minimises `objective`, and the m
 best of its scanned values, refined by Brent's method between that value's neighbours.
 """
 function best_on_range(objective, trim_range::TrimRange)
-    best, best_output = trim_range.low, Inf
-    for position in 0:(trim_range.points - 1)
-        value = range_value(trim_range, position)
-        trial = objective(value)
-        trial < best_output && ((best, best_output) = (value, trial))
-    end
-    step = range_step(trim_range)
-    (isfinite(best_output) && step > 0) || return best, best_output
-    result = Optim.optimize(objective, max(trim_range.low, best - step),
-        min(trim_range.high, best + step), Optim.Brent(); abs_tol=TRIM_TOLERANCE * step)
-    Optim.minimum(result) < best_output || return best, best_output
+    at_position = objective ∘ (position -> range_value(trim_range, position))
+    least, index = findmin(at_position, 0:(trim_range.points - 1))
+    position, least = refined_position(at_position, trim_range, index - 1, least)
+    return range_value(trim_range, position), least
+end
+
+"""
+Position [spacings] within one spacing of `start` on `trim_range` that minimises
+`objective`, by Brent's method, and the minimum; `start` where none beats its `least`.
+"""
+function refined_position(objective, trim_range::TrimRange, start, least)
+    isfinite(least) && trim_range.points > 1 && trim_range.high > trim_range.low ||
+        return Float64(start), least
+    result = Optim.optimize(objective, max(0.0, start - 1.0),
+        min(trim_range.points - 1.0, start + 1.0), Optim.Brent(); abs_tol=TRIM_TOLERANCE)
+    Optim.minimum(result) < least || return Float64(start), least
     return Optim.minimizer(result), Optim.minimum(result)
 end
 
@@ -808,60 +826,211 @@ setting `nothing` without a rig. The thrust includes `added_resistance` [N] of w
 the trim works against as well: a rig that has more thrust to give than calm water asks for
 keeps it for the waves.
 """
-best_trim(ship::Ship, ::Nothing, speed, wind_10m, true_angle, added_resistance=0.0) = (;
-    thrust=required_thrust(ship, speed, wind_10m, true_angle, NO_RIG_FORCE,
-        added_resistance), force=NO_RIG_FORCE, setting=nothing)
+best_trim(ship::Ship, rig, speed, wind_10m, true_angle, added_resistance=0.0) =
+    only(best_trims(ship, rig, speed, wind_10m, true_angle, (added_resistance,)))
 
-function best_trim(ship::Ship, rig, speed, wind_10m, true_angle, added_resistance=0.0)
-    output = TrimOutput(ship, rig, speed, wind_10m, true_angle, added_resistance)
-    ranges = trim_ranges(rig, ship.env, wind_10m, true_angle, speed)
-    best = RangeSetting(rig, first(ranges))(first(ranges).low)
-    best_output = Inf
-    for trim_range in ranges
-        setting = RangeSetting(rig, trim_range)
-        value, trial = best_on_range(output ∘ setting, trim_range)
-        trial < best_output && ((best, best_output) = (setting(value), trial))
+"""
+    best_trims(ship, rig, speed, wind_10m, true_angle, added_resistances)
+
+[`best_trim`](@ref) at each of `added_resistances` [N], which share the forces of the rig at
+the trims scanned.
+"""
+function best_trims(ship::Ship, ::Nothing, speed, wind_10m, true_angle, added_resistances)
+    calm = TrimOutput(ship, nothing, speed, wind_10m, true_angle, 0.0)
+    return map(added_resistances) do added
+        thrust = required_thrust(with_drag(calm, added), NO_RIG_FORCE)
+        return (; thrust, force=NO_RIG_FORCE, setting=nothing)
     end
-    return trim_result(output, best)
+end
+
+function best_trims(ship::Ship, rig, speed, wind_10m, true_angle, added_resistances)
+    calm = TrimOutput(ship, rig, speed, wind_10m, true_angle, 0.0)
+    choices = trim_choices(rig, ship.env, wind_10m, true_angle, speed)
+    forces = map(settings -> scanned_forces(calm, settings), choices)
+    trims_at(added) = map(settings -> SettingTrim(with_drag(calm, added), settings), choices)
+    found = best_choice(trims_at(first(added_resistances)), forces)
+    results = [trim_result(found)]
+    for added in Iterators.drop(added_resistances, 1)
+        found = best_choice(trims_at(added), forces, found)
+        push!(results, trim_result(found))
+    end
+    return results
 end
 
 """
-    JointTrim(output, kite, standing)
+    trim_choices(rig, env, wind_10m, true_angle, ship_speed)
 
-[`TrimOutput`](@ref) `output` of a [`CombinedRig`](@ref) over the [`RangeSetting`](@ref)s of
-its kite and its standing rig. Called on a pair of positions on their ranges, in spacings of
-the scanned values above the low ends, it returns the engine output [W], `Inf` off the
-ranges.
+The [`RangeSetting`](@ref)s to choose the trim of `rig` from: one for each of its
+[`trim_ranges`](@ref), or one pair of the kite's and the standing rig's for each range of
+the standing rig of a [`CombinedRig`](@ref).
 """
-struct JointTrim{O, K, S}
+trim_choices(rig, wind...) =
+    map(trim_range -> (RangeSetting(rig, trim_range),), trim_ranges(rig, wind...))
+
+function trim_choices(rig::CombinedRig, wind...)
+    kite = RangeSetting(rig.kite, only(trim_ranges(rig.kite, wind...)))
+    return map(trim_range -> (kite, RangeSetting(rig.standing, trim_range)),
+        trim_ranges(rig.standing, wind...))
+end
+
+"Forces of the rig of `output` at the scanned values of its one or each pair of `settings`."
+scanned_forces(output::TrimOutput, (setting,)::Tuple{RangeSetting}) =
+    [rig_force(output, setting(range_value(setting.trim_range, position)))
+     for position in 0:(setting.trim_range.points - 1)]
+
+function scanned_forces(output::TrimOutput, (kite, standing)::Tuple{Any, Any})
+    (; ship, speed, wind_10m, true_angle) = output
+    forces(setting) = scanned_forces(
+        TrimOutput(ship, setting.rig, speed, wind_10m, true_angle, 0.0), (setting,))
+    return forces(kite) .+ permutedims(forces(standing))
+end
+
+"""
+    SettingTrim(output, settings)
+
+[`TrimOutput`](@ref) `output` over the one [`RangeSetting`](@ref) of its rig, or the pair of
+those of the kite and the standing rig of a [`CombinedRig`](@ref). Called on a position on
+each range, in spacings of the scanned values above the low end, it returns the engine
+output [W], `Inf` off the ranges.
+"""
+struct SettingTrim{O, S}
     output::O
-    kite::K
-    standing::S
+    settings::S
 end
 
-function (joint::JointTrim)(position)
-    on_range(joint.kite.trim_range, position[1]) &&
-        on_range(joint.standing.trim_range, position[2]) || return Inf
-    return joint.output(joint_setting(joint, position))
+(trim::SettingTrim)(position) =
+    all(map((setting, place) -> on_range(setting.trim_range, place), trim.settings,
+        Tuple(position))) ? trim.output(trim_setting(trim, position)) : Inf
+
+"trim setting of the rig of `trim` at the `position` on each of its ranges"
+function trim_setting(trim::SettingTrim, position)
+    settings = map((setting, place) -> setting(range_value(setting.trim_range, place)),
+        trim.settings, Tuple(position))
+    return single_or_pair(settings)
+end
+
+"the one setting of a rig, or the pair of a kite's and a standing rig's"
+single_or_pair((setting,)::Tuple{Any}) = setting
+single_or_pair(settings::Tuple{Any, Any}) = settings
+
+"""
+    TrimChoice
+
+The [`SettingTrim`](@ref) that holds the best trim, its number `choice` among those chosen
+from and the `position` on its ranges.
+"""
+struct TrimChoice{T, N}
+    trim::T
+    choice::Int
+    position::NTuple{N, Float64}
+end
+
+"The engine output [W] and the index of the scanned position of `trim` with the least."
+best_scanned(trim::SettingTrim, forces) =
+    findmin(force -> trim_point(trim.output, force).output, forces)
+
+"""
+    best_choice(trims, forces, near=nothing)
+
+[`TrimChoice`](@ref) of the least engine output among `trims`, given the rig's `forces` at
+the scanned positions of each: the best scanned position of each, [`refined`](@ref) unless
+it needs no output at all. Where the [`TrimChoice`](@ref) `near`, found at another
+resistance, needs no more than any scanned one, it is [`settled`](@ref) from there instead.
+"""
+function best_choice(trims, forces, near=nothing)
+    scans = map(best_scanned, trims, forces)
+    lowest = minimum(first, scans)
+    if !isnothing(near) && lowest > 0
+        (; choice, position) = near
+        least = trims[choice](position)
+        isfinite(least) && least <= lowest &&
+            return TrimChoice(trims[choice], choice, settled(trims[choice], position, least))
+    end
+    outcomes = map(trims, scans) do trim, (least, index)
+        start = Float64.(Tuple(index) .- 1)
+        return lowest > 0 ? refined(trim, start, least) : (start, least)
+    end
+    choice = argmin(i -> last(outcomes[i]), eachindex(outcomes))
+    return TrimChoice(trims[choice], choice, first(outcomes[choice]))
+end
+
+"distance [spacings] of the trims a [`settled`](@ref) search compares its own with"
+const SETTLING_STEP = 0.05
+
+"gain of a round of a [`settled`](@ref) search that calls for another, over the output [-]"
+const SETTLING_GAIN = 1e-6
+
+"""
+    settled(trim, position, least)
+
+Position on the ranges of [`SettingTrim`](@ref) `trim` of least engine output near
+`position`, whose output is `least`: [`settled_along`](@ref) each range in turn, until a
+round gains less than `SETTLING_GAIN`.
+"""
+function settled(trim::SettingTrim, position, least)
+    for _ in 1:JOINT_TRIM_ITERATIONS
+        before = least
+        for i in eachindex(position)
+            position, least = settled_along(trim, position, least, i)
+        end
+        before - least > SETTLING_GAIN * before || break
+    end
+    return position
+end
+
+"""
+The best of `position`, whose output is `least`, and three trims on range `i` of `trim`:
+`SETTLING_STEP` below it and above it, and at the vertex of the parabola through those,
+within four steps. Returns the position and its output.
+"""
+function settled_along(trim::SettingTrim, position, least, i)
+    moved(step) = Base.setindex(position, position[i] + step, i)
+    below, above = trim(moved(-SETTLING_STEP)), trim(moved(SETTLING_STEP))
+    bend = below - 2least + above
+    vertex = bend > 0 && isfinite(bend) ? clamp((below - above) / 2bend, -4, 4) : 0.0
+    vertex *= SETTLING_STEP
+    trial, step = min((below, -SETTLING_STEP), (above, SETTLING_STEP),
+        (trim(moved(vertex)), vertex))
+    return trial < least ? (moved(step), trial) : (position, least)
+end
+
+"""
+    refined(trim, start, least)
+
+Position on the ranges of [`SettingTrim`](@ref) `trim` of least engine output within about
+one spacing of `start`, whose output is `least`, and that output: by Brent's method on one
+range, on two by the Nelder-Mead method in both at once from a simplex of `start` and its
+sailable neighbours within one spacing.
+"""
+function refined(trim::SettingTrim{<:Any, <:Tuple{Any}}, start, least)
+    position, least = refined_position(trim, only(trim.settings).trim_range, only(start),
+        least)
+    return (position,), least
+end
+
+function refined(trim::SettingTrim{<:Any, <:Tuple{Any, Any}}, start, least)
+    isfinite(least) || return start, least
+    steps = [start_step(trim, start, i) for i in eachindex(start)]
+    result = Optim.optimize(trim, collect(start),
+        Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
+        Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
+    Optim.minimum(result) < least || return start, least
+    found = Optim.minimizer(result)
+    return (found[1], found[2]), Optim.minimum(result)
 end
 
 "whether `position` [spacings] lies on `trim_range`"
 on_range(trim_range::TrimRange, position) = 0 <= position <= trim_range.points - 1
 
-"trim setting of the [`CombinedRig`](@ref) of `joint` at the pair of `position`s"
-joint_setting(joint::JointTrim, position) =
-    (joint.kite(range_value(joint.kite.trim_range, position[1])),
-        joint.standing(range_value(joint.standing.trim_range, position[2])))
-
 """
-    start_step(joint, start, i)
+    start_step(trim, start, i)
 
 Step [spacings] of trim variable `i` from `start` to the first Nelder-Mead simplex of
-[`JointTrim`](@ref) `joint`: up or down, whichever gives the lower output, each one spacing
+[`SettingTrim`](@ref) `trim`: up or down, whichever gives the lower output, each one spacing
 halved until the vertex is a trim the ship can sail.
 """
-function start_step(joint::JointTrim, start, i)
-    output_at(step) = joint(Base.setindex(start, start[i] + step, i))
+function start_step(trim::SettingTrim, start, i)
+    output_at(step) = trim(Base.setindex(start, start[i] + step, i))
     up, down = sailable_step(output_at, 1.0), sailable_step(output_at, -1.0)
     return output_at(up) <= output_at(down) ? up : down
 end
@@ -894,48 +1063,11 @@ const JOINT_TRIM_ITERATIONS = 200
 "standard deviation of the engine output over the simplex that ends a joint trim [W]"
 const JOINT_TRIM_TOLERANCE = 1.0
 
-"""
-    best_trim(ship, rig::CombinedRig, speed, wind_10m, true_angle, added_resistance=0.0)
-
-[`best_trim`](@ref) of kite and standing rig together: the best pair of their scanned
-trim values, refined by the Nelder-Mead method in both at once from a simplex of that pair
-and its sailable neighbours within one spacing.
-"""
-function best_trim(ship::Ship, rig::CombinedRig, speed, wind_10m, true_angle,
-        added_resistance=0.0)
-    output = TrimOutput(ship, rig, speed, wind_10m, true_angle, added_resistance)
-    kite = RangeSetting(rig.kite,
-        only(trim_ranges(rig.kite, ship.env, wind_10m, true_angle, speed)))
-    standing_ranges = trim_ranges(rig.standing, ship.env, wind_10m, true_angle, speed)
-    best = JointTrim(output, kite, RangeSetting(rig.standing, first(standing_ranges)))
-    start, best_output = (0.0, 0.0), Inf
-    for standing_range in standing_ranges
-        joint = JointTrim(output, kite, RangeSetting(rig.standing, standing_range))
-        for kite_position in 0:(kite.trim_range.points - 1),
-            standing_position in 0:(standing_range.points - 1)
-
-            position = (Float64(kite_position), Float64(standing_position))
-            trial = joint(position)
-            trial < best_output && ((best, start, best_output) = (joint, position, trial))
-        end
-    end
-    isfinite(best_output) || return trim_result(output, joint_setting(best, start))
-    steps = [start_step(best, start, i) for i in eachindex(start)]
-    result = Optim.optimize(best, collect(start),
-        Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
-        Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
-    position = Optim.minimum(result) < best_output ? Optim.minimizer(result) : start
-    return trim_result(output, joint_setting(best, position))
-end
-
-"""
-    trim_result(output, setting)
-
-Required thrust [N], rig force and `setting` of [`TrimOutput`](@ref) `output`, as
-[`best_trim`](@ref) returns them.
-"""
-function trim_result(output::TrimOutput, setting)
-    point = trim_point(output, setting)
+"Required thrust [N], rig force and setting of `found`, as [`best_trim`](@ref) returns them."
+function trim_result(found::TrimChoice)
+    (; trim, position) = found
+    setting = trim_setting(trim, position)
+    point = trim_point(trim.output, setting)
     isfinite(point.output) || return (; thrust=Inf, force=NO_RIG_FORCE, setting)
     return (; point.thrust, point.force, setting)
 end
