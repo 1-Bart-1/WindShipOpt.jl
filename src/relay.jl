@@ -793,6 +793,12 @@ const REFINE_WIDTHS = (12, 6, 6)
 "tracks of `RELAY_STARTS`, the cheapest as sailed, that are refined"
 const REFINED_STARTS = 3
 
+"""
+what an hour is worth over the ship's time cost [-] in each search around the best passage
+found, which moves it to another nearby where that is cheaper
+"""
+const RESTARTS = (1.0, 0.6, 1.6)
+
 "share of the way each relay moves the price of a delay to that of the last track [-]"
 const DELAY_SHARE = 0.6
 
@@ -803,7 +809,8 @@ Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` o
 `weather` from `departure` [h], as a [`Leg`](@ref): a [`relay!`](@ref) over the whole
 corridor from each of `RELAY_STARTS`, each followed by relays in narrow lanes around its
 track with delays priced by [`delay_price!`](@ref), the `REFINED_STARTS` cheapest of them
-as sailed by [`sail_track`](@ref) refined further. With a finite `arrival_by` [h] the hour is worth what
+as sailed by [`sail_track`](@ref) refined further, and the best once more at each of
+`RESTARTS`. With a finite `arrival_by` [h] the hour is worth what
 brings the ship in by then, or as early as it can. Returns `nothing` where no passage
 leaves port at `departure`.
 """
@@ -813,21 +820,34 @@ function relay_route(corridor::Corridor, table::RouteTable, weather, departure; 
     passages = [refined(race, passage, REFINE_WIDTHS) for passage in started(race)]
     isempty(passages) && return nothing
     best = argmin(passage -> passage.leg.objective, passages)
+    for worth in RESTARTS
+        delay = evenly_priced(race, worth)
+        found = refined(race, (; leg=nothing, best.track, delay), START_WIDTHS)
+        isnothing(found) || found.leg.objective >= best.leg.objective || (best = found)
+    end
     isinf(arrival_by) && return best.leg
     return on_schedule(race, best, arrival_by)
 end
 
 """
+widest spacing of a corridor's stages that [`known_route`](@ref) relays on [m]: a relay reads
+the weather at the ends of an edge alone, and beyond this it changes between them
+"""
+const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
+
+"""
     known_route(corridor, table, weather, departure; time_cost, arrival_by=Inf)
 
-The [`Leg`](@ref) of [`relay_route`](@ref) for a ship that waits in port, kite down on its
+The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
+corridor of stages over `WIDEST_RELAY_STAGES` apart, for a ship that waits in port, kite down on its
 hotel load, `FORECAST_INTERVAL` at a time while no passage leaves; `nothing` after
 `LONGEST_HOLD`.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf)
+    plan = maximum(diff(corridor.along_centre)) > WIDEST_RELAY_STAGES ? route : relay_route
     for held in 0.0:FORECAST_INTERVAL:LONGEST_HOLD
-        leg = relay_route(corridor, table, weather, departure + held; time_cost,
+        leg = plan(corridor, table, weather, departure + held; time_cost,
             arrival_by=arrival_by - held)
         isnothing(leg) || return after_hold(leg, held, table, time_cost)
     end
@@ -852,11 +872,11 @@ The `REFINED_STARTS` cheapest passages from `RELAY_STARTS` of `race`, each its l
 delay prices, cheapest first; fewer where fewer get through.
 """
 function started(race::RelayRace)
-    (; corridor, time_cost) = race
+    (; corridor) = race
     wide = wide_lanes(corridor)
     passages = Passage[]
     for worth in RELAY_STARTS
-        delay = fill((worth - 1) * time_cost, size(corridor.lat, 1))
+        delay = evenly_priced(race, worth)
         track = @something relay!(race, wide, delay) relay!(race, whole_lanes(corridor),
             delay) Some(nothing)
         isnothing(track) && continue
@@ -866,6 +886,10 @@ function started(race::RelayRace)
     sort!(passages; by=passage -> passage.leg.objective)
     return first(passages, REFINED_STARTS)
 end
+
+"price of a delay [USD/h] at every stage that makes an hour worth `worth` times its cost"
+evenly_priced(race::RelayRace, worth) =
+    fill((worth - 1) * race.time_cost, size(race.corridor.lat, 1))
 
 "a passage as sailed, the track it was sailed on and the prices of a delay [USD/h] then"
 const Passage = @NamedTuple begin

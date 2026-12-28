@@ -240,6 +240,11 @@ end
             Bool)))
         @test isempty(dynamic_calls(WindShipOpt.kite_passage,
             (kinds[1], points, Bool, prices)))
+        race = typeof(WindShipOpt.RelayRace(coarse_corridor, table, weather, 0.0, 100.0))
+        @test isempty(dynamic_calls(WindShipOpt.relay!,
+            (race, WindShipOpt.Lanes, Vector{Float64})))
+        @test isempty(dynamic_calls(WindShipOpt.sail_track,
+            (race, WindShipOpt.Track, Vector{Float64})))
         for options in (@NamedTuple{time_cost::Float64},
             @NamedTuple{time_cost::Float64, arrival_by::Float64})
 
@@ -255,6 +260,29 @@ end
                 for (rig, table) in pairs(rig_tables)
                 for weather in (SyntheticWeather(), gridded)]
     @test isempty(filter(reading -> !all(iszero, last(reading)), readings))
+end
+
+"""
+    relay_allocations(table, weather, corridor)
+
+[`allocations`](@ref) of one relay over all of `corridor` and of sailing its track.
+"""
+function relay_allocations(table, weather, corridor)
+    race = WindShipOpt.RelayRace(corridor, table, weather, 24.0, 100.0)
+    lanes, delay = WindShipOpt.whole_lanes(corridor), zeros(size(corridor.lat, 1))
+    track = WindShipOpt.relay!(race, lanes, delay)
+    return allocations(() -> WindShipOpt.relay!(race, lanes, delay)),
+    allocations(() -> WindShipOpt.sail_track(race, track, delay))
+end
+
+@testset "a relay and the sailing of its track make as few allocations at any scale" begin
+    finer_corridor = first(route_corridors(:caribbean, north_atlantic_mask();
+        ocean_spacing=720.0, lateral_spacing=480.0))
+    for table in rig_tables
+        counts = relay_allocations(table, gridded, coarse_corridor)
+        @test all(<=(40), counts)
+        @test all(relay_allocations(table, gridded, finer_corridor) .<= counts .+ 4)
+    end
 end
 
 @testset "a weather grid's land check reads the nearest cell and allocates nothing" begin

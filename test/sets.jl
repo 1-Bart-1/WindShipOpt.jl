@@ -2504,6 +2504,68 @@ end
     @test isempty(candidates(held.duration - 1))
 end
 
+"corridor to Guadeloupe with stages close enough for the relay search"
+relay_corridor = first(route_corridors(:caribbean, north_atlantic_mask(); scale=4))
+
+@testset "a relayed passage costs about the least a full search finds, for every rig" begin
+    weather = SyntheticWeather()
+    for (routed, time_cost) in ((table, hourly), forecast_kite_routing(800.0))
+        excess = map(24.0 .* (31, 121, 211)) do departure
+            leg = WindShipOpt.with_router_settings(WindShipOpt.RouterSettings()) do
+                return route(relay_corridor, routed, weather, departure; time_cost)
+            end
+            relayed = forecast_route(relay_corridor, routed, weather, departure; time_cost)
+            return relayed.objective / leg.objective - 1
+        end
+        @test mean(excess) < 0.03
+        @test maximum(excess) < 0.05
+    end
+end
+
+@testset "a relayed leg costs what sailing its path at its speeds does" begin
+    kite_table, kite_hourly = forecast_kite_routing(800.0)
+    weather, departure = SyntheticWeather(), 24.0 * 121
+    leg = forecast_route(relay_corridor, kite_table, weather, departure;
+        time_cost=kite_hourly)
+    trace = LegTrace(kite_table.table, leg, weather, departure)
+    @test sum(trace.hours) ≈ leg.duration
+    @test sum(trace.launched) == leg.launches > 0
+    @test all(diff([point[3] for point in leg.path]) .> 0)
+    @test !first(leg.aloft) && !last(leg.aloft)
+end
+
+@testset "a ship on a schedule that knows the weather arrives in time on less fuel, or as \
+          early as it can" begin
+    weather, departure = SyntheticWeather(), 24.0 * 31
+    sail(arrival_by) = forecast_route(relay_corridor, table, weather, departure;
+        time_cost=hourly, arrival_by)
+    free = sail(Inf)
+    later, earlier = sail(free.duration + 24), sail(free.duration - 12)
+    @test free.duration < later.duration <= free.duration + 24
+    @test later.fuel_energy < free.fuel_energy
+    @test earlier.duration <= free.duration - 12
+    @test earlier.fuel_energy > free.fuel_energy
+    @test free.objective <= min(later.objective, earlier.objective)
+    @test sail(1.0).duration < earlier.duration
+end
+
+@testset "a trim choice started from its neighbour's needs no more than one searched anew" begin
+    for sizes in ((; kite_area=800.0), (; rotor_area=200.0), (; wing_area=400.0),
+        (; kite_area=800.0, wing_area=400.0))
+
+        ship = Ship(ShipDesign(:methanol, 85.0; sizes...), assumptions)
+        engine_output(trim) = WindShipOpt.delivered_power(ship.propeller, ship.env, 5.0,
+            trim.thrust) / ship.powertrain.transmission_efficiency + trim.force.power
+        added = [0.0, 1e4, 2e4, 4e4, 8e4]
+        for wind in (6.0, 12.0, 18.0), angle in (0.6, 1.4, 2.4)
+            shared = WindShipOpt.best_trims(ship, ship.rig, 5.0, wind, angle, added)
+            alone = [WindShipOpt.best_trim(ship, ship.rig, 5.0, wind, angle, more)
+                     for more in added]
+            @test all(engine_output.(shared) .<= 1.005 .* engine_output.(alone) .+ 1e3)
+        end
+    end
+end
+
 @testset "a kite that arrives flying at a node the ship holds at launches again after" begin
     kite_table, kite_hourly = forecast_kite_routing(800.0)
     weather, departure = SyntheticWeather(), 24.0 * 121

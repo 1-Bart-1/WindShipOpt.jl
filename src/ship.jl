@@ -935,7 +935,8 @@ best_scanned(trim::SettingTrim, forces) =
 [`TrimChoice`](@ref) of the least engine output among `trims`, given the rig's `forces` at
 the scanned positions of each: the best scanned position of each, [`refined`](@ref) unless
 it needs no output at all. Where the [`TrimChoice`](@ref) `near`, found at another
-resistance, needs no more than any scanned one, it is [`settled`](@ref) from there instead.
+resistance, needs no more than any scanned one, it is [`settled`](@ref) from there instead,
+unless that meets a limit of the ship.
 """
 function best_choice(trims, forces, near=nothing)
     scans = map(best_scanned, trims, forces)
@@ -943,8 +944,10 @@ function best_choice(trims, forces, near=nothing)
     if !isnothing(near) && lowest > 0
         (; choice, position) = near
         least = trims[choice](position)
-        isfinite(least) && least <= lowest &&
-            return TrimChoice(trims[choice], choice, settled(trims[choice], position, least))
+        if isfinite(least) && least <= lowest
+            position, limited = settled(trims[choice], position, least)
+            limited || return TrimChoice(trims[choice], choice, position)
+        end
     end
     outcomes = map(trims, scans) do trim, (least, index)
         start = Float64.(Tuple(index) .- 1)
@@ -964,34 +967,40 @@ const SETTLING_GAIN = 1e-6
     settled(trim, position, least)
 
 Position on the ranges of [`SettingTrim`](@ref) `trim` of least engine output near
-`position`, whose output is `least`: [`settled_along`](@ref) each range in turn, until a
-round gains less than `SETTLING_GAIN`.
+`position`, whose output is `least`, and whether the search met a trim past the ship's
+limits: [`settled_along`](@ref) each range in turn, until a round gains less than
+`SETTLING_GAIN` or meets a limit.
 """
 function settled(trim::SettingTrim, position, least)
     for _ in 1:JOINT_TRIM_ITERATIONS
         before = least
         for i in eachindex(position)
-            position, least = settled_along(trim, position, least, i)
+            position, least, limited = settled_along(trim, position, least, i)
+            limited && return position, true
         end
         before - least > SETTLING_GAIN * before || break
     end
-    return position
+    return position, false
 end
 
 """
 The best of `position`, whose output is `least`, and three trims on range `i` of `trim`:
 `SETTLING_STEP` below it and above it, and at the vertex of the parabola through those,
-within four steps. Returns the position and its output.
+within four steps. Returns the position, its output and whether one of the first two is on
+the range but past the ship's limits.
 """
 function settled_along(trim::SettingTrim, position, least, i)
     moved(step) = Base.setindex(position, position[i] + step, i)
+    past_limit(output, step) = !isfinite(output) &&
+                               on_range(trim.settings[i].trim_range, position[i] + step)
     below, above = trim(moved(-SETTLING_STEP)), trim(moved(SETTLING_STEP))
+    limited = past_limit(below, -SETTLING_STEP) || past_limit(above, SETTLING_STEP)
     bend = below - 2least + above
     vertex = bend > 0 && isfinite(bend) ? clamp((below - above) / 2bend, -4, 4) : 0.0
     vertex *= SETTLING_STEP
     trial, step = min((below, -SETTLING_STEP), (above, SETTLING_STEP),
         (trim(moved(vertex)), vertex))
-    return trial < least ? (moved(step), trial) : (position, least)
+    return trial < least ? (moved(step), trial, limited) : (position, least, limited)
 end
 
 """
