@@ -2740,6 +2740,25 @@ WindShipOpt.wind(weather::PassingGale, lat, lon, time) =
 WindShipOpt.waves(weather::PassingGale, lat, lon, time) =
     gale_at(weather, lat, lon, time) ? (16.0, 14.0, 1.25π) : (0.0, 0.0, 0.0)
 
+@testset "a track no relay near it gets through is sailed itself" begin
+    corridor = relay_corridor
+    race_in(weather) = WindShipOpt.RelayRace(corridor, table, weather, 0.0, hourly)
+    race = race_in(SyntheticWeather())
+    lanes = WindShipOpt.whole_lanes(corridor)
+    patient = WindShipOpt.relay!(race, lanes, WindShipOpt.evenly_priced(race, 0.3))
+    stage = length(patient.rows) ÷ 2
+    row = patient.rows[stage]
+    place = (corridor.lat[stage, row], corridor.lon[stage, row])
+    # a gale that a ship in a hurry meets, and the patient one arrives just after
+    stormy = race_in(PassingGale(SyntheticWeather(), place, 0.0,
+        patient.hours[stage] - 2))
+    hurry = WindShipOpt.evenly_priced(stormy, 4.0)
+    @test isnothing(WindShipOpt.relay!(stormy,
+        WindShipOpt.narrow_lanes(corridor, patient.rows, 0), hurry))
+    found = WindShipOpt.refined(stormy, (; leg=nothing, track=patient, delay=hurry), (0,))
+    @test isfinite(found.leg.objective)
+end
+
 @testset "a ship that would meet a passing gale at its planned speed slows behind it" begin
     centre, step = centre_index(corridor), WindShipOpt.MAX_LATERAL_STEP + 1
     planned = searchsortedfirst(table.speeds, 9KNOT)

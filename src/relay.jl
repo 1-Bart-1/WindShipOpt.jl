@@ -933,7 +933,8 @@ end
 The cheapest `Passage` of successive [`relay!`](@ref)s, each in [`narrow_lanes`](@ref) of
 the next of `widths` around the track before, starting from the `track` and `delay` prices
 of `passage` and its `leg`, if any, and each sailed with `effort`, or with `THOROUGH_SAIL`
-where that gets stuck; `nothing` without a leg.
+where that gets stuck; `nothing` without a leg. Where a relay gets stuck before any leg is
+sailed, the track it searched around is sailed itself.
 """
 function refined(race::RelayRace, passage, widths, effort=THOROUGH_SAIL)
     best = isnothing(passage.leg) ? nothing : passage
@@ -941,7 +942,8 @@ function refined(race::RelayRace, passage, widths, effort=THOROUGH_SAIL)
     for width in widths
         isnothing(best) || delay_price!(delay, race, track, DELAY_SHARE)
         found = relay!(race, narrow_lanes(race.corridor, track.rows, width), delay)
-        isnothing(found) && break
+        isnothing(found) && !isnothing(best) && break
+        found = something(found, track)
         leg = sail_track(race, found, delay, effort)
         isnothing(leg) && (leg = sail_track(race, found, delay))
         track = isnothing(leg) ? found : sailed_track(leg, found)
