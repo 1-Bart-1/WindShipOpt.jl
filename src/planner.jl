@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # The planner of a passage on known weather: a backward programme over the whole ocean on a
-# coarse grid, then over narrower and finer bands around the path found, then along it.
+# coarse grid, then over ever narrower bands around the path found, then along it.
 
 "rows an edge of a [`PlanGrid`](@ref) may shift by, on each side"
 const PLAN_REACH = 2
@@ -162,7 +162,7 @@ end
 
 "[`PlanNode`](@ref) at `share` of the way between two others, fixed between fixed ones"
 between(from::PlanNode, to::PlanNode, share) = PlanNode(
-    from.lat + share * (to.lat - from.lat), from.lon + share * (to.lon - from.lon),
+    place_between((from.lat, from.lon), (to.lat, to.lon), share)...,
     from.time + share * (to.time - from.time), to.speed, to.aloft,
     from.fixed && to.fixed)
 
@@ -282,32 +282,20 @@ end
 const FORBIDDING_FACTOR = 20.0
 
 """
-    NodeRates
+    PlanRates
 
-What sailing costs at the nodes of one stage, at (knot, speed, step, lateral): with the kite
-down and aloft [USD/h] and to launch it [USD], `Inf` where the kite cannot.
+What sailing costs with the kite down and aloft [USD/h] and to launch it [USD], `Inf` where
+the kite cannot: at the nodes of one stage by (knot, speed, step, lateral), or between the
+ends of one edge by (knot, speed, sample).
 """
-struct NodeRates
-    down::Array{Float64, 4}
-    aloft::Array{Float64, 4}
-    launch::Array{Float64, 4}
+struct PlanRates{N}
+    down::Array{Float64, N}
+    aloft::Array{Float64, N}
+    launch::Array{Float64, N}
 end
 
-NodeRates(dimensions...) = NodeRates((fill(Inf, dimensions...) for _ in 1:3)...)
-
-"""
-    LegRates
-
-What sailing costs at the weather samples between the ends of one edge, at (knot, speed,
-sample): as [`NodeRates`](@ref).
-"""
-struct LegRates
-    down::Array{Float64, 3}
-    aloft::Array{Float64, 3}
-    launch::Array{Float64, 3}
-end
-
-LegRates(dimensions::Vararg{Int, 3}) = LegRates((fill(Inf, dimensions...) for _ in 1:3)...)
+PlanRates(dimensions::Vararg{Int, N}) where {N} =
+    PlanRates{N}((fill(Inf, dimensions) for _ in 1:3)...)
 
 "cost per distance of a speed the ship cannot hold over that of the one it holds [-]"
 const SLOWED_FACTOR = 4.0
@@ -315,7 +303,7 @@ const SLOWED_FACTOR = 4.0
 """
     SpeedRates(count)
 
-The rates of [`NodeRates`](@ref) at `count` speeds in one [`EdgeSample`](@ref), with the
+The rates of [`PlanRates`](@ref) at `count` speeds in one [`EdgeSample`](@ref), with the
 fuel power [W] with the rig flown and with any kite stowed.
 """
 struct SpeedRates
@@ -327,6 +315,15 @@ struct SpeedRates
 end
 
 SpeedRates(count) = SpeedRates((zeros(count) for _ in 1:5)...)
+
+"keep the first `count` speeds of `rates` in `kept` at `knot` and the further `indices`"
+@inline function keep_rates!(kept::PlanRates, rates::SpeedRates, count, knot, indices...)
+    for i in 1:count
+        kept.down[knot, i, indices...] = rates.down[i]
+        kept.aloft[knot, i, indices...] = rates.aloft[i]
+        kept.launch[knot, i, indices...] = rates.launch[i]
+    end
+end
 
 """
     fill_rates!(rates, problem, numbers, sample)
@@ -448,8 +445,8 @@ function backward_values(grid::PlanGrid, clock::PlanClock, choice::SpeedChoice, 
     values = fill(Inf, knots, 2, laterals, stages)
     most_speeds = maximum(length(met_speeds(choice, stage)) for stage in 1:stages)
     rates = SpeedRates(most_speeds)
-    here, ahead = (NodeRates(knots, most_speeds, 2PLAN_REACH + 1, laterals) for _ in 1:2)
-    between = LegRates(knots, most_speeds, grid.samples)
+    here, ahead = (PlanRates(knots, most_speeds, 2PLAN_REACH + 1, laterals) for _ in 1:2)
+    between = PlanRates(knots, most_speeds, grid.samples)
     for knot in 1:knots, lateral in 1:laterals
         grid.open[lateral, stages] || continue
         values[knot, 1, lateral, stages] = arrival_cost(problem,
@@ -477,11 +474,11 @@ end
 """
     fill_rates!(here, rates, grid, clock, choice, problem, lateral, stage)
 
-Fill the [`NodeRates`](@ref) `here` at node (`lateral`, `stage`) of `grid` and its knots,
+Fill the [`PlanRates`](@ref) `here` at node (`lateral`, `stage`) of `grid` and its knots,
 each step on the course of the edge leaving the node or else of the one arriving, with
 [`SpeedRates`](@ref) `rates` to work in.
 """
-function fill_rates!(here::NodeRates, rates::SpeedRates, grid::PlanGrid, clock, choice,
+function fill_rates!(here::PlanRates, rates::SpeedRates, grid::PlanGrid, clock, choice,
         problem, lateral, stage)
     numbers = choice.numbers[met_speeds(choice, stage)]
     for knot in clock.first_knot[lateral, stage]:clock.last_knot[lateral, stage]
@@ -491,11 +488,7 @@ function fill_rates!(here::NodeRates, rates::SpeedRates, grid::PlanGrid, clock, 
             course = met_course(grid, lateral, stage, step)
             isnan(course) && continue
             fill_rates!(rates, problem, numbers, on_course(problem, met, course))
-            for i in eachindex(numbers)
-                here.down[knot, i, step, lateral] = rates.down[i]
-                here.aloft[knot, i, step, lateral] = rates.aloft[i]
-                here.launch[knot, i, step, lateral] = rates.launch[i]
-            end
+            keep_rates!(here, rates, length(numbers), knot, step, lateral)
         end
     end
 end
@@ -530,17 +523,17 @@ sample_origin((; origin)::PlanClock, stage, share) =
 
 "place [deg] at `share` of the edge from node (`lateral`, `stage`) to `next`"
 @inline edge_point((; lat, lon)::PlanGrid, lateral, stage, next, share) =
-    (lat[lateral, stage] + share * (lat[next, stage + 1] - lat[lateral, stage]),
-        lon[lateral, stage] + share * (lon[next, stage + 1] - lon[lateral, stage]))
+    place_between((lat[lateral, stage], lon[lateral, stage]),
+        (lat[next, stage + 1], lon[next, stage + 1]), share)
 
 """
     fill_rates!(between, rates, grid, clock, choice, problem, edge)
 
-Fill the [`LegRates`](@ref) `between` at the weather samples of `edge` of `grid`, at each
+Fill the [`PlanRates`](@ref) `between` at the weather samples of `edge` of `grid`, at each
 speed weighed on it and each knot from the first of its start to the last of its end, with
 [`SpeedRates`](@ref) `rates` to work in.
 """
-function fill_rates!(between::LegRates, rates::SpeedRates, grid::PlanGrid, clock, choice,
+function fill_rates!(between::PlanRates, rates::SpeedRates, grid::PlanGrid, clock, choice,
         problem, (; lateral, stage, step, next))
     numbers = choice.numbers[choice.tried[stage]]
     course = grid.edge_course[step, lateral, stage]
@@ -551,11 +544,7 @@ function fill_rates!(between::LegRates, rates::SpeedRates, grid::PlanGrid, clock
         for knot in clock.first_knot[lateral, stage]:clock.last_knot[next, stage + 1]
             met = weather_at(problem, point..., origin + (knot - 1) * clock.step)
             fill_rates!(rates, problem, numbers, on_course(problem, met, course))
-            for i in eachindex(numbers)
-                between.down[knot, i, sample] = rates.down[i]
-                between.aloft[knot, i, sample] = rates.aloft[i]
-                between.launch[knot, i, sample] = rates.launch[i]
-            end
+            keep_rates!(between, rates, length(numbers), knot, sample)
         end
     end
 end
@@ -564,10 +553,10 @@ end
     relax_edge!(values, here, between, ahead, grid, clock, choice, problem, edge, speed)
 
 Lower the `values` of [`backward_values`](@ref) at the node `edge` leaves to those of
-sailing it at `speed`, `here` and `ahead` being the [`NodeRates`](@ref) of its two stages
-and `between` its [`LegRates`](@ref).
+sailing it at `speed`, `here`, `between` and `ahead` being the [`PlanRates`](@ref) at its
+start, between its ends and at its end.
 """
-function relax_edge!(values, here::NodeRates, between::LegRates, ahead::NodeRates, grid,
+function relax_edge!(values, here::PlanRates, between::PlanRates, ahead::PlanRates, grid,
         clock, choice, (; table, prices)::PlanProblem, (; lateral, stage, step, next),
         speed)
     hours = grid.edge_length[step, lateral, stage] /

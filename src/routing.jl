@@ -356,17 +356,18 @@ function waves(met::MetWeather, lat, lon, time)
     return max(height + met.height_error, 0.0), period, direction
 end
 
+"place (latitude, longitude) at `share` (0 to 1) of the straight line in them between two"
+@inline place_between(from, to, share) = from .+ share .* (to .- from)
+
 """
     edge_point(corridor, stage, lateral, next, share)
 
 Latitude and longitude [deg] at `share` (0 to 1) along the straight line in latitude and
 longitude from node (`stage`, `lateral`) to node (`stage + 1`, `next`).
 """
-function edge_point(corridor::Corridor, stage, lateral, next, share)
-    lat, lon = corridor.lat[stage, lateral], corridor.lon[stage, lateral]
-    return lat + share * (corridor.lat[stage + 1, next] - lat),
-    lon + share * (corridor.lon[stage + 1, next] - lon)
-end
+edge_point((; lat, lon)::Corridor, stage, lateral, next, share) =
+    place_between((lat[stage, lateral], lon[stage, lateral]),
+        (lat[stage + 1, next], lon[stage + 1, next]), share)
 
 """
     BandSettings
