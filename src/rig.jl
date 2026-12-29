@@ -67,16 +67,42 @@ struct TrimRange
 end
 
 """
-    centre_wind(rig, env, wind_10m, true_angle, ship_speed)
+    RigWind
 
-Height of the centre of effort of a deck rig of wings or rotors above the waterline [m],
-and the apparent wind speed [m/s] and angle [rad] there.
+Apparent wind on a rig: its speed [m/s], its angle off the bow [rad, 0..π] and the sine and
+cosine of that angle.
 """
-function centre_wind(rig, env::Environment, wind_10m, true_angle, ship_speed)
-    centre_height = rig_height(rig)
-    wind = wind_at_height(env, wind_10m, centre_height)
-    return centre_height, apparent_wind(wind, true_angle, ship_speed)...
+struct RigWind
+    speed::Float64
+    angle::Float64
+    sine::Float64
+    cosine::Float64
 end
+
+"""
+    rig_wind(rig, env, wind_10m, true_angle, ship_speed)
+
+[`RigWind`](@ref) at the [`rig_height`](@ref) of `rig` in a 10 m true wind of `wind_10m`
+[m/s] from `true_angle` [rad] at `ship_speed` [m/s]; that of the kite and of the standing
+rig of a [`CombinedRig`](@ref), and `nothing` without a rig.
+"""
+function rig_wind(rig, env::Environment, wind_10m, true_angle, ship_speed)
+    wind = wind_at_height(env, wind_10m, rig_height(rig))
+    speed, angle = apparent_wind(wind, true_angle, ship_speed)
+    return RigWind(speed, angle, sincos(angle)...)
+end
+
+rig_wind(::Nothing, env::Environment, wind_10m, true_angle, ship_speed) = nothing
+
+"""
+    rig_force(rig, env, wind_10m, true_angle, ship_speed, setting)
+    rig_force(rig, env, wind, setting)
+
+[`RigForce`](@ref) of `rig` at the trim `setting` in a 10 m true wind of `wind_10m` [m/s]
+from `true_angle` [rad] at `ship_speed` [m/s], or in its [`rig_wind`](@ref) `wind`.
+"""
+rig_force(rig, env::Environment, wind_10m, true_angle, ship_speed, setting) =
+    rig_force(rig, env, rig_wind(rig, env, wind_10m, true_angle, ship_speed), setting)
 
 """
     array_factor(count, spacing, amplitude, decay)
@@ -352,20 +378,18 @@ function fan_power(rig::WingRig, setting, speed)
 end
 
 """
-    rig_force(rig::WingRig, env, wind_10m, true_angle, ship_speed, setting)
+    rig_force(rig::WingRig, env, wind, setting)
 
-Wing force at the trim `setting`, a lift and drag coefficient pair from
-[`trim_setting`](@ref), with the apparent wind taken at the wing's mid height, and the
-[`fan_power`](@ref) of suction sails.
+Wing force in the apparent wind `wind` at the trim `setting`, a lift and drag coefficient
+pair from [`trim_setting`](@ref), and the [`fan_power`](@ref) of suction sails.
 """
-function rig_force(rig::WingRig, env::Environment, wind_10m, true_angle, ship_speed,
-        setting)
+function rig_force(rig::WingRig, env::Environment, wind::RigWind, setting)
     lift, drag = setting
-    centre_height, speed, angle = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
+    (; speed, sine, cosine) = wind
     load = 0.5env.air_density * speed^2 * total_area(rig)
-    thrust = load * rig.interference_factor * (lift * sin(angle) - drag * cos(angle))
-    side = load * (lift * cos(angle) + drag * sin(angle))
-    return RigForce(thrust, side, side * centre_height, side * rig.centre_position,
+    thrust = load * rig.interference_factor * (lift * sine - drag * cosine)
+    side = load * (lift * cosine + drag * sine)
+    return RigForce(thrust, side, side * rig_height(rig), side * rig.centre_position,
         fan_power(rig, setting, speed))
 end
 
@@ -378,7 +402,7 @@ lift where the apparent wind exceeds their highest, for rotors the spin ratio, f
 the position among the side weights of its pattern table, one scanned value at each.
 """
 function trim_ranges(rig::WingRig, env, wind_10m, true_angle, ship_speed)
-    _, speed, _ = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
+    (; speed) = rig_wind(rig, env, wind_10m, true_angle, ship_speed)
     speed > rig.max_wind && return (TrimRange(0.0, 0.0, 1, 1),)
     return (TrimRange(0.0, rig.max_lift_coefficient, 5, 1), TrimRange(25.0, 90.0, 5, 2))
 end
@@ -474,21 +498,20 @@ function rotor_coefficients(spin_ratio)
 end
 
 """
-    rig_force(rig::RotorRig, env, wind_10m, true_angle, ship_speed, spin_ratio)
+    rig_force(rig::RotorRig, env, wind, spin_ratio)
 
-Rotor force at `spin_ratio`, with the apparent wind taken at the rotors' mid height;
+Rotor force in the apparent wind `wind` at `spin_ratio`;
 [`UNREACHABLE_RIG_FORCE`](@ref) where the rotors cannot spin that fast.
 """
-function rig_force(rig::RotorRig, env::Environment, wind_10m, true_angle, ship_speed,
-        spin_ratio)
-    centre_height, speed, angle = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
+function rig_force(rig::RotorRig, env::Environment, wind::RigWind, spin_ratio)
+    (; speed, sine, cosine) = wind
     spin_ratio <= max_spin_ratio(rig, speed) || return UNREACHABLE_RIG_FORCE
     load = 0.5env.air_density * speed^2 * total_area(rig)
     fitted_lift, drag, power = rotor_coefficients(spin_ratio)
     lift = rig.lift_factor * fitted_lift
-    thrust = load * rig.interference_factor * (lift * sin(angle) - drag * cos(angle))
-    side = load * (lift * cos(angle) + drag * sin(angle))
-    return RigForce(thrust, side, side * centre_height, side * rig.centre_position,
+    thrust = load * rig.interference_factor * (lift * sine - drag * cosine)
+    side = load * (lift * cosine + drag * sine)
+    return RigForce(thrust, side, side * rig_height(rig), side * rig.centre_position,
         load * speed * power)
 end
 
@@ -505,7 +528,7 @@ max_spin_ratio(rig::RotorRig, speed) =
     speed > rig.max_wind ? 0.0 : min(MAX_SPIN_RATIO, rig.max_surface_speed / speed)
 
 function trim_ranges(rig::RotorRig, env, wind_10m, true_angle, ship_speed)
-    _, speed, _ = centre_wind(rig, env, wind_10m, true_angle, ship_speed)
+    (; speed) = rig_wind(rig, env, wind_10m, true_angle, ship_speed)
     return (TrimRange(0.0, max_spin_ratio(rig, speed), 17, 1),)
 end
 
@@ -1021,16 +1044,14 @@ function KiteRig(area::Real, aspect_ratio::Real, hull::Hull, assumptions::Assump
 end
 
 """
-    rig_force(rig::KiteRig, env, wind_10m, true_angle, ship_speed, side_weight)
+    rig_force(rig::KiteRig, env, wind, side_weight)
 
-Force of the best pattern for `side_weight`, interpolated in newtons over apparent wind
-speed, course and side weight and held to the tether limit; no force where the kite cannot
-fly or the wind is below the table.
+Force in the apparent wind `wind` of the best pattern for `side_weight`, interpolated in
+newtons over apparent wind speed, course and side weight and held to the tether limit; no
+force where the kite cannot fly or the wind is below the table.
 """
-function rig_force(rig::KiteRig, env::Environment, wind_10m, true_angle, ship_speed,
-        side_weight)
-    wind = wind_at_height(env, wind_10m, rig.reference_height)
-    speed, angle = apparent_wind(wind, true_angle, ship_speed)
+function rig_force(rig::KiteRig, env::Environment, wind::RigWind, side_weight)
+    (; speed, angle, sine, cosine) = wind
     max(rig.min_flight_wind, first(rig.wind_speeds)) <= speed <= rig.max_wind ||
         return NO_RIG_FORCE
     rows = KnotWeight(rig.wind_speeds, speed)
@@ -1049,8 +1070,8 @@ function rig_force(rig::KiteRig, env::Environment, wind_10m, true_angle, ship_sp
         crosswind += weight * load * force[2]
     end
     limit = min(1.0, rig.max_force / hypot(downwind, crosswind))
-    thrust = limit * (crosswind * sin(angle) - downwind * cos(angle))
-    side = limit * (crosswind * cos(angle) + downwind * sin(angle))
+    thrust = limit * (crosswind * sine - downwind * cosine)
+    side = limit * (crosswind * cosine + downwind * sine)
     return RigForce(thrust, side, side * rig.attach_height, side * rig.attach_position)
 end
 
@@ -1115,15 +1136,18 @@ function CombinedRig(kite_area, kite_aspect_ratio, standing_type, standing_area,
 end
 
 """
-    rig_force(rig::CombinedRig, env, wind_10m, true_angle, ship_speed, trim)
+    rig_force(rig::CombinedRig, env, winds, trim)
 
 Kite and standing rig force together at the `trim`, a pair of kite trim and standing rig
-trim.
+trim, in the pair of their apparent `winds`.
 """
-rig_force(rig::CombinedRig, env::Environment, wind_10m, true_angle, ship_speed, trim) =
-    rig_force(rig.kite, env, wind_10m, true_angle, ship_speed, first(trim)) +
-    rig_force(rig.standing, env, wind_10m, true_angle, ship_speed, last(trim))
+rig_force(rig::CombinedRig, env::Environment, winds::NTuple{2, RigWind}, trim) =
+    rig_force(rig.kite, env, first(winds), first(trim)) +
+    rig_force(rig.standing, env, last(winds), last(trim))
 
+rig_wind(rig::CombinedRig, env::Environment, wind_10m, true_angle, ship_speed) =
+    (rig_wind(rig.kite, env, wind_10m, true_angle, ship_speed),
+        rig_wind(rig.standing, env, wind_10m, true_angle, ship_speed))
 
 """
     standing_rig(rig)
@@ -1162,11 +1186,12 @@ trim_ranges(down::DownRig, env, wind_10m, true_angle, ship_speed) =
 trim_setting(down::DownRig, trim_range::TrimRange, value) =
     trim_setting(down.rig, trim_range, value)
 
-function rig_force(down::DownRig, env::Environment, wind_10m, true_angle, ship_speed,
-        setting)
-    working = rig_force(down.rig, env, wind_10m, true_angle, ship_speed, setting)
-    stopped = rig_force(down.rig, env, wind_10m, true_angle, ship_speed,
-        stopped_setting(down.rig))
+rig_wind(down::DownRig, env::Environment, wind_10m, true_angle, ship_speed) =
+    rig_wind(down.rig, env, wind_10m, true_angle, ship_speed)
+
+function rig_force(down::DownRig, env::Environment, wind::RigWind, setting)
+    working = rig_force(down.rig, env, wind, setting)
+    stopped = rig_force(down.rig, env, wind, stopped_setting(down.rig))
     return down.working_share * working + (1 - down.working_share) * stopped
 end
 
