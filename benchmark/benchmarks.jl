@@ -3,9 +3,9 @@
 
 # Benchmarks for AirspeedVelocity.jl of building the table the router reads for a ship and
 # rig, and of the weather router's dominant step, a leg routed by `forecast_route` as a
-# round trip routes it. Times are elapsed, and the table is built on all threads. The weather
-# is a small ERA5-format grid of smoothly varying wind and waves written to a temporary
-# folder, so no ERA5 data is needed.
+# round trip routes it. Times are elapsed, and the table is built on all threads. The
+# weather is a small ERA5-format grid of smoothly varying wind and waves written to a
+# temporary folder, so no ERA5 data is needed.
 using BenchmarkTools, TOML, WindShipOpt
 
 """
