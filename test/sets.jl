@@ -887,15 +887,23 @@ end
     @test passage([gale, storm]).forced_landings == 1
 end
 
-"steady 12 m/s northerly over a flat sea"
-struct SteadyWind end
-WindShipOpt.wind(::SteadyWind, lat, lon, time) = (0.0, -12.0)
+"""
+    SteadyWind(east, north)
+
+The same wind everywhere and always, blowing towards `east` and `north` [m/s], over a flat
+sea.
+"""
+struct SteadyWind
+    east::Float64
+    north::Float64
+end
+WindShipOpt.wind(steady::SteadyWind, lat, lon, time) = (steady.east, steady.north)
 WindShipOpt.waves(::SteadyWind, lat, lon, time) = (0.0, 0.0, 0.0)
 
 @testset "a kite aloft is down by the time the ship arrives" begin
     table, prices = kite_coaster
     corridor, _ = corridors
-    leg = route(corridor, table, SteadyWind(), 0.0; time_cost=prices.time,
+    leg = route(corridor, table, SteadyWind(0.0, -12.0), 0.0; time_cost=prices.time,
         first_stage=size(corridor.lat, 1) - 1, first_aloft=true)
     @test leg.flight_hours > 0
     @test leg.flight_hours < leg.duration
@@ -1962,6 +1970,13 @@ end
           (1 - pilot) * 1e-9assumptions[:e_ammonia_price] + pilot * oil.price
 end
 
+"routing table of the ship of `design` and the hourly time cost of its outbound leg"
+function outbound_routing(design)
+    costs = ShipCosts(Ship(design, assumptions), assumptions)
+    return shared_route_table(design),
+    first(WindShipOpt.leg_time_costs(costs, assumptions))
+end
+
 """
     wing_coaster_routing()
 
@@ -1970,11 +1985,7 @@ e-methanol coaster with 400 m^2 of wings.
 """
 function wing_coaster_routing()
     corridor, _ = corridors
-    design = ShipDesign(:methanol, 85.0; wing_area=400.0)
-    ship = Ship(design, assumptions)
-    table = shared_route_table(design)
-    return corridor, table,
-    first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
+    return corridor, outbound_routing(ShipDesign(:methanol, 85.0; wing_area=400.0))...
 end
 
 corridor, table, hourly = wing_coaster_routing()
@@ -2421,13 +2432,8 @@ on_whole_corridor(call) = WindShipOpt.with_router_settings(call,
 monthly_departures = 24.0 .* (1:30:331)
 
 "routing table and hourly time cost of the 85 m methanol ship with a kite of `kite_area`"
-function forecast_kite_routing(kite_area)
-    design = ShipDesign(:methanol, 85.0; kite_area)
-    ship = Ship(design, assumptions)
-    kite_hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions),
-        assumptions))
-    return shared_route_table(design), kite_hourly
-end
+forecast_kite_routing(kite_area) =
+    outbound_routing(ShipDesign(:methanol, 85.0; kite_area))
 
 """
 the passage sailed from `departure` [h] on `kite_table` re-planning every forecast on the
@@ -2751,11 +2757,6 @@ end
     @test planned.objective <= 1.01searched.objective
 end
 
-"steady 8 m/s easterly over a flat sea"
-struct SteadyEasterly end
-WindShipOpt.wind(::SteadyEasterly, lat, lon, time) = (-8.0, 0.0)
-WindShipOpt.waves(::SteadyEasterly, lat, lon, time) = (0.0, 0.0, 0.0)
-
 """
     downwind_costs(problem, headings)
 
@@ -2776,23 +2777,24 @@ function downwind_costs(problem, headings)
     end
 end
 
-@testset "a planned passage straight downwind costs at most 1 % more than the exact \
-          optimum, which tacks with rotors" begin
-    design = ShipDesign(:ammonia, 140.0; rotor_area=800.0)
-    ship = Ship(design, assumptions)
-    rotor_table = shared_route_table(design)
-    rotor_hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions),
-        assumptions))
+@testset "a planned passage straight downwind with rotors costs at most 1 % more than \
+          tacking at the best angle along the equator" begin
+    rotor_table, rotor_hourly = outbound_routing(ShipDesign(:ammonia, 140.0;
+        rotor_area=800.0))
+    easterly = SteadyWind(-8.0, 0.0)
     start, finish = (0.0, -20.0), (0.0, -50.0)
     equator = Corridor([[start], [finish]], north_atlantic_mask(); ocean_spacing=45.0,
         lateral_spacing=11.25, lateral_count=161)
-    problem = WindShipOpt.PlanProblem(rotor_table, SteadyEasterly(), 0.0, rotor_hourly, Inf)
+    problem = WindShipOpt.PlanProblem(rotor_table, easterly, 0.0, rotor_hourly, Inf)
     costs = downwind_costs(problem, deg2rad.(0.0:60.0))
     @test minimum(costs) < 0.95first(costs)
-    leg = forecast_route(equator, rotor_table, SteadyEasterly(), 0.0;
-        time_cost=rotor_hourly)
-    exact = minimum(costs) * WindShipOpt.distance(start..., finish...)
-    @test 0.998exact <= leg.objective <= 1.01exact
+    leg = forecast_route(equator, rotor_table, easterly, 0.0; time_cost=rotor_hourly)
+    along_equator = WindShipOpt.distance(start..., finish...)
+    westward = sum(zip(leg.path, leg.path[2:end])) do (from, to)
+        lat = (from[1] + to[1]) / 2
+        WindShipOpt.distance(lat, from[2], lat, to[2])
+    end
+    @test minimum(costs) * westward <= leg.objective <= 1.01minimum(costs) * along_equator
 end
 
 @testset "a planned passage holds at sea through a gale it cannot sail in, and no longer \
