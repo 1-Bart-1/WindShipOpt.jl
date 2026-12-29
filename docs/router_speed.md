@@ -46,16 +46,16 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured the searc
 | New York | 2.1 | 2.6 | 0.7 | 1.3 | 1.4 | 1.3 |
 | Kamsarmax to Tubarao | 0.6 | 2.2 | 0.3 | 1.2 | 0.3 | 1.0 |
 
-With the points along the legs, the same check (29 December 2026) gives the shortfall against one common reference, not extrapolated: the planner with every spacing and step halved, except that its first band has legs of 60 nmi with three points. Every case is completed. The points help the rotors and leave the kite as it was within the error, so the gap between them stays outside the standard to Houston and New York:
+With the points along the legs, the same check (`scripts/router_gate.jl`, against its `--reference` run, both at `ca701623`, 29 December 2026) gives the shortfall against one common reference: the planner at twice the fidelity, points included, not extrapolated. Every case is completed. The points bring the gap between kite and rotors closer to the reference to Houston, but move it further away in the other three cases, most of all to New York. On all three routes of the 140 m ship in the table it is over the standard's 1 point. Extrapolating to a converged plan, as the check itself does, doubles every shortfall with the points:
 
 | 140 m ship to, or bulk carrier | kite, ends only | kite, points | rotors, ends only | rotors, points | gap, ends only | gap, points |
 |---|---|---|---|---|---|---|
-| Guadeloupe | 1.0 ± 0.3 | 1.4 ± 0.4 | 0.6 ± 0.2 | 0.4 ± 0.2 | 0.4 | 1.0 |
-| Houston | 2.2 ± 0.5 | 1.8 ± 0.5 | 0.4 ± 0.2 | 0.4 ± 0.2 | 1.7 | 1.4 |
-| New York | 2.1 ± 1.3 | 3.1 ± 1.8 | 1.0 ± 0.4 | 0.9 ± 0.3 | 1.1 | 2.2 |
-| Kamsarmax to Tubarao | 0.4 ± 0.1 | 0.4 ± 0.1 | 0.4 ± 0.1 | 0.2 ± 0.1 | 0.0 | 0.2 |
+| Guadeloupe | 1.1 ± 0.3 | 1.4 ± 0.4 | 0.6 ± 0.2 | 0.4 ± 0.2 | 0.4 | 1.0 |
+| Houston | 1.9 ± 0.5 | 1.5 ± 0.3 | 0.4 ± 0.2 | 0.4 ± 0.2 | 1.5 | 1.1 |
+| New York | 1.6 ± 1.5 | 2.6 ± 1.9 | 0.5 ± 0.4 | 0.5 ± 0.4 | 1.1 | 2.2 |
+| Kamsarmax to Tubarao | 0.4 ± 0.1 | 0.4 ± 0.1 | 0.3 ± 0.1 | 0.2 ± 0.1 | 0.1 | 0.2 |
 
-One winter departure, 22 points short with the points and 13 without, carries most of the kite's shortfall to New York; over all 72 departures its passages there cost the same with the points as without, within the error. Before the points, on twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
+One winter departure, 23 points short with the points and 13 without, carries most of the kite's shortfall to New York; over all 72 departures its passages there cost the same with the points as without, within the error. Before the points, on twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
 
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
 
