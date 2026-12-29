@@ -16,6 +16,8 @@ The bias does not shrink with the saving. Routed on VLSFO, where the rotors save
 
 No cheaper refinement closes the gap. With the spacings and time steps of the bands and of the plan along the path halved, for about 2.5 times the computing time, the kite's saving rises by $0.4 \pm 0.1$ points to Guadeloupe and, over all \given{72} departures, by $0.6 \pm 0.2$ to Houston, but the rotors' by $0.2 \pm 0.1$ and $0.4 \pm 0.1$, so the gap between them hardly moves. A finer plan over the whole ocean, with its stages and rows both halved, takes twice the computing time and does not raise the kite's saving: it changes by $-0.2 \pm 0.2$ points to Guadeloupe and $-0.8 \pm 0.4$ to Houston. Making the ocean plan coarser, with stages twice as far apart or half as many speeds, or leaving out the last plan along the path, lowers the kite's saving to Guadeloupe by 0.5 to 0.9 points and the rotors' by at most 0.4, which would tilt the comparison against the kite.}
 
+\studyresult{router_optimum}{Finer plans show only what the same method converges to, so the router's passages were also compared with the cheapest that three far harder searches could find (\cref{tab:routing_optimum}). The searches start from several routing methods and from plans up to about twice as fine, improve each track in small random steps of place, time and speed, and cost every passage by one finer simulation. They confirm the direction of the error and that the kite misses most: its gap to the rotors is 0.5 points too small to Guadeloupe and 1.7 to Houston, where it breaks the standard of \given{1} either way. To Houston they find a little over half the extrapolated error. On the \given{12} departures there that both checks share, the kite's saving is 5.0 points too low by extrapolation, but plans twice as fine raise it by 2.5 and the searches by 2.9. The rest has not been found as an actual passage, nor can it be ruled out: a cheaper passage than the cheapest found may exist, so the errors found are the least the router makes. The rule for a lead therefore keeps the larger, extrapolated errors, and a deck rig ahead of the kite to Houston by more than the error found but less than the extrapolated one is called level. Improving the router's own track in the same small steps gains the kite only 0.5 to 1.3\,\% of the cost, so most of what it misses is a different passage: where the router's kite passage costs over 3\,\% more, the best one arrives 30 hours earlier in the median.}
+
 A draft run routes as the final run does, on one in six of its departures, so it adds scatter but no bias: a draft saving lies about the final run's with a spread of \NumDraftSpreadKite{} points for the kite, \NumDraftSpreadRotors{} for the rotors and \NumDraftSpreadGap{} for the gap between them, measured on the ship to Guadeloupe.
 
 \begin{table}[tbp]
@@ -62,6 +64,28 @@ Ship and route & Kite & Wing sails & Rotors & Gap \\
 \SI{140}{m}, New York & $-2.1 \pm 3.1$ & $+0.8 \pm 1.0$ & $-0.7 \pm 0.8$ & $-1.4 \pm 2.5$ \\
 \SI{140}{m}, Bilbao & $-1.4 \pm 0.4$ & $0.0 \pm 0.1$ & $0.0 \pm 0.2$ & $-1.4 \pm 0.4$ \\
 Kamsarmax, Tubarão & $-0.6 \pm 0.2$ & $+0.3 \pm 0.1$ & $-0.3 \pm 0.2$ & $-0.3 \pm 0.3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\footnotesize
+\caption{\studyresult{router_optimum}{} The router against the cheapest passages found by three far harder searches, for the \SI{140}{m} e-ammonia ship without a rig, with \SI{3200}{m^2} of kite and with \SI{800}{m^2} of rotors: how much more its passages cost, and the error this leaves in the cost saving per tonne-kilometre, with the signs of \cref{tab:routing_check}. Means over \given{12} departures to Guadeloupe and \given{24} to Houston, out and back, with their standard error; those to Guadeloupe are not the departures of \cref{tab:routing_check}. They are the least errors, since still cheaper passages may exist. Development run on the router of commit \commit{6114436769943ea1b0d3a9b8e6ad2084e4093ead}.}
+\label{tab:routing_optimum}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Passages to & No rig & Kite & Rotors \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Extra cost of a passage} [\%]} \\
+Guadeloupe & $0.7 \pm 0.1$ & $2.1 \pm 0.4$ & $1.5 \pm 0.4$ \\
+Houston & $0.6 \pm 0.1$ & $3.9 \pm 0.4$ & $1.6 \pm 0.2$ \\
+\midrule
+ & Kite & Rotors & Gap \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Error of the saving} [points]} \\
+Guadeloupe & $-1.0 \pm 0.3$ & $-0.4 \pm 0.3$ & $-0.5 \pm 0.1$ \\
+Houston & $-2.3 \pm 0.3$ & $-0.6 \pm 0.1$ & $-1.7 \pm 0.3$ \\
 \bottomrule
 \end{tabular}
 \end{table}
