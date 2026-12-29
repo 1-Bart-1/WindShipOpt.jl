@@ -1033,7 +1033,10 @@ end
 "first step [spacings] of a [`settled`](@ref) search from the trim at another resistance"
 const NEAR_STEP = 0.05
 
-"gain of a step of a [`settled`](@ref) search that calls for another, over the output [-]"
+"""
+Gain of a round, or error on the foretold gain of a step, that ends a [`settled`](@ref)
+search, over the output [-].
+"""
 const SETTLING_GAIN = 1e-6
 
 """
@@ -1061,8 +1064,9 @@ end
 [`TrimChoice`](@ref) of least engine output near `choice` along range `i`: the best of the
 trims a `step` [spacings] below and above and at the vertex of the parabola through the
 three, again from there with an eighth of the step once neither side is better, until the
-vertex at a step of at most `NEAR_STEP` gains less than `SETTLING_GAIN` or, beside a trim
-the ship cannot hold, the step is below `TRIM_TOLERANCE`.
+vertex at a step of at most `NEAR_STEP` gains what the parabola foretells to within
+`SETTLING_GAIN` or, at a kink or beside a trim the ship cannot hold, the step is below
+`TRIM_TOLERANCE`.
 """
 function settled_along(choice::TrimChoice, step, i)
     (; trim, position, output) = choice
@@ -1077,9 +1081,9 @@ function settled_along(choice::TrimChoice, step, i)
         if bend > 0 && isfinite(bend)
             vertex = shifted(position, step * (below - above) / 2bend, i)
             least = trim(vertex)
-            gain = output - least
+            gain, foretold = output - least, (below - above)^2 / 8bend
             gain > 0 && ((position, output) = (vertex, least))
-            step <= NEAR_STEP && gain <= SETTLING_GAIN * output && break
+            step <= NEAR_STEP && abs(foretold - gain) <= SETTLING_GAIN * output && break
         end
         step /= 8
     end

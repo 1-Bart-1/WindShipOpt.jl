@@ -1215,14 +1215,16 @@ end
 end
 
 """
-    scanned_output(ship, rig, speed, wind, angle, settings)
+    scanned_output(ship, rig, speed, wind, angle, settings, added_resistance=0.0)
 
-Least engine output [W] of `ship` carrying `rig` over the trim `settings`.
+Least engine output [W] of `ship` carrying `rig` over the trim `settings`, against
+`added_resistance` [N] of waves.
 """
-function scanned_output(ship, rig, speed, wind, angle, settings)
+function scanned_output(ship, rig, speed, wind, angle, settings, added_resistance=0.0)
     return minimum(settings) do setting
         force = rig_force(rig, ship.env, wind, angle, speed, setting)
-        thrust = WindShipOpt.required_thrust(ship, speed, wind, angle, force)
+        thrust = WindShipOpt.required_thrust(ship, speed, wind, angle, force,
+            added_resistance)
         return engine_output(ship, speed, (thrust, force))
     end
 end
@@ -2562,6 +2564,26 @@ end
             alone = [WindShipOpt.best_trim(ship, ship.rig, 5.0, wind, angle, more)
                      for more in added]
             @test all(engine_output.(shared) .<= 1.005 .* engine_output.(alone) .+ 1e3)
+        end
+    end
+end
+
+@testset "a table's trims are the best the ship can hold in every sea, up to its heel, \
+          leeway and rudder limits" begin
+    for sizes in ((; wing_area=1500.0), (; suction_area=600.0), (; kite_area=3200.0))
+        ship = Ship(ShipDesign(:ammonia, 140.0; sizes...), assumptions)
+        settings = haskey(sizes, :kite_area) ?
+                   range(0.0, last(ship.rig.side_weights); length=501) :
+                   wing_settings(ship.rig, 501)
+        top = WindShipOpt.resistance(ship.hull, ship.env, ship.max_speed;
+            coefficients=ship.wave_coefficients)
+        added = top .* WindShipOpt.ADDED_RESISTANCE_SHARES
+        for speed in (2.4, 3.6), wind in (14.0, 20.0), angle in deg2rad.(90:15:150)
+            trims = WindShipOpt.best_trims(ship, ship.rig, speed, wind, angle, added)
+            scanned = [scanned_output(ship, ship.rig, speed, wind, angle, settings, more)
+                       for more in added]
+            @test all(engine_output.(Ref(ship), speed, values.(trims)) .<=
+                      scanned .+ 2e-3ship.powertrain.installed_power)
         end
     end
 end
