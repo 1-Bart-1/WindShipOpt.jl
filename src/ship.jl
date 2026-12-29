@@ -790,8 +790,10 @@ end
 
 Engine output, propeller and rig power together [W], required propeller thrust [N] and rig
 force of [`TrimOutput`](@ref) `output` at the rig trim `setting`, or at the
-[`BalancedForce`](@ref) `balanced`; output and thrust `Inf` where the rig force exceeds the
-heel, leeway or rudder limit.
+[`BalancedForce`](@ref) `balanced`. Where the ship needs no output, that is minus the
+towing power of the thrust the rig has to spare, so that of such trims the strongest is
+least; output and thrust are `Inf` where the rig force exceeds the heel, leeway or rudder
+limit.
 """
 trim_point(output::TrimOutput, setting) =
     trim_point(output, balanced_force(output, setting))
@@ -811,7 +813,7 @@ function trim_point(output::TrimOutput, balanced::BalancedForce)
     isfinite(thrust) || return (; output=Inf, thrust, force)
     engine = delivered_power(ship.propeller, ship.env, speed, thrust) /
              ship.powertrain.transmission_efficiency + force.power
-    return (; output=engine, thrust, force)
+    return (; output=engine > 0 ? engine : thrust * speed, thrust, force)
 end
 
 (output::TrimOutput)(setting) = trim_point(output, setting).output
@@ -994,17 +996,15 @@ function best_scanned(trim::SettingTrim, forces)
 end
 
 """
-    best_choices(trims, forces, near=nothing)
+    best_choices(trims, forces, near=map(Returns(nothing), trims))
 
 [`TrimChoice`](@ref) of the least engine output on each of `trims`, given the rig's `forces`
 at the scanned positions of each: the best scanned one [`refined`](@ref), or
-[`settled`](@ref) from that of `near`, found at another resistance, where it lies within one
-spacing and needs no more. Where a scanned trim needs no output at all, all stay as scanned.
+[`settled`](@ref) from that of `near`, found at another resistance or `nothing`, where it
+lies within one spacing and needs no more.
 """
 function best_choices(trims, forces, near=map(Returns(nothing), trims))
-    scanned = map(best_scanned, trims, forces)
-    any(choice -> choice.output <= 0, scanned) && return scanned
-    return map(refined, scanned, near)
+    return map(refined, map(best_scanned, trims, forces), near)
 end
 
 "[`TrimChoice`](@ref) `scanned` refined, from `near` where that is the better start"
@@ -1033,11 +1033,8 @@ end
 "first step [spacings] of a [`settled`](@ref) search from the trim at another resistance"
 const NEAR_STEP = 0.05
 
-"""
-Gain of a round, or error on the foretold gain of a step, that ends a [`settled`](@ref)
-search, over the output [-].
-"""
-const SETTLING_GAIN = 1e-6
+"difference in engine output that ends a [`settled`](@ref) search, over the output [-]"
+const SETTLING_GAIN = 1e-5
 
 """
     settled(choice, step)
@@ -1053,7 +1050,7 @@ function settled(choice::TrimChoice, step)
             choice = settled_along(choice, step, i)
         end
         length(choice.position) > 1 &&
-            before - choice.output > SETTLING_GAIN * before || break
+            before - choice.output > SETTLING_GAIN * abs(before) || break
     end
     return choice
 end
@@ -1063,10 +1060,8 @@ end
 
 [`TrimChoice`](@ref) of least engine output near `choice` along range `i`: the best of the
 trims a `step` [spacings] below and above and at the vertex of the parabola through the
-three, again from there with an eighth of the step once neither side is better, until the
-vertex at a step of at most `NEAR_STEP` gains what the parabola foretells to within
-`SETTLING_GAIN` or, at a kink or beside a trim the ship cannot hold, the step is below
-`TRIM_TOLERANCE`.
+three, again from there with an eighth of the step once neither side is better, until both
+sides need less than `SETTLING_GAIN` more or the step is below `TRIM_TOLERANCE`.
 """
 function settled_along(choice::TrimChoice, step, i)
     (; trim, position, output) = choice
@@ -1077,13 +1072,12 @@ function settled_along(choice::TrimChoice, step, i)
             position, output = below < above ? (lower, below) : (upper, above)
             continue
         end
+        max(below, above) - output <= SETTLING_GAIN * abs(output) && break
         bend = below - 2output + above
-        if bend > 0 && isfinite(bend)
+        if isfinite(bend)
             vertex = shifted(position, step * (below - above) / 2bend, i)
             least = trim(vertex)
-            gain, foretold = output - least, (below - above)^2 / 8bend
-            gain > 0 && ((position, output) = (vertex, least))
-            step <= NEAR_STEP && abs(foretold - gain) <= SETTLING_GAIN * output && break
+            least < output && ((position, output) = (vertex, least))
         end
         step /= 8
     end
@@ -1104,7 +1098,7 @@ Step [spacings] of trim variable `i` from `start` to the first Nelder-Mead simpl
 halved until the vertex is a trim the ship can sail.
 """
 function start_step(trim::SettingTrim, start, i)
-    output_at(step) = trim(Base.setindex(start, start[i] + step, i))
+    output_at(step) = trim(shifted(start, step, i))
     up, down = sailable_step(output_at, 1.0), sailable_step(output_at, -1.0)
     return output_at(up) <= output_at(down) ? up : down
 end
