@@ -2768,6 +2768,43 @@ end
     @test isnothing(WindShipOpt.sailed(path, problem(Inf)))
 end
 
+@testset "a gale late in a planned passage leaves its kite flights before it as planned" begin
+    kite_table, time_cost = forecast_kite_routing(800.0)
+    planned_corridor = WindShipOpt.shortest_corridor(gale_corridor)
+    departure, centre = 24.0 * 31, centre_index(planned_corridor)
+    calm = route(planned_corridor, kite_table, SyntheticWeather(), departure; time_cost)
+    stage = length(calm.path) - 3
+    place = (planned_corridor.lat[stage, centre], planned_corridor.lon[stage, centre])
+    path = [WindShipOpt.PlanNode(lat, lon, time, speed, aloft, true)
+            for ((lat, lon, time, speed, _), aloft) in zip(calm.path, calm.aloft)]
+    aloft(weather) = WindShipOpt.sailed(path, WindShipOpt.PlanProblem(kite_table, weather,
+        departure, time_cost, Inf)).aloft[1:(stage - 2)]
+    gale = PassingGale(SyntheticWeather(), place, departure,
+        departure + calm.path[stage][3] + 20.0)
+    @test any(aloft(SyntheticWeather()))
+    @test aloft(gale) == aloft(SyntheticWeather())
+end
+
+@testset "a plan prices a gale that lies between the ends of a leg" begin
+    from, to = (45.0, -20.0), (44.0, -21.0)
+    amid = (from .+ to) ./ 2
+    calm, departure = SyntheticWeather(), 24.0 * 31
+    gale = PassingGale(calm, amid, departure, Inf)
+    function planned_cost(weather, samples)
+        grid = WindShipOpt.PlanGrid([first(from) first(to)], [last(from) last(to)],
+            trues(1, 2), trues(2), samples)
+        WindShipOpt.connect!(grid, nothing)
+        problem = WindShipOpt.PlanProblem(table, weather, departure, hourly, Inf)
+        clock = WindShipOpt.PlanClock(zeros(2), 3.0, ones(Int, 1, 2), fill(12, 1, 2))
+        choice = WindShipOpt.SpeedChoice(table, 4, 2)
+        return last(WindShipOpt.cheapest_path(grid, clock, choice, problem))
+    end
+    @test planned_cost(gale, 0) == planned_cost(calm, 0)
+    @test all(planned_cost(gale, samples) > 1.5planned_cost(calm, samples)
+              for samples in (1, 3))
+    @test planned_cost(calm, 3) ≈ planned_cost(calm, 0) rtol = 0.05
+end
+
 @testset "the fuel a plan reads between table knots is about what the ship burns" begin
     for route_table in rig_tables
         speeds = collect(1:4:length(route_table.speeds))

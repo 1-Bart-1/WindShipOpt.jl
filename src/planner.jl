@@ -25,10 +25,13 @@ struct PlanGrid
     edge_course::Array{Float64, 3}
     "stages of a fixed path"
     fixed::BitVector
+    "weather samples along each edge between its ends"
+    samples::Int
 end
 
-PlanGrid(lat, lon, open, fixed) = PlanGrid(lat, lon, open,
-    zeros(2PLAN_REACH + 1, size(lat)...), fill(NaN, 2PLAN_REACH + 1, size(lat)...), fixed)
+PlanGrid(lat, lon, open, fixed, samples) = PlanGrid(lat, lon, open,
+    zeros(2PLAN_REACH + 1, size(lat)...), fill(NaN, 2PLAN_REACH + 1, size(lat)...), fixed,
+    samples)
 
 "index of the centre lateral node of `grid`"
 centre_index(grid::PlanGrid) = (size(grid.lat, 1) + 1) ÷ 2
@@ -112,7 +115,7 @@ function ocean_grid(corridor::Corridor, settings)
     rows = centre .+ stride .* (-half_width:half_width)
     grid = PlanGrid(permutedims(corridor.lat[stages, rows]),
         permutedims(corridor.lon[stages, rows]), permutedims(water[stages, rows]),
-        fixed[stages])
+        fixed[stages], 0)
     return grid, connect!(grid, corridor.mask, settings.longest_detour)
 end
 
@@ -164,12 +167,12 @@ between(from::PlanNode, to::PlanNode, share) = PlanNode(
     from.fixed && to.fixed)
 
 """
-    band_grid(path, mask, row_spacing, half_rows)
+    band_grid(path, mask, band)
 
-[`PlanGrid`](@ref) of `half_rows` rows `row_spacing` [nmi] apart on each side of the
+[`PlanGrid`](@ref) of the rows of the [`BandSettings`](@ref) `band` on each side of the
 [`PlanNode`](@ref)s of `path`, kept from land as the nodes of a [`Corridor`](@ref) are.
 """
-function band_grid(path, mask, row_spacing, half_rows)
+function band_grid(path, mask, (; row_spacing, half_rows, samples))
     laterals, stages = 2half_rows + 1, length(path)
     fixed = BitVector([node.fixed for node in path])
     ends = [(path[i].lat, path[i].lon) for i in 1:stages
@@ -194,7 +197,7 @@ function band_grid(path, mask, row_spacing, half_rows)
                   !near_land(mask, point..., COASTAL_CLEARANCE)))
         end
     end
-    grid = PlanGrid(lat, lon, open, fixed)
+    grid = PlanGrid(lat, lon, open, fixed, samples)
     connect!(grid, mask)
     return grid
 end
@@ -291,6 +294,20 @@ struct NodeRates
 end
 
 NodeRates(dimensions...) = NodeRates((fill(Inf, dimensions...) for _ in 1:3)...)
+
+"""
+    LegRates
+
+What sailing costs at the weather samples between the ends of one edge, at (knot, speed,
+sample): as [`NodeRates`](@ref).
+"""
+struct LegRates
+    down::Array{Float64, 3}
+    aloft::Array{Float64, 3}
+    launch::Array{Float64, 3}
+end
+
+LegRates(dimensions::Vararg{Int, 3}) = LegRates((fill(Inf, dimensions...) for _ in 1:3)...)
 
 "cost per distance of a speed the ship cannot hold over that of the one it holds [-]"
 const SLOWED_FACTOR = 4.0
@@ -422,7 +439,8 @@ end
 
 Least cost [USD] from each node of `grid` to the arrival of the [`PlanProblem`](@ref)
 `problem`, at (knot, kite down 1 or aloft 2, lateral, stage): each edge costs the mean of
-its [`NodeRates`](@ref) at both ends, the values between two knots are linear.
+its rates along it, the ends counting half, each at the hour the ship passes it. The values
+between two knots are linear.
 """
 function backward_values(grid::PlanGrid, clock::PlanClock, choice::SpeedChoice, problem)
     laterals, stages = size(grid.lat)
@@ -431,6 +449,7 @@ function backward_values(grid::PlanGrid, clock::PlanClock, choice::SpeedChoice, 
     most_speeds = maximum(length(met_speeds(choice, stage)) for stage in 1:stages)
     rates = SpeedRates(most_speeds)
     here, ahead = (NodeRates(knots, most_speeds, 2PLAN_REACH + 1, laterals) for _ in 1:2)
+    between = LegRates(knots, most_speeds, grid.samples)
     for knot in 1:knots, lateral in 1:laterals
         grid.open[lateral, stages] || continue
         values[knot, 1, lateral, stages] = arrival_cost(problem,
@@ -441,11 +460,13 @@ function backward_values(grid::PlanGrid, clock::PlanClock, choice::SpeedChoice, 
             grid.open[lateral, stage] || continue
             fill_rates!(here, rates, grid, clock, choice, problem, lateral, stage)
             stage == stages && continue
-            for (step, next) in open_edges(grid, lateral, stage),
-                speed in choice.tried[stage]
-
-                relax_edge!(values, here, ahead, grid, clock, choice, problem,
-                    (; lateral, stage, step, next, speed))
+            for (step, next) in open_edges(grid, lateral, stage)
+                edge = (; lateral, stage, step, next)
+                fill_rates!(between, rates, grid, clock, choice, problem, edge)
+                for speed in choice.tried[stage]
+                    relax_edge!(values, here, between, ahead, grid, clock, choice, problem,
+                        edge, speed)
+                end
             end
         end
         here, ahead = ahead, here
@@ -488,53 +509,119 @@ function met_course(grid::PlanGrid, lateral, stage, step)
 end
 
 """
-    relax_edge!(values, here, ahead, grid, clock, choice, problem, edge)
+    before_point((landed, kept_up), hours, down, aloft, launch)
+
+Least costs [USD] from a point of an edge on, reached with the kite down and aloft, given
+those from there on once it is `landed` and `kept_up`: the point stands for `hours` [h] at
+the rates `down` and `aloft` [USD/h], and the kite can be launched there for `launch` [USD].
+"""
+@inline function before_point((landed, kept_up), hours, down, aloft, launch)
+    stowed = landed + hours * down
+    flown = min(landed, kept_up) + hours * aloft
+    return min(stowed, flown + launch), min(stowed, flown)
+end
+
+"share of an edge that lies before `sample` of the `samples` between its ends"
+sample_share(sample, samples) = sample / (samples + 1)
+
+"hours after departure of the first knot at `share` of an edge leaving `stage`"
+sample_origin((; origin)::PlanClock, stage, share) =
+    origin[stage] + share * (origin[stage + 1] - origin[stage])
+
+"place [deg] at `share` of the edge from node (`lateral`, `stage`) to `next`"
+@inline edge_point((; lat, lon)::PlanGrid, lateral, stage, next, share) =
+    (lat[lateral, stage] + share * (lat[next, stage + 1] - lat[lateral, stage]),
+        lon[lateral, stage] + share * (lon[next, stage + 1] - lon[lateral, stage]))
+
+"""
+    fill_rates!(between, rates, grid, clock, choice, problem, edge)
+
+Fill the [`LegRates`](@ref) `between` at the weather samples of `edge` of `grid`, at each
+speed weighed on it and each knot from the first of its start to the last of its end, with
+[`SpeedRates`](@ref) `rates` to work in.
+"""
+function fill_rates!(between::LegRates, rates::SpeedRates, grid::PlanGrid, clock, choice,
+        problem, (; lateral, stage, step, next))
+    numbers = choice.numbers[choice.tried[stage]]
+    course = grid.edge_course[step, lateral, stage]
+    for sample in 1:grid.samples
+        share = sample_share(sample, grid.samples)
+        point = edge_point(grid, lateral, stage, next, share)
+        origin = sample_origin(clock, stage, share)
+        for knot in clock.first_knot[lateral, stage]:clock.last_knot[next, stage + 1]
+            met = weather_at(problem, point..., origin + (knot - 1) * clock.step)
+            fill_rates!(rates, problem, numbers, on_course(problem, met, course))
+            for i in eachindex(numbers)
+                between.down[knot, i, sample] = rates.down[i]
+                between.aloft[knot, i, sample] = rates.aloft[i]
+                between.launch[knot, i, sample] = rates.launch[i]
+            end
+        end
+    end
+end
+
+"""
+    relax_edge!(values, here, between, ahead, grid, clock, choice, problem, edge, speed)
 
 Lower the `values` of [`backward_values`](@ref) at the node `edge` leaves to those of
-sailing it at its speed, `here` and `ahead` being the [`NodeRates`](@ref) of its two stages.
+sailing it at `speed`, `here` and `ahead` being the [`NodeRates`](@ref) of its two stages
+and `between` its [`LegRates`](@ref).
 """
-function relax_edge!(values, here::NodeRates, ahead::NodeRates, grid, clock, choice,
-        (; table, prices)::PlanProblem, (; lateral, stage, step, next, speed))
+function relax_edge!(values, here::NodeRates, between::LegRates, ahead::NodeRates, grid,
+        clock, choice, (; table, prices)::PlanProblem, (; lateral, stage, step, next),
+        speed)
     hours = grid.edge_length[step, lateral, stage] /
             table.speeds[choice.numbers[speed]] / 3600
     shift = (hours + clock.origin[stage] - clock.origin[stage + 1]) / clock.step
+    start_knot = clock.first_knot[lateral, stage]
     first_knot = clock.first_knot[next, stage + 1]
     last_knot = clock.last_knot[next, stage + 1]
     here_speed = speed - first(met_speeds(choice, stage)) + 1
     next_speed = speed - first(met_speeds(choice, stage + 1)) + 1
-    whole = floor(Int, shift)
-    late = shift - whole
-    kite = has_kite(table)
-    mean(low, high) = between_knots(low, high, late)
-    for knot in clock.first_knot[lateral, stage]:clock.last_knot[lateral, stage]
-        low = clamp(knot + whole, first_knot, last_knot)
-        high = clamp(knot + whole + 1, first_knot, last_knot)
+    leg_speed = speed - first(choice.tried[stage]) + 1
+    sample_hours = hours / (grid.samples + 1)
+    for knot in start_knot:clock.last_knot[lateral, stage]
+        around = knots_around(knot + shift, first_knot, last_knot)
         outside = clock.step * prices.time *
                   max(knot + shift - last_knot, first_knot - knot - shift, 0.0)
-        landed = outside + mean(values[low, 1, next, stage + 1],
-                     values[high, 1, next, stage + 1]) +
-                 hours / 2 * mean(ahead.down[low, next_speed, step, next],
-                     ahead.down[high, next_speed, step, next])
-        down = landed + hours / 2 * here.down[knot, here_speed, step, lateral]
-        up = Inf
-        if kite
-            kept_up = outside + mean(values[low, 2, next, stage + 1],
-                          values[high, 2, next, stage + 1]) +
-                      hours / 2 * mean(ahead.aloft[low, next_speed, step, next],
-                          ahead.aloft[high, next_speed, step, next])
-            up = min(landed, kept_up) +
-                 hours / 2 * here.aloft[knot, here_speed, step, lateral]
+        costs = outside .+ (between_knots(values, around, 1, next, stage + 1),
+            between_knots(values, around, 2, next, stage + 1)) .+
+                sample_hours / 2 .* (
+            between_knots(ahead.down, around, next_speed, step, next),
+            between_knots(ahead.aloft, around, next_speed, step, next))
+        for sample in grid.samples:-1:1
+            share = sample_share(sample, grid.samples)
+            passed = knot + (share * hours + clock.origin[stage] -
+                             sample_origin(clock, stage, share)) / clock.step
+            around = knots_around(passed, start_knot, last_knot)
+            costs = before_point(costs, sample_hours,
+                between_knots(between.down, around, leg_speed, sample),
+                between_knots(between.aloft, around, leg_speed, sample),
+                between_knots(between.launch, around, leg_speed, sample))
         end
-        launched = up + here.launch[knot, here_speed, step, lateral]
-        values[knot, 1, lateral, stage] = min(values[knot, 1, lateral, stage], down,
-            launched)
-        values[knot, 2, lateral, stage] = min(values[knot, 2, lateral, stage], down, up)
+        down, up = before_point(costs, sample_hours / 2,
+            here.down[knot, here_speed, step, lateral],
+            here.aloft[knot, here_speed, step, lateral],
+            here.launch[knot, here_speed, step, lateral])
+        values[knot, 1, lateral, stage] = min(values[knot, 1, lateral, stage], down)
+        values[knot, 2, lateral, stage] = min(values[knot, 2, lateral, stage], up)
     end
 end
 
-"`low` and `high` mixed by the `share` of `high`, `Inf` only where one that counts is"
-@inline between_knots(low, high, share) =
-    share <= 0 ? low : (1 - share) * low + share * high
+"the knots on each side of `place`, held from `first_knot` to `last_knot`, and the share of
+the later"
+@inline function knots_around(place, first_knot, last_knot)
+    held = clamp(place, first_knot, last_knot)
+    low = floor(Int, held)
+    return low, min(low + 1, last_knot), held - low
+end
+
+"`values` at `indices` between the two knots of [`knots_around`](@ref), `Inf` only where one
+that counts is"
+@inline function between_knots(values, (low, high, late), indices...)
+    before = values[low, indices...]
+    return late <= 0 ? before : (1 - late) * before + late * values[high, indices...]
+end
 
 """
     value_at(values, clock, problem, lateral, aloft, stage, hours)
@@ -546,11 +633,10 @@ function value_at(values, clock::PlanClock, problem, lateral, aloft, stage, hour
     first_knot = clock.first_knot[lateral, stage]
     last_knot = clock.last_knot[lateral, stage]
     place = (hours - clock.origin[stage]) / clock.step + 1
-    held = clamp(place, first_knot, last_knot)
-    low = floor(Int, held)
-    return between_knots(values[low, aloft + 1, lateral, stage],
-               values[min(low + 1, last_knot), aloft + 1, lateral, stage], held - low) +
-           abs(place - held) * clock.step * problem.prices.time
+    return between_knots(values, knots_around(place, first_knot, last_knot), aloft + 1,
+               lateral, stage) +
+           max(place - last_knot, first_knot - place, 0.0) * clock.step *
+           problem.prices.time
 end
 
 """
@@ -585,7 +671,7 @@ function cheapest_edge(grid, clock, choice, problem, values,
         (; lateral, stage, hours, aloft))
     (; speeds) = problem.table
     numbers = choice.numbers[choice.tried[stage]]
-    here, ahead = SpeedRates(length(numbers)), SpeedRates(length(numbers))
+    here, along = SpeedRates(length(numbers)), SpeedRates(length(numbers))
     met = weather_at(problem, grid.lat[lateral, stage], grid.lon[lateral, stage], hours)
     least, best = Inf, (; next=0, number=0, aloft=false, hours=0.0)
     for (step, next) in open_edges(grid, lateral, stage)
@@ -593,21 +679,31 @@ function cheapest_edge(grid, clock, choice, problem, values,
         fill_rates!(here, problem, numbers, on_course(problem, met, course))
         for (i, number) in enumerate(numbers)
             edge_hours = grid.edge_length[step, lateral, stage] / speeds[number] / 3600
+            sample_hours = edge_hours / (grid.samples + 1)
             arrival = hours + edge_hours
-            next_met = weather_at(problem, grid.lat[next, stage + 1],
-                grid.lon[next, stage + 1], arrival)
-            fill_rates!(ahead, problem, numbers, on_course(problem, next_met, course))
-            landed = edge_hours / 2 * ahead.down[i] +
+            fill_rates!(along, problem, numbers, on_course(problem,
+                weather_at(problem, grid.lat[next, stage + 1], grid.lon[next, stage + 1],
+                    arrival), course))
+            landed = sample_hours / 2 * along.down[i] +
                      value_at(values, clock, problem, next, false, stage + 1, arrival)
-            kept_up = edge_hours / 2 * ahead.aloft[i] +
+            kept_up = sample_hours / 2 * along.aloft[i] +
                       value_at(values, clock, problem, next, true, stage + 1, arrival)
-            stowed = edge_hours / 2 * here.down[i] + landed
-            flown = edge_hours / 2 * here.aloft[i] + min(landed, kept_up) +
-                    (aloft ? 0.0 : here.launch[i])
-            min(stowed, flown) < least || continue
-            least = min(stowed, flown)
-            best = (; next, number, aloft=flown < stowed && kept_up <= landed,
-                hours=edge_hours)
+            costs, landed_costs = (landed, kept_up), (landed, Inf)
+            for sample in grid.samples:-1:1
+                share = sample_share(sample, grid.samples)
+                point = edge_point(grid, lateral, stage, next, share)
+                fill_rates!(along, problem, numbers, on_course(problem,
+                    weather_at(problem, point..., hours + share * edge_hours), course))
+                rates = (along.down[i], along.aloft[i], along.launch[i])
+                costs = before_point(costs, sample_hours, rates...)
+                landed_costs = before_point(landed_costs, sample_hours, rates...)
+            end
+            rates = (here.down[i], here.aloft[i], here.launch[i])
+            cost = before_point(costs, sample_hours / 2, rates...)[aloft + 1]
+            cost < least || continue
+            least = cost
+            landed_cost = before_point(landed_costs, sample_hours / 2, rates...)[aloft + 1]
+            best = (; next, number, aloft=cost < landed_cost, hours=edge_hours)
         end
     end
     return least, best
@@ -632,7 +728,9 @@ it, or `nothing` where it would hold past `LONGEST_HOLD` at sea or `MAX_LEG_HOUR
 function sailed(path, (; table, weather, departure, prices)::PlanProblem)
     plan = Leg(path)
     corridor = leg_corridor(plan)
-    values = plan_values(plan, corridor, table, weather, departure, 1, prices)
+    stopped = LONGEST_HOLD * (hold_tally(table, prices).cost / FORECAST_INTERVAL +
+               prices.time)
+    values = plan_values(plan, corridor, table, weather, departure, 1, prices; stopped)
     points, total, time, aloft = SailedPoint[], EdgeTally(0.0, 0.0, 0.0, 0, 0), 0.0, false
     stops, aloft_path = [(first(path).lat, first(path).lon, 0.0, 0.0, 0.0)], [false]
     held = zeros(length(path))
@@ -682,7 +780,7 @@ passage_cost(problem, leg::Leg) = leg.objective + arrival_cost(problem, leg.dura
 function band_path(path, mask, problem::PlanProblem, band)
     path = respaced(path, band.stage_spacing)
     path = retimed(path, sailed(path, problem))
-    grid = band_grid(path, mask, band.row_spacing, band.half_rows)
+    grid = band_grid(path, mask, band)
     clock = band_clock(path, size(grid.lat, 1), band.time_step, band.half_steps)
     choice = SpeedChoice(problem.table, band.speed_stride, path, band.speed_spread)
     return cheapest_path(grid, clock, choice, problem)

@@ -388,6 +388,8 @@ struct BandSettings
     speed_stride::Int
     "speeds weighed beyond those the path holds, on each side"
     speed_spread::Int
+    "weather samples along each edge between its ends"
+    samples::Int
 end
 
 """
@@ -413,9 +415,9 @@ Base.@kwdef struct PlannerSettings
     spare_hours::Float64 = 24.0
     "the bands planned after it, each around the path found in the one before"
     bands::Tuple{Vararg{BandSettings}} = (
-        BandSettings(60.0, 24.0, 4, 3.0, 8, 4, 2),
-        BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1),
-        BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8))
+        BandSettings(120.0, 24.0, 4, 3.0, 8, 4, 2, 3),
+        BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1, 0),
+        BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8, 0))
     "times a band is planned at most, each time around the path found before"
     band_rounds::Int = 3
     "share of the cost a round must save to be worth another [-]"
@@ -2106,16 +2108,18 @@ function traced_leg(workspace::RouteWorkspace, corridor, table, final, first_sta
 end
 
 """
-    plan_values(plan, corridor, table, weather, departure, first_stage, prices)
+    plan_values(plan, corridor, table, weather, departure, first_stage, prices;
+                stopped=Inf)
 
 Least fuel and rig cost [USD] from each node of `plan`, which leaves stage `first_stage`
 of `corridor` at `departure` [h], to its end with the kite stowed (column 1) or aloft
 (column 2) at that node, sailing the plan's course, times and speeds in `weather` and
 landing the kite by the end, with the hours an edge takes beyond the plan's added at
-`prices.time`; `Inf` where that is not possible.
+`prices.time`. An edge the weather stops costs `stopped` [USD] and is left with the kite
+down.
 """
 function plan_values(plan::Leg, corridor, table::RouteTable, weather, departure,
-        first_stage, prices)
+        first_stage, prices; stopped=Inf)
     nodes = length(plan.path)
     values = fill(Inf, nodes, 2)
     values[nodes, 1] = 0.0
@@ -2124,21 +2128,22 @@ function plan_values(plan::Leg, corridor, table::RouteTable, weather, departure,
         ahead = (values[i + 1, 1], values[i + 1, 2])
         for aloft in (false, true)
             values[i, aloft + 1] = plan_edge_value(points, plan, corridor, table, weather,
-                departure, first_stage, i, aloft, ahead, prices)
+                departure, first_stage, i, aloft, ahead, prices, stopped)
         end
     end
     return values
 end
 
-"Cost [USD] of edge `i` of `plan` left `aloft` or stowed, and of the `ahead` it ends on."
+"Cost [USD] of edge `i` of `plan` left `aloft` or stowed, `stopped` where the weather stops
+it, and of the `ahead` it ends on."
 function plan_edge_value(points, plan::Leg, corridor, table::RouteTable, weather, departure,
-        first_stage, i, aloft, ahead, prices)
+        first_stage, i, aloft, ahead, prices, stopped)
     stage, lateral, step, time = plan_edge(plan, corridor, departure, first_stage, i)
     planned = plan.path[i + 1][4]
     slowest = searchsortedfirst(table.speeds, planned)
     hours, tally, ends_aloft = sail_planned_edge!(points, table, weather, corridor, stage,
         lateral, step, time, planned, aloft, ahead, prices; slowest)
-    isfinite(hours) || return Inf
+    isfinite(hours) || return stopped + first(ahead)
     lost_hours = max(hours - (plan.path[i + 1][3] - plan.path[i][3]), 0.0)
     return tally.cost + prices.time * lost_hours + ahead[ends_aloft + 1]
 end
