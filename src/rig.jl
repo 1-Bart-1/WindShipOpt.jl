@@ -394,19 +394,19 @@ function rig_force(rig::WingRig, env::Environment, wind::RigWind, setting)
 end
 
 """
-    trim_ranges(rig, env, wind_10m, true_angle, ship_speed)
+    trim_ranges(rig, wind)
 
-[`TrimRange`](@ref)s of the trims `rig` can take in that wind at `ship_speed` [m/s]: for
+[`TrimRange`](@ref)s of the trims `rig` can take in its [`rig_wind`](@ref) `wind`: for
 wings the lift coefficient in attached flow and the angle of attack [deg] stalled, for
 suction sails no lift with the fans off as well, or only no lift where the apparent wind
 exceeds their highest, for rotors the spin ratio, for a kite the position among the side
 weights of its pattern table, one scanned value at each.
 """
-function trim_ranges(rig::WingRig, env, wind_10m, true_angle, ship_speed)
-    (; speed) = rig_wind(rig, env, wind_10m, true_angle, ship_speed)
+function trim_ranges(rig::WingRig, wind::RigWind)
     no_lift, stalled = TrimRange(0.0, 0.0, 1, 1), TrimRange(25.0, 90.0, 5, 2)
-    speed > rig.max_wind && return (no_lift,)
+    wind.speed > rig.max_wind && return (no_lift,)
     fans = rig.fan_power_per_area > 0
+    # the fans run at any lift above zero, so this range starts just above it
     attached = TrimRange(fans ? nextfloat(0.0) : 0.0, rig.max_lift_coefficient, 9, 1)
     return fans ? (attached, stalled, no_lift) : (attached, stalled)
 end
@@ -531,10 +531,8 @@ the fit or of their surface speed limit, zero above the wind they stop in.
 max_spin_ratio(rig::RotorRig, speed) =
     speed > rig.max_wind ? 0.0 : min(MAX_SPIN_RATIO, rig.max_surface_speed / speed)
 
-function trim_ranges(rig::RotorRig, env, wind_10m, true_angle, ship_speed)
-    (; speed) = rig_wind(rig, env, wind_10m, true_angle, ship_speed)
-    return (TrimRange(0.0, max_spin_ratio(rig, speed), 17, 1),)
-end
+trim_ranges(rig::RotorRig, wind::RigWind) =
+    (TrimRange(0.0, max_spin_ratio(rig, wind.speed), 17, 1),)
 
 trim_setting(::RotorRig, ::TrimRange, value) = value
 
@@ -1079,7 +1077,7 @@ function rig_force(rig::KiteRig, env::Environment, wind::RigWind, side_weight)
     return RigForce(thrust, side, side * rig.attach_height, side * rig.attach_position)
 end
 
-trim_ranges(rig::KiteRig, env, wind_10m, true_angle, ship_speed) =
+trim_ranges(rig::KiteRig, ::RigWind) =
     (TrimRange(1.0, length(rig.side_weights), length(rig.side_weights), 1),)
 
 trim_setting(rig::KiteRig, ::TrimRange, value) =
@@ -1184,8 +1182,7 @@ end
 stopped_setting(rig::WingRig) = (0.0, drag_coefficient(rig, 0.0))
 stopped_setting(::RotorRig) = 0.0
 
-trim_ranges(down::DownRig, env, wind_10m, true_angle, ship_speed) =
-    trim_ranges(down.rig, env, wind_10m, true_angle, ship_speed)
+trim_ranges(down::DownRig, wind::RigWind) = trim_ranges(down.rig, wind)
 
 trim_setting(down::DownRig, trim_range::TrimRange, value) =
     trim_setting(down.rig, trim_range, value)
