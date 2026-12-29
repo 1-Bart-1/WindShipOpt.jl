@@ -9,7 +9,7 @@ The router needs the fuel power of the ship models millions of times, so `Perfor
 What makes a table quick to build, and none of it changes what the best setting is:
 
 - **One wind, one side balance.** At each speed, wind and angle, `best_trims` finds the rig's apparent wind once, and what each scanned setting does to heel, leeway and rudder force once, since neither depends on the waves. Only the propeller's thrust and the rudder's inflow are worked out again for each added resistance.
-- **Starting from the last answer.** The best setting at one added resistance starts the search at the next, each family of settings on its own, wherever it still beats the settings scanned there.
+- **Starting from the last answer.** The best setting at one added resistance starts the search at the next, each family of settings (a wing attached or stalled, a suction sail with its fans off) on its own, wherever it still beats the settings scanned there.
 - **One set of wave coefficients.** `added_resistance` works out the hull's response at each wave frequency once per speed and heading and weighs it by the spectrum of every wave period.
 
 The search for the best setting closes in on the edge of what heel, leeway and rudder allow, which is often where it lies in strong wind. A window of settings the ship can hold that falls wholly between two scanned ones is missed.

@@ -397,14 +397,18 @@ end
     trim_ranges(rig, env, wind_10m, true_angle, ship_speed)
 
 [`TrimRange`](@ref)s of the trims `rig` can take in that wind at `ship_speed` [m/s]: for
-wings the lift coefficient in attached flow and the angle of attack [deg] stalled, or no
-lift where the apparent wind exceeds their highest, for rotors the spin ratio, for a kite
-the position among the side weights of its pattern table, one scanned value at each.
+wings the lift coefficient in attached flow and the angle of attack [deg] stalled, for
+suction sails no lift with the fans off as well, or only no lift where the apparent wind
+exceeds their highest, for rotors the spin ratio, for a kite the position among the side
+weights of its pattern table, one scanned value at each.
 """
 function trim_ranges(rig::WingRig, env, wind_10m, true_angle, ship_speed)
     (; speed) = rig_wind(rig, env, wind_10m, true_angle, ship_speed)
-    speed > rig.max_wind && return (TrimRange(0.0, 0.0, 1, 1),)
-    return (TrimRange(0.0, rig.max_lift_coefficient, 5, 1), TrimRange(25.0, 90.0, 5, 2))
+    no_lift, stalled = TrimRange(0.0, 0.0, 1, 1), TrimRange(25.0, 90.0, 5, 2)
+    speed > rig.max_wind && return (no_lift,)
+    fans = rig.fan_power_per_area > 0
+    attached = TrimRange(fans ? nextfloat(0.0) : 0.0, rig.max_lift_coefficient, 9, 1)
+    return fans ? (attached, stalled, no_lift) : (attached, stalled)
 end
 
 """
