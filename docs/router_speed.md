@@ -6,6 +6,14 @@ The paper describes the router's method and the approximations that change its a
 
 The router needs the fuel power of the ship models millions of times, so `PerformanceTable` in `src/performance.jl` solves each rig's best setting once per cell and the router reads the result: over speed through the water, true wind speed at 10 m height, true wind angle and the waves' added resistance, with the rig at its best setting and, for a kite, stowed. The heave and pitch of the launch mast behind the kite's extra launch wind in a sea are tabulated the same way, per metre of significant wave height over speed, peak period and heading. The grids are the paper's; they are the only way the tables change a result.
 
+What makes a table quick to build, and none of it changes what the best setting is:
+
+- **One wind, one side balance.** At each speed, wind and angle, `best_trims` finds the rig's apparent wind once, and what each scanned setting does to heel, leeway and rudder force once, since neither depends on the waves. Only the propeller's thrust and the rudder's inflow are worked out again for each added resistance.
+- **Starting from the last answer.** The best setting at one added resistance starts the search at the next, each family of settings on its own, wherever it still beats the settings scanned there.
+- **One set of wave coefficients.** `added_resistance` works out the hull's response at each wave frequency once per speed and heading and weighs it by the spectrum of every wave period.
+
+The search for the best setting closes in on the edge of what heel, leeway and rudder allow, which is often where it lies in strong wind. A window of settings the ship can hold that falls wholly between two scanned ones is missed.
+
 ## The planner of known weather
 
 With perfect foresight, which is every result but the forecast result, `planned_passage` in `src/planner.jl` finds a passage. It runs the same kind of backward programme three times over: once over the whole ocean on a coarse grid, then in two bands around the path found, each narrower and finer than the one before, and then along the last path alone at every speed. Each path is sailed and costed by the same simulation as every other leg, so its cost never rests on the plan's shortcuts, and the cheapest one sailed is returned. A band is planned up to three times, each time around its own result, while that saves over 0.3 % or while the ship sails the path for over 2 % more than planned. What makes it fast:

@@ -322,3 +322,16 @@ end
               for time_step in (6.0, 3.0)]
     @test first(counts) == last(counts) <= 40
 end
+
+@testset "the search for a rig's best trim allocates nothing per trim tried" begin
+    for name in (:wings, :rotors, :kite)
+        (; ship) = rig_tables[name].table
+        wind, angle, speed = 10.0, π / 2, 5.0
+        output = WindShipOpt.TrimOutput(ship, ship.rig, speed, wind, angle, 0.0)
+        settings = first(WindShipOpt.trim_choices(ship.rig, ship.env, wind, angle, speed))
+        trim = WindShipOpt.SettingTrim(output, settings)
+        start = WindShipOpt.TrimChoice(trim, (1.0,), trim((1.0,)))
+        @test isfinite(start.output)
+        @test allocations(() -> WindShipOpt.settled(start, 0.5)) == 0
+    end
+end
