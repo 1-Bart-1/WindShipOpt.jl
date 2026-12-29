@@ -1098,8 +1098,9 @@ end
     @test force(stalled, 10.0).power == 0
     @test rig_force(WingRig(800.0, Hull(140.0, assumptions), assumptions), env, 10.0,
         π / 2, 5.0, (1.5, 0.1)).power == 0
-    calm = WindShipOpt.trim_ranges(sails, env, 8.0, π / 2, 5.0)
-    storm = WindShipOpt.trim_ranges(sails, env, 25.0, π / 2, 5.0)
+    ranges(wind) = WindShipOpt.trim_ranges(sails,
+        WindShipOpt.rig_wind(sails, env, wind, π / 2, 5.0))
+    calm, storm = ranges(8.0), ranges(25.0)
     @test first(calm).high == sails.max_lift_coefficient
     @test only(storm).high == 0
 end
@@ -1349,6 +1350,10 @@ function engine_output(ship, speed, (thrust, force))
            ship.powertrain.transmission_efficiency + force.power
 end
 
+"added resistances of waves [N] at the knots of the performance table of `ship`"
+table_added_resistances(ship) = WindShipOpt.ADDED_RESISTANCE_SHARES .*
+    resistance(ship.hull, ship.env, ship.max_speed; coefficients=ship.wave_coefficients)
+
 @testset "wings, rotors and kites trim to the least engine output of a fine scan" begin
     speed = 10.5KNOT
     rotors = Ship(ShipDesign(:methanol, 140.0; rotor_area=800.0), assumptions)
@@ -1377,9 +1382,7 @@ end
         (kite, 4.83, 19.0, 82.5), (kite, 5.7, 17.0, 75.0), (rotors, 2.92, 17.0, 75.0)]
     for (ship, speed, wind, degrees) in cases
         angle = deg2rad(degrees)
-        calm = resistance(ship.hull, ship.env, ship.max_speed;
-            coefficients=ship.wave_coefficients)
-        added = calm .* WindShipOpt.ADDED_RESISTANCE_SHARES
+        added = table_added_resistances(ship)
         settings = ship in (wings, suction) ? wing_settings(ship.rig, 4001) :
                    ship === kite ? range(0.0, last(ship.rig.side_weights); length=4001) :
                    reachable_spins(ship.rig, ship.env, speed, wind, angle, 4001)
@@ -1388,9 +1391,45 @@ end
             scanned = scanned_output(ship, ship.rig, speed, wind, angle, settings, waves)
             isfinite(scanned) || continue
             @test engine_output(ship, speed, trim) <=
-                  scanned + 1e-2ship.powertrain.installed_power
+                  scanned + 1e-3ship.powertrain.installed_power
         end
     end
+end
+
+@testset "a kite over rotors or wings trims jointly at every added resistance of its \
+          waves" begin
+    paired(; rig...) = Ship(ShipDesign(:methanol, 85.0; kite_area=800.0, rig...),
+        assumptions)
+    rotors, wings = paired(rotor_area=200.0), paired(wing_area=300.0)
+    weights = range(0.0, 3.0; length=31)
+    # winds in which the best trim of one added resistance is a poor start at the next
+    cases = [(rotors, 2.5, 9.0, 90.0), (rotors, 7.5, 14.0, 97.5), (rotors, 5.0, 15.0, 67.5),
+        (wings, 6.0, 17.0, 67.5), (wings, 3.5, 11.0, 97.5)]
+    for (ship, speed, wind, degrees) in cases
+        angle, standing = deg2rad(degrees), ship.rig.standing
+        added = table_added_resistances(ship)
+        settings = ship === wings ? wing_settings(standing, 101) :
+                   reachable_spins(standing, ship.env, speed, wind, angle, 201)
+        trims = WindShipOpt.best_trims(ship, ship.rig, speed, wind, angle, added)
+        for (waves, trim) in zip(added, trims)
+            scanned = scanned_output(ship, ship.rig, speed, wind, angle,
+                Iterators.product(weights, settings), waves)
+            @test engine_output(ship, speed, trim) <=
+                  scanned + 1e-3ship.powertrain.installed_power
+        end
+    end
+end
+
+@testset "a kite that pulls the ship alone is set to the most thrust to spare" begin
+    ship = Ship(ShipDesign(:ammonia, 140.0; kite_area=3200.0), assumptions)
+    speed, wind, angle = 5.0, 14.0, deg2rad(120)
+    weights = range(0.0, last(ship.rig.side_weights); length=4001)
+    needed(weight) = WindShipOpt.required_thrust(ship, speed, wind, angle,
+        rig_force(ship.rig, ship.env, wind, angle, speed, weight))
+    thrusts = needed.(weights)
+    @test count(<(0), thrusts) > 1
+    @test WindShipOpt.best_trim(ship, ship.rig, speed, wind, angle).thrust <=
+          minimum(thrusts) + 1e-4abs(minimum(thrusts))
 end
 
 @testset "a kite and the rotors beside it trim jointly to the least engine output" begin
@@ -7365,8 +7404,8 @@ end
         (-cos(0.2), 0.0, sin(0.2)); atol=1e-12))
     wing_ship = Ship(ShipDesign(:methanol, 85.0; wing_area=300.0), assumptions)
     wings = wing_ship.rig
-    attached_range, stalled_range = WindShipOpt.trim_ranges(wings, wing_ship.env, 10.0,
-        π / 2, 5.0)
+    attached_range, stalled_range = WindShipOpt.trim_ranges(wings,
+        WindShipOpt.rig_wind(wings, wing_ship.env, 10.0, π / 2, 5.0))
     attached = WindShipOpt.trim_setting(wings, attached_range, 0.0)
     stalled = WindShipOpt.trim_setting(wings, stalled_range, 90.0)
     @test PaperData.wing_incidence(wings, attached) == 0.0
