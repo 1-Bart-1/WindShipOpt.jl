@@ -2751,6 +2751,50 @@ end
     @test planned.objective <= 1.01searched.objective
 end
 
+"steady 8 m/s easterly over a flat sea"
+struct SteadyEasterly end
+WindShipOpt.wind(::SteadyEasterly, lat, lon, time) = (-8.0, 0.0)
+WindShipOpt.waves(::SteadyEasterly, lat, lon, time) = (0.0, 0.0, 0.0)
+
+"""
+    downwind_costs(problem, headings)
+
+Least cost [USD] per metre made good downwind in the wind of the `PlanProblem` `problem`,
+the same everywhere, on courses each of `headings` [rad] off it, sailed on either side in
+turn.
+"""
+function downwind_costs(problem, headings)
+    (; table, prices) = problem
+    met = WindShipOpt.weather_at(problem, 0.0, -20.0, 0.0)
+    return map(headings) do heading
+        (; condition) = WindShipOpt.on_course(problem, met, 3π / 2 + heading)
+        minimum(eachindex(table.speeds)) do speed
+            fuel = last(WindShipOpt.edge_fuels(table, speed, condition))
+            (prices.time + 3600prices.fuel * fuel) /
+            (3600table.speeds[speed] * cos(heading))
+        end
+    end
+end
+
+@testset "a planned passage straight downwind costs at most 1 % more than the exact \
+          optimum, which tacks with rotors" begin
+    design = ShipDesign(:ammonia, 140.0; rotor_area=800.0)
+    ship = Ship(design, assumptions)
+    rotor_table = shared_route_table(design)
+    rotor_hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions),
+        assumptions))
+    start, finish = (0.0, -20.0), (0.0, -50.0)
+    equator = Corridor([[start], [finish]], north_atlantic_mask(); ocean_spacing=45.0,
+        lateral_spacing=11.25, lateral_count=161)
+    problem = WindShipOpt.PlanProblem(rotor_table, SteadyEasterly(), 0.0, rotor_hourly, Inf)
+    costs = downwind_costs(problem, deg2rad.(0.0:60.0))
+    @test minimum(costs) < 0.95first(costs)
+    leg = forecast_route(equator, rotor_table, SteadyEasterly(), 0.0;
+        time_cost=rotor_hourly)
+    exact = minimum(costs) * WindShipOpt.distance(start..., finish...)
+    @test 0.998exact <= leg.objective <= 1.01exact
+end
+
 @testset "a planned passage holds at sea through a gale it cannot sail in, and no longer \
           than the ship may" begin
     planned_corridor = WindShipOpt.shortest_corridor(gale_corridor)
