@@ -631,15 +631,30 @@ struct HullBalance
 end
 
 """
-    HullBalance(ship, speed, force, drag)
+    SideBalance
 
-Balance of the rig `force` at `speed` [m/s] with the hull's `drag` [N] before leeway and
-rudder: the hull carries [`side_force_coefficient`](@ref) at the leeway where it and the
-rudder at the stern cancel side force and yaw moment together, its yaw moment N'_β β ½ρV²L²T
-with N'_β = 2T/L (Kijima et al. 1990); the rudder works in its
-[`rudder_inflow`](@ref), and both act at half draft for the heel.
+What a rig force does to hull and rudder whatever the hull's drag: the fields of
+[`HullBalance`](@ref) of these names, with `leeway` signed, and the forward force of the
+rig itself [N].
 """
-function HullBalance(ship::Ship, speed, force::RigForce, drag)
+struct SideBalance
+    heel::Float64
+    leeway::Float64
+    rudder_side_force::Float64
+    hull_side_force::Float64
+    leeway_drag::Float64
+    rig_thrust::Float64
+end
+
+"""
+    SideBalance(ship, speed, force)
+
+Balance of the rig `force` at `speed` [m/s]: the hull carries
+[`side_force_coefficient`](@ref) at the leeway where it and the rudder at the stern cancel
+side force and yaw moment together, its yaw moment N'_β β ½ρV²L²T with N'_β = 2T/L (Kijima
+et al. 1990), and both act at half draft for the heel.
+"""
+function SideBalance(ship::Ship, speed, force::RigForce)
     (; hull, env) = ship
     load = 0.5env.water_density * speed^2 * hull.length * hull.draft
     moment_slope = yaw_moment_slope(hull)
@@ -647,14 +662,29 @@ function HullBalance(ship::Ship, speed, force::RigForce, drag)
         -(force.side + 2force.yaw_moment / hull.length) / load, 2moment_slope) : 0.0
     rudder_force = 2force.yaw_moment / hull.length + 2load * moment_slope * leeway
     hull_force = -(force.side + rudder_force)
-    induced = leeway_drag(hull, hull_force, leeway)
-    inflow = rudder_inflow(ship, speed, drag + induced - force.thrust)
-    rudder_load = 0.5env.water_density * inflow^2 * ship.rudder_area
-    rudder_drag = rudder_force^2 / (rudder_load * π * ship.rudder_aspect_ratio)
     heel = abs(force.heeling_moment + force.side * hull.draft / 2) / ship.righting_stiffness
-    return HullBalance(heel, abs(leeway), abs(rudder_force) / rudder_load, rudder_force,
-        hull_force, lateral_centre(hull, leeway), induced, rudder_drag,
-        drag + induced + rudder_drag - force.thrust)
+    return SideBalance(heel, leeway, rudder_force, hull_force,
+        leeway_drag(hull, hull_force, leeway), force.thrust)
+end
+
+"""
+    HullBalance(ship, speed, force, drag)
+
+Balance of the rig `force`, or of its [`SideBalance`](@ref), at `speed` [m/s] with the
+hull's `drag` [N] before leeway and rudder, the rudder working in its
+[`rudder_inflow`](@ref).
+"""
+HullBalance(ship::Ship, speed, force::RigForce, drag) =
+    HullBalance(ship, speed, SideBalance(ship, speed, force), drag)
+
+function HullBalance(ship::Ship, speed, side::SideBalance, drag)
+    rudder_force, induced = side.rudder_side_force, side.leeway_drag
+    inflow = rudder_inflow(ship, speed, drag + induced - side.rig_thrust)
+    rudder_load = 0.5ship.env.water_density * inflow^2 * ship.rudder_area
+    rudder_drag = rudder_force^2 / (rudder_load * π * ship.rudder_aspect_ratio)
+    return HullBalance(side.heel, abs(side.leeway), abs(rudder_force) / rudder_load,
+        rudder_force, side.hull_side_force, lateral_centre(ship.hull, side.leeway), induced,
+        rudder_drag, drag + induced + rudder_drag - side.rig_thrust)
 end
 
 """
@@ -683,33 +713,48 @@ Engine output of `ship` carrying `rig`, its own rig or a part of it, at `speed` 
 waves on top of the calm-water resistance; called on a trim setting of the rig, it returns
 the [`trim_point`](@ref) there. It holds what no trim changes: the wind's force on the
 ship's [`Windage`](@ref), the hull's drag before leeway and rudder [N], and the
-[`HullBalance`](@ref) of that wind alone.
+balance of that wind alone, without and with that drag.
 """
-struct TrimOutput{S, R}
+struct TrimOutput{S, R, W}
     ship::S
     rig::R
+    rig_wind::W
     speed::Float64
-    wind_10m::Float64
-    true_angle::Float64
     windage::RigForce
+    side_alone::SideBalance
     drag::Float64
     alone::HullBalance
 end
+
+TrimOutput(ship::Ship, rig, rig_wind, speed, windage::RigForce, side_alone::SideBalance,
+    drag) = TrimOutput(ship, rig, rig_wind, speed, windage, side_alone, drag,
+    HullBalance(ship, speed, side_alone, drag))
 
 function TrimOutput(ship::Ship, rig, speed, wind_10m, true_angle, added_resistance)
     windage = wind_force(ship.windage, ship.env, wind_10m, true_angle, speed)
     drag = resistance(ship.hull, ship.env, speed; coefficients=ship.wave_coefficients) +
            added_resistance
-    return TrimOutput(ship, rig, speed, wind_10m, true_angle, windage, drag,
-        HullBalance(ship, speed, windage, drag))
+    return TrimOutput(ship, rig, rig_wind(rig, ship.env, wind_10m, true_angle, speed),
+        speed, windage, SideBalance(ship, speed, windage), drag)
 end
 
-"[`TrimOutput`](@ref) `output` with the hull's drag before leeway and rudder raised by `more` [N]"
-function with_drag(output::TrimOutput, more)
-    drag = output.drag + more
-    return with_changed(output; drag,
-        alone=HullBalance(output.ship, output.speed, output.windage, drag))
+"[`TrimOutput`](@ref) `output` with the hull's drag before leeway and rudder `more` [N] higher"
+with_drag(output::TrimOutput, more) = TrimOutput(output.ship, output.rig,
+    output.rig_wind, output.speed, output.windage, output.side_alone, output.drag + more)
+
+"""
+    BalancedForce(output, force)
+
+The rig `force` with its [`SideBalance`](@ref) together with the wind on the ship of
+[`TrimOutput`](@ref) `output`; both hold at any drag of the hull.
+"""
+struct BalancedForce
+    force::RigForce
+    side::SideBalance
 end
+
+BalancedForce(output::TrimOutput, force::RigForce) =
+    BalancedForce(force, SideBalance(output.ship, output.speed, force + output.windage))
 
 """
     required_thrust(output, force)
@@ -720,9 +765,12 @@ in that wind and `added_resistance` [N] of waves, needs with the rig delivering 
 `Inf` if the rig pushes the heel, leeway or rudder past its limit, or further past it than
 the wind on the ship alone.
 """
-function required_thrust(output::TrimOutput, force::RigForce)
+required_thrust(output::TrimOutput, force::RigForce) =
+    required_thrust(output, BalancedForce(output, force))
+
+function required_thrust(output::TrimOutput, balanced::BalancedForce)
     (; ship, alone) = output
-    balance = HullBalance(ship, output.speed, force + output.windage, output.drag)
+    balance = HullBalance(ship, output.speed, balanced.side, output.drag)
     balance.heel <= max(ship.heel_limit, alone.heel) &&
         balance.leeway <= max(ship.leeway_limit, alone.leeway) &&
         balance.rudder_lift_coefficient <=
@@ -738,22 +786,28 @@ end
 
 """
     trim_point(output, setting)
-    trim_point(output, force)
+    trim_point(output, balanced)
 
 Engine output, propeller and rig power together [W], required propeller thrust [N] and rig
-force of [`TrimOutput`](@ref) `output` at the rig trim `setting`, or with the rig
-delivering `force`; output and thrust `Inf` where the rig force exceeds the heel, leeway or
-rudder limit.
+force of [`TrimOutput`](@ref) `output` at the rig trim `setting`, or at the
+[`BalancedForce`](@ref) `balanced`; output and thrust `Inf` where the rig force exceeds the
+heel, leeway or rudder limit.
 """
-trim_point(output::TrimOutput, setting) = trim_point(output, rig_force(output, setting))
+trim_point(output::TrimOutput, setting) =
+    trim_point(output, balanced_force(output, setting))
 
 "force of the rig of `output` at the trim `setting`"
-rig_force(output::TrimOutput, setting) = rig_force(output.rig, output.ship.env,
-    output.wind_10m, output.true_angle, output.speed, setting)
+rig_force(output::TrimOutput, setting) =
+    rig_force(output.rig, output.ship.env, output.rig_wind, setting)
 
-function trim_point(output::TrimOutput, force::RigForce)
+"[`BalancedForce`](@ref) of the rig of `output` at the trim `setting`"
+balanced_force(output::TrimOutput, setting) =
+    BalancedForce(output, rig_force(output, setting))
+
+function trim_point(output::TrimOutput, balanced::BalancedForce)
     (; ship, speed) = output
-    thrust = required_thrust(output, force)
+    (; force) = balanced
+    thrust = required_thrust(output, balanced)
     isfinite(thrust) || return (; output=Inf, thrust, force)
     engine = delivered_power(ship.propeller, ship.env, speed, thrust) /
              ship.powertrain.transmission_efficiency + force.power
@@ -796,22 +850,17 @@ Value of the trim variable of `trim_range` that minimises `objective`, and the m
 best of its scanned values, refined by Brent's method between that value's neighbours.
 """
 function best_on_range(objective, trim_range::TrimRange)
-    at_position = objective ∘ (position -> range_value(trim_range, position))
-    least, index = findmin(at_position, 0:(trim_range.points - 1))
-    position, least = refined_position(at_position, trim_range, index - 1, least)
-    return range_value(trim_range, position), least
-end
-
-"""
-Position [spacings] within one spacing of `start` on `trim_range` that minimises
-`objective`, by Brent's method, and the minimum; `start` where none beats its `least`.
-"""
-function refined_position(objective, trim_range::TrimRange, start, least)
-    isfinite(least) && trim_range.points > 1 && trim_range.high > trim_range.low ||
-        return Float64(start), least
-    result = Optim.optimize(objective, max(0.0, start - 1.0),
-        min(trim_range.points - 1.0, start + 1.0), Optim.Brent(); abs_tol=TRIM_TOLERANCE)
-    Optim.minimum(result) < least || return Float64(start), least
+    best, best_output = trim_range.low, Inf
+    for position in 0:(trim_range.points - 1)
+        value = range_value(trim_range, position)
+        trial = objective(value)
+        trial < best_output && ((best, best_output) = (value, trial))
+    end
+    step = range_step(trim_range)
+    (isfinite(best_output) && step > 0) || return best, best_output
+    result = Optim.optimize(objective, max(trim_range.low, best - step),
+        min(trim_range.high, best + step), Optim.Brent(); abs_tol=TRIM_TOLERANCE * step)
+    Optim.minimum(result) < best_output || return best, best_output
     return Optim.minimizer(result), Optim.minimum(result)
 end
 
@@ -821,7 +870,7 @@ end
 Required propeller `thrust` [N], rig `force` and trim `setting` of `ship` carrying `rig`,
 its own rig or a part of it, at the trim that needs the least engine output, propeller and
 rig power together, solved over the continuous [`trim_ranges`](@ref) by
-[`best_on_range`](@ref); `Inf` thrust where no trim keeps the hull inside its limits, and
+[`best_choices`](@ref); `Inf` thrust where no trim keeps the hull inside its limits, and
 setting `nothing` without a rig. The thrust includes `added_resistance` [N] of waves, which
 the trim works against as well: a rig that has more thrust to give than calm water asks for
 keeps it for the waves.
@@ -837,25 +886,34 @@ the trims scanned.
 """
 function best_trims(ship::Ship, ::Nothing, speed, wind_10m, true_angle, added_resistances)
     calm = TrimOutput(ship, nothing, speed, wind_10m, true_angle, 0.0)
+    still = BalancedForce(calm, NO_RIG_FORCE)
     return map(added_resistances) do added
-        thrust = required_thrust(with_drag(calm, added), NO_RIG_FORCE)
+        thrust = required_thrust(with_drag(calm, added), still)
         return (; thrust, force=NO_RIG_FORCE, setting=nothing)
     end
 end
 
 function best_trims(ship::Ship, rig, speed, wind_10m, true_angle, added_resistances)
     calm = TrimOutput(ship, rig, speed, wind_10m, true_angle, 0.0)
-    choices = trim_choices(rig, ship.env, wind_10m, true_angle, speed)
+    return best_trims(calm, trim_choices(rig, ship.env, wind_10m, true_angle, speed),
+        added_resistances)
+end
+
+function best_trims(calm::TrimOutput, choices, added_resistances)
     forces = map(settings -> scanned_forces(calm, settings), choices)
-    trims_at(added) = map(settings -> SettingTrim(with_drag(calm, added), settings), choices)
-    found = best_choice(trims_at(first(added_resistances)), forces)
+    trims_at(added) = trim_settings(with_drag(calm, added), choices)
+    found = best_choices(trims_at(first(added_resistances)), forces)
     results = [trim_result(found)]
     for added in Iterators.drop(added_resistances, 1)
-        found = best_choice(trims_at(added), forces, found)
+        found = best_choices(trims_at(added), forces, found)
         push!(results, trim_result(found))
     end
     return results
 end
+
+"the [`SettingTrim`](@ref) of `output` on each of `choices`"
+trim_settings(output::TrimOutput, choices) =
+    map(settings -> SettingTrim(output, settings), choices)
 
 """
     trim_choices(rig, env, wind_10m, true_angle, ship_speed)
@@ -873,17 +931,21 @@ function trim_choices(rig::CombinedRig, wind...)
         trim_ranges(rig.standing, wind...))
 end
 
-"Forces of the rig of `output` at the scanned values of its one or each pair of `settings`."
-scanned_forces(output::TrimOutput, (setting,)::Tuple{RangeSetting}) =
-    [rig_force(output, setting(range_value(setting.trim_range, position)))
+"""
+[`BalancedForce`](@ref)s of the rig of `output` at the scanned values of its one or each
+pair of `settings`.
+"""
+scanned_forces(output::TrimOutput, settings) =
+    BalancedForce.(Ref(output), rig_forces(output.ship.env, output.rig_wind, settings))
+
+"forces of the rig or rigs of `settings` in their apparent `wind` at the scanned values"
+rig_forces(env::Environment, wind, (setting,)::Tuple{RangeSetting}) =
+    [rig_force(setting.rig, env, wind, setting(range_value(setting.trim_range, position)))
      for position in 0:(setting.trim_range.points - 1)]
 
-function scanned_forces(output::TrimOutput, (kite, standing)::Tuple{Any, Any})
-    (; ship, speed, wind_10m, true_angle) = output
-    forces(setting) = scanned_forces(
-        TrimOutput(ship, setting.rig, speed, wind_10m, true_angle, 0.0), (setting,))
-    return forces(kite) .+ permutedims(forces(standing))
-end
+rig_forces(env::Environment, winds, (kite, standing)::Tuple{Any, Any}) =
+    rig_forces(env, first(winds), (kite,)) .+
+    permutedims(rig_forces(env, last(winds), (standing,)))
 
 """
     SettingTrim(output, settings)
@@ -916,108 +978,116 @@ single_or_pair(settings::Tuple{Any, Any}) = settings
 """
     TrimChoice
 
-The [`SettingTrim`](@ref) that holds the best trim, its number `choice` among those chosen
-from and the `position` on its ranges.
+The best trim found on the ranges of a [`SettingTrim`](@ref): the `position` on each and
+the engine `output` [W] there.
 """
 struct TrimChoice{T, N}
     trim::T
-    choice::Int
     position::NTuple{N, Float64}
+    output::Float64
 end
 
-"The engine output [W] and the index of the scanned position of `trim` with the least."
-best_scanned(trim::SettingTrim, forces) =
-    findmin(force -> trim_point(trim.output, force).output, forces)
-
-"""
-    best_choice(trims, forces, near=nothing)
-
-[`TrimChoice`](@ref) of the least engine output among `trims`, given the rig's `forces` at
-the scanned positions of each: the best scanned position of each, [`refined`](@ref) unless
-it needs no output at all. Where the [`TrimChoice`](@ref) `near`, found at another
-resistance, needs no more than any scanned one, it is [`settled`](@ref) from there instead.
-"""
-function best_choice(trims, forces, near=nothing)
-    scans = map(best_scanned, trims, forces)
-    lowest = minimum(first, scans)
-    if !isnothing(near) && lowest > 0
-        (; choice, position) = near
-        least = trims[choice](position)
-        isfinite(least) && least <= lowest &&
-            return TrimChoice(trims[choice], choice, settled(trims[choice], position, least))
-    end
-    outcomes = map(trims, scans) do trim, (least, index)
-        start = Float64.(Tuple(index) .- 1)
-        return lowest > 0 ? refined(trim, start, least) : (start, least)
-    end
-    choice = argmin(i -> last(outcomes[i]), eachindex(outcomes))
-    return TrimChoice(trims[choice], choice, first(outcomes[choice]))
+"[`TrimChoice`](@ref) of the least engine output among the scanned positions of `trim`"
+function best_scanned(trim::SettingTrim, forces)
+    output, index = findmin(balanced -> trim_point(trim.output, balanced).output, forces)
+    return TrimChoice(trim, Float64.(Tuple(index) .- 1), output)
 end
 
-"distance [spacings] of the trims a [`settled`](@ref) search compares its own with"
-const SETTLING_STEP = 0.05
+"""
+    best_choices(trims, forces, near=nothing)
 
-"gain of a round of a [`settled`](@ref) search that calls for another, over the output [-]"
+[`TrimChoice`](@ref) of the least engine output on each of `trims`, given the rig's `forces`
+at the scanned positions of each: the best scanned one [`refined`](@ref), or
+[`settled`](@ref) from that of `near`, found at another resistance, where it lies within one
+spacing and needs no more. Where a scanned trim needs no output at all, all stay as scanned.
+"""
+function best_choices(trims, forces, near=map(Returns(nothing), trims))
+    scanned = map(best_scanned, trims, forces)
+    any(choice -> choice.output <= 0, scanned) && return scanned
+    return map(refined, scanned, near)
+end
+
+"[`TrimChoice`](@ref) `scanned` refined, from `near` where that is the better start"
+function refined(scanned::TrimChoice, near::TrimChoice)
+    (; trim, position) = scanned
+    all(abs.(near.position .- position) .<= 1) || return refined(scanned, nothing)
+    output = trim(near.position)
+    isfinite(output) && output <= scanned.output || return refined(scanned, nothing)
+    return settled(TrimChoice(trim, near.position, output), NEAR_STEP)
+end
+
+refined(scanned::TrimChoice{<:Any, 1}, ::Nothing) = settled(scanned, 0.5)
+
+function refined(scanned::TrimChoice{<:Any, 2}, ::Nothing)
+    (; trim, position, output) = scanned
+    isfinite(output) || return scanned
+    steps = [start_step(trim, position, i) for i in eachindex(position)]
+    result = Optim.optimize(trim, collect(position),
+        Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
+        Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
+    Optim.minimum(result) < output || return scanned
+    return TrimChoice(trim, Tuple{Float64, Float64}(Optim.minimizer(result)),
+        Optim.minimum(result))
+end
+
+"first step [spacings] of a [`settled`](@ref) search from the trim at another resistance"
+const NEAR_STEP = 0.05
+
+"gain of a step of a [`settled`](@ref) search that calls for another, over the output [-]"
 const SETTLING_GAIN = 1e-6
 
 """
-    settled(trim, position, least)
+    settled(choice, step)
 
-Position on the ranges of [`SettingTrim`](@ref) `trim` of least engine output near
-`position`, whose output is `least`: [`settled_along`](@ref) each range in turn, until a
-round gains less than `SETTLING_GAIN`.
+[`TrimChoice`](@ref) of least engine output near `choice`: [`settled_along`](@ref) each
+range in turn from a first `step` [spacings], until a round gains less than `SETTLING_GAIN`.
 """
-function settled(trim::SettingTrim, position, least)
+function settled(choice::TrimChoice, step)
+    isfinite(choice.output) || return choice
     for _ in 1:JOINT_TRIM_ITERATIONS
-        before = least
-        for i in eachindex(position)
-            position, least = settled_along(trim, position, least, i)
+        before = choice.output
+        for i in eachindex(choice.position)
+            choice = settled_along(choice, step, i)
         end
-        before - least > SETTLING_GAIN * before || break
+        length(choice.position) > 1 &&
+            before - choice.output > SETTLING_GAIN * before || break
     end
-    return position
+    return choice
 end
 
 """
-The best of `position`, whose output is `least`, and three trims on range `i` of `trim`:
-`SETTLING_STEP` below it and above it, and at the vertex of the parabola through those,
-within four steps. Returns the position and its output.
+    settled_along(choice, step, i)
+
+[`TrimChoice`](@ref) of least engine output near `choice` along range `i`: the best of the
+trims a `step` [spacings] below and above and at the vertex of the parabola through the
+three, again from there with an eighth of the step once neither side is better, until the
+vertex at a step of at most `NEAR_STEP` gains less than `SETTLING_GAIN` or, beside a trim
+the ship cannot hold, the step is below `TRIM_TOLERANCE`.
 """
-function settled_along(trim::SettingTrim, position, least, i)
-    moved(step) = Base.setindex(position, position[i] + step, i)
-    below, above = trim(moved(-SETTLING_STEP)), trim(moved(SETTLING_STEP))
-    bend = below - 2least + above
-    vertex = bend > 0 && isfinite(bend) ? clamp((below - above) / 2bend, -4, 4) : 0.0
-    vertex *= SETTLING_STEP
-    trial, step = min((below, -SETTLING_STEP), (above, SETTLING_STEP),
-        (trim(moved(vertex)), vertex))
-    return trial < least ? (moved(step), trial) : (position, least)
+function settled_along(choice::TrimChoice, step, i)
+    (; trim, position, output) = choice
+    while step > TRIM_TOLERANCE
+        lower, upper = shifted(position, -step, i), shifted(position, step, i)
+        below, above = trim(lower), trim(upper)
+        if min(below, above) < output
+            position, output = below < above ? (lower, below) : (upper, above)
+            continue
+        end
+        bend = below - 2output + above
+        if bend > 0 && isfinite(bend)
+            vertex = shifted(position, step * (below - above) / 2bend, i)
+            least = trim(vertex)
+            gain = output - least
+            gain > 0 && ((position, output) = (vertex, least))
+            step <= NEAR_STEP && gain <= SETTLING_GAIN * output && break
+        end
+        step /= 8
+    end
+    return TrimChoice(trim, position, output)
 end
 
-"""
-    refined(trim, start, least)
-
-Position on the ranges of [`SettingTrim`](@ref) `trim` of least engine output within about
-one spacing of `start`, whose output is `least`, and that output: by Brent's method on one
-range, on two by the Nelder-Mead method in both at once from a simplex of `start` and its
-sailable neighbours within one spacing.
-"""
-function refined(trim::SettingTrim{<:Any, <:Tuple{Any}}, start, least)
-    position, least = refined_position(trim, only(trim.settings).trim_range, only(start),
-        least)
-    return (position,), least
-end
-
-function refined(trim::SettingTrim{<:Any, <:Tuple{Any, Any}}, start, least)
-    isfinite(least) || return start, least
-    steps = [start_step(trim, start, i) for i in eachindex(start)]
-    result = Optim.optimize(trim, collect(start),
-        Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
-        Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
-    Optim.minimum(result) < least || return start, least
-    found = Optim.minimizer(result)
-    return (found[1], found[2]), Optim.minimum(result)
-end
+"`position` with its place on range `i` moved by `shift` [spacings]"
+shifted(position, shift, i) = Base.setindex(position, position[i] + shift, i)
 
 "whether `position` [spacings] lies on `trim_range`"
 on_range(trim_range::TrimRange, position) = 0 <= position <= trim_range.points - 1
@@ -1063,9 +1133,13 @@ const JOINT_TRIM_ITERATIONS = 200
 "standard deviation of the engine output over the simplex that ends a joint trim [W]"
 const JOINT_TRIM_TOLERANCE = 1.0
 
-"Required thrust [N], rig force and setting of `found`, as [`best_trim`](@ref) returns them."
-function trim_result(found::TrimChoice)
-    (; trim, position) = found
+"""
+Required thrust [N], rig force and setting of the least engine output among the
+[`TrimChoice`](@ref)s `found`, as [`best_trim`](@ref) returns them.
+"""
+function trim_result(found)
+    _, best = findmin(choice -> choice.output, found)
+    (; trim, position) = found[best]
     setting = trim_setting(trim, position)
     point = trim_point(trim.output, setting)
     isfinite(point.output) || return (; thrust=Inf, force=NO_RIG_FORCE, setting)
