@@ -415,7 +415,7 @@ Base.@kwdef struct PlannerSettings
     spare_hours::Float64 = 24.0
     "the bands planned after it, each around the path found in the one before"
     bands::Tuple{Vararg{BandSettings}} = (
-        BandSettings(120.0, 24.0, 4, 3.0, 8, 4, 2, 3),
+        BandSettings(90.0, 24.0, 4, 3.0, 8, 4, 2, 2),
         BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1, 0),
         BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8, 0))
     "times a band is planned at most, each time around the path found before"
