@@ -708,21 +708,32 @@ end
 drive_cost_per_power(assumptions) =
     assumptions[:motor_cost_per_power] + assumptions[:converter_cost_per_power]
 
-rig_price_parts(rig::KiteRig, assumptions) = installed((;
-    deck=kite_deck_price(rig.area, rig.max_force, assumptions),
-    flight_part(rig, assumptions)..., controls=assumptions[:kite_controls_cost]),
-    assumptions)
+rig_price_parts(rig::KiteRig, assumptions) =
+    kite_price_parts(rig.area, rig.max_force, rig.airframe, assumptions)
 
 """
-    flight_part(rig, assumptions)
+    kite_price_parts(area, max_force, airframe, assumptions)
 
-Manufacturing cost [USD] of what flies the kite of `rig`: a soft kite's
-[`control_unit_cost`](@ref), or the converters of the ship's supply for a VTOL kite's hover.
+Manufacturing cost [USD] of each part of the hardware of a kite of projected `area` [m^2],
+tether force limit `max_force` [N] and `airframe`, without its canopy, airframe and tether:
+its deck system, its [`flight_part`](@ref) and its ship-side controls, with installation.
 """
-flight_part(rig::KiteRig, assumptions) =
-    (; control_unit=control_unit_cost(rig.max_force, assumptions))
-flight_part(rig::KiteRig{RigidAirframe}, assumptions) =
-    (; ship_power=1e-3assumptions[:converter_cost_per_power] * rig.airframe.hover_power)
+kite_price_parts(area, max_force, airframe, assumptions) = installed((;
+    deck=kite_deck_price(area, max_force, assumptions),
+    flight_part(airframe, max_force, assumptions)...,
+    controls=assumptions[:kite_controls_cost]), assumptions)
+
+"""
+    flight_part(airframe, max_force, assumptions)
+
+Manufacturing cost [USD] of what flies a kite of `airframe` and tether force limit
+`max_force` [N]: a soft kite's [`control_unit_cost`](@ref), or the converters of the ship's
+supply for a VTOL kite's hover.
+"""
+flight_part(airframe, max_force, assumptions) =
+    (; control_unit=control_unit_cost(max_force, assumptions))
+flight_part(airframe::RigidAirframe, max_force, assumptions) =
+    (; ship_power=1e-3assumptions[:converter_cost_per_power] * airframe.hover_power)
 
 """
     control_unit_cost(max_force, assumptions)
