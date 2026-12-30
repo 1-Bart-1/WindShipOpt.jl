@@ -2082,9 +2082,10 @@ drive_words = ["vlsfo" => "Oil", "ammonia" => "Ammonia"]
 
 Write the numbers the paper and its extended abstract state as LaTeX macros `\\Num...` to
 paper/sections/numbers.tex by [`number_macro`](@ref), the results marked at draft fidelity:
-the goals, the `highlight_limit` the paper build checks, the run the results come from
-([`step_run_words`](@ref)), the [`trailing_text`](@ref) and [`trailing_summary`](@ref) of
-the class study, and of its [`compared_table`](@ref) the
+the goals, the [`reference_size_numbers`](@ref), the `highlight_limit` the paper build
+checks, the run the results come from ([`step_run_words`](@ref)), the
+[`trailing_text`](@ref) and [`trailing_summary`](@ref) of the class study, and of its
+[`compared_table`](@ref) the
 [`kite_rotor_numbers`](@ref), [`class_range_numbers`](@ref),
 [`bulk_kite_numbers`](@ref), [`rig_lead_numbers`](@ref),
 [`split_numbers`](@ref), [`payback_numbers`](@ref), [`premium_numbers`](@ref),
@@ -2110,7 +2111,7 @@ function numbers_file()
                combination_numbers()]
     draft = paper_run.fidelity != :final
     write_whole(joinpath(sections, "numbers.tex")) do io
-        for (name, text) in goal_numbers()
+        for (name, text) in [goal_numbers(); reference_size_numbers()]
             print(io, number_macro(name, text, false))
         end
         print(io, number_macro("HighlightLimit", string(highlight_limit), false))
@@ -2158,6 +2159,14 @@ function today_numbers(table)
     end
     return ["Today" * name => text for (name, text) in numbers]
 end
+
+"""
+    reference_size_numbers()
+
+Name and text of the area [m^2] of each of the [`reference_rigs`](@ref).
+"""
+reference_size_numbers() = ["ReferenceArea" * macro_word(rig) => whole_number(area)
+                            for (rig, area) in reference_rigs]
 
 """
     goal_numbers()
