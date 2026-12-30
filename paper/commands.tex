@@ -51,6 +51,7 @@
 \newcommand{\studyrun}[1]{\ifcsname studyrun:#1\endcsname\csname studyrun:#1\endcsname\else\tbd{study \detokenize{#1} not yet run}\fi}
 \InputIfFileExists{sections/study_runs}{}{}
 \input{sections/numbers}
+\input{sections/worked_numbers}
 \input{sections/routing_value_numbers}
 \input{sections/fuel_method_numbers}
 % \todaynum{name}: the number NumToday<name> of the today step or of its routing check, or a mark until they have run.
