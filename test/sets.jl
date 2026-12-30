@@ -888,15 +888,23 @@ end
     @test passage([gale, storm]).forced_landings == 1
 end
 
-"steady 12 m/s northerly over a flat sea"
-struct SteadyWind end
-WindShipOpt.wind(::SteadyWind, lat, lon, time) = (0.0, -12.0)
+"""
+    SteadyWind(east, north)
+
+The same wind everywhere and always, blowing towards `east` and `north` [m/s], over a flat
+sea.
+"""
+struct SteadyWind
+    east::Float64
+    north::Float64
+end
+WindShipOpt.wind(steady::SteadyWind, lat, lon, time) = (steady.east, steady.north)
 WindShipOpt.waves(::SteadyWind, lat, lon, time) = (0.0, 0.0, 0.0)
 
 @testset "a kite aloft is down by the time the ship arrives" begin
     table, prices = kite_coaster
     corridor, _ = corridors
-    leg = route(corridor, table, SteadyWind(), 0.0; time_cost=prices.time,
+    leg = route(corridor, table, SteadyWind(0.0, -12.0), 0.0; time_cost=prices.time,
         first_stage=size(corridor.lat, 1) - 1, first_aloft=true)
     @test leg.flight_hours > 0
     @test leg.flight_hours < leg.duration
@@ -1996,6 +2004,13 @@ end
           (1 - pilot) * 1e-9assumptions[:e_ammonia_price] + pilot * oil.price
 end
 
+"routing table of the ship of `design` and the hourly time cost of its outbound leg"
+function outbound_routing(design)
+    costs = ShipCosts(Ship(design, assumptions), assumptions)
+    return shared_route_table(design),
+    first(WindShipOpt.leg_time_costs(costs, assumptions))
+end
+
 """
     wing_coaster_routing()
 
@@ -2004,11 +2019,7 @@ e-methanol coaster with 400 m^2 of wings.
 """
 function wing_coaster_routing()
     corridor, _ = corridors
-    design = ShipDesign(:methanol, 85.0; wing_area=400.0)
-    ship = Ship(design, assumptions)
-    table = shared_route_table(design)
-    return corridor, table,
-    first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
+    return corridor, outbound_routing(ShipDesign(:methanol, 85.0; wing_area=400.0))...
 end
 
 corridor, table, hourly = wing_coaster_routing()
@@ -2460,13 +2471,8 @@ on_whole_corridor(call) = WindShipOpt.with_router_settings(call,
 monthly_departures = 24.0 .* (1:30:331)
 
 "routing table and hourly time cost of the 85 m methanol ship with a kite of `kite_area`"
-function forecast_kite_routing(kite_area)
-    design = ShipDesign(:methanol, 85.0; kite_area)
-    ship = Ship(design, assumptions)
-    kite_hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions),
-        assumptions))
-    return shared_route_table(design), kite_hourly
-end
+forecast_kite_routing(kite_area) =
+    outbound_routing(ShipDesign(:methanol, 85.0; kite_area))
 
 """
 the passage sailed from `departure` [h] on `kite_table` re-planning every forecast on the
@@ -2556,6 +2562,45 @@ relay_corridor = first(route_corridors(:caribbean, north_atlantic_mask(); scale=
     end
 end
 
+"""
+    downwind_costs(table, time_cost, headings)
+
+Least cost [USD] per metre made good westward along the equator in an 8 m/s easterly, on
+courses each of `headings` [rad] off due west, sailed on either side in turn, an hour
+costing `time_cost` [USD/h].
+"""
+function downwind_costs(table, time_cost, headings)
+    prices = (; fuel=table.table.ship.fuel.price, time=time_cost)
+    return map(headings) do heading
+        (; condition) = WindShipOpt.EdgeSample(table.table, SteadyWind(-8.0, 0.0), 0.0,
+            -40.0, 0.0, 3π / 2 + heading)
+        minimum(eachindex(table.speeds)) do speed_index
+            fuel = last(WindShipOpt.edge_fuels(table, speed_index, condition))
+            (prices.time + 3600prices.fuel * fuel) /
+            (3600table.speeds[speed_index] * cos(heading))
+        end
+    end
+end
+
+@testset "a passage straight downwind with rotors costs at most 1 % more than tacking at \
+          the best angle along the equator" begin
+    rotor_table, rotor_hourly = outbound_routing(ShipDesign(:ammonia, 140.0;
+        rotor_area=800.0))
+    start, finish = (0.0, -20.0), (0.0, -50.0)
+    equator = Corridor([[start], [finish]], north_atlantic_mask(); ocean_spacing=45.0,
+        lateral_spacing=11.25, lateral_count=161)
+    costs = downwind_costs(rotor_table, rotor_hourly, deg2rad.(0.0:60.0))
+    @test minimum(costs) < 0.95first(costs)
+    leg = forecast_route(equator, rotor_table, SteadyWind(-8.0, 0.0), 0.0;
+        time_cost=rotor_hourly)
+    westward = sum(zip(leg.path, leg.path[2:end])) do (from, to)
+        lat = (from[1] + to[1]) / 2
+        WindShipOpt.distance(lat, from[2], lat, to[2])
+    end
+    @test minimum(costs) * westward <= leg.objective
+    @test leg.objective <= 1.01minimum(costs) * WindShipOpt.distance(start..., finish...)
+end
+
 @testset "a relayed leg costs what sailing its path at its speeds does" begin
     kite_table, kite_hourly = forecast_kite_routing(800.0)
     weather, departure = SyntheticWeather(), 24.0 * 121
@@ -2566,6 +2611,26 @@ end
     @test sum(trace.launched) == leg.launches > 0
     @test all(diff([point[3] for point in leg.path]) .> 0)
     @test !first(leg.aloft) && !last(leg.aloft)
+end
+
+@testset "a passage is the cheapest of the rounds recorded, and recording them changes \
+          nothing" begin
+    kite_table, kite_hourly = forecast_kite_routing(800.0)
+    weather, departure = SyntheticWeather(), 24.0 * 121
+    rounds = WindShipOpt.SearchRound[]
+    sail(; options...) = forecast_route(relay_corridor, kite_table, weather, departure;
+        time_cost=kite_hourly, options...)
+    leg = sail(; rounds)
+    plain = sail()
+    @test all(isequal(getfield(leg, name), getfield(plain, name))
+              for name in fieldnames(WindShipOpt.Leg))
+    won = argmin(round -> round.objective, rounds)
+    @test won.objective == leg.objective
+    @test [(relay_corridor.lat[stage, row], relay_corridor.lon[stage, row])
+           for (stage, row) in enumerate(won.track.rows)] == [point[1:2] for point in leg.path]
+    @test won.track.hours == [point[3] for point in leg.path]
+    @test unique(round.guess for round in rounds) == collect(WindShipOpt.HOUR_GUESSES)
+    @test all(all(in.(round.track.rows, round.searched)) for round in rounds)
 end
 
 @testset "a ship on a schedule that knows the weather arrives in time on less fuel, or as \
@@ -2730,17 +2795,17 @@ WindShipOpt.known_weather(source::FixedForecast, weather, time) = source.weather
 end
 
 """
-Synthetic weather with the gale of `GaleWeather` within a nautical mile of `place`
+Synthetic weather with the gale of `GaleWeather` within a nautical mile of each of `places`
 (latitude, longitude) [deg] from `from` until `until` [h], and calm elsewhere.
 """
 struct PassingGale
     calm::SyntheticWeather
-    place::NTuple{2, Float64}
+    places::Vector{NTuple{2, Float64}}
     from::Float64
     until::Float64
 end
 gale_at(weather::PassingGale, lat, lon, time) = weather.from <= time < weather.until &&
-    WindShipOpt.distance(lat, lon, weather.place...) < NAUTICAL_MILE
+    any(place -> WindShipOpt.distance(lat, lon, place...) < NAUTICAL_MILE, weather.places)
 WindShipOpt.wind(weather::PassingGale, lat, lon, time) =
     gale_at(weather, lat, lon, time) ? (45.0, 45.0) :
     WindShipOpt.wind(weather.calm, lat, lon, time)
@@ -2754,16 +2819,15 @@ WindShipOpt.waves(weather::PassingGale, lat, lon, time) =
     lanes = WindShipOpt.whole_lanes(corridor)
     patient = WindShipOpt.relay!(race, lanes, WindShipOpt.evenly_priced(race, 0.3))
     stage = length(patient.rows) ÷ 2
-    row = patient.rows[stage]
-    place = (corridor.lat[stage, row], corridor.lon[stage, row])
-    # a gale that a ship in a hurry meets, and the patient one arrives just after
-    stormy = race_in(PassingGale(SyntheticWeather(), place, 0.0,
+    places = collect(zip(corridor.lat[stage, :], corridor.lon[stage, :]))
+    # a gale across the corridor that a ship in a hurry meets, and the patient one arrives
+    # just after
+    stormy = race_in(PassingGale(SyntheticWeather(), places, 0.0,
         patient.hours[stage] - 2))
-    hurry = WindShipOpt.evenly_priced(stormy, 4.0)
+    hurry = WindShipOpt.evenly_priced(stormy, 40.0)
     @test isnothing(WindShipOpt.relay!(stormy,
-        WindShipOpt.narrow_lanes(corridor, patient.rows, 0), hurry))
-    found = WindShipOpt.refined(stormy, (; leg=nothing, track=patient, delay=hurry), (0,))
-    @test isfinite(found.leg.objective)
+        WindShipOpt.narrow_lanes(corridor, patient.rows), hurry))
+    @test isfinite(WindShipOpt.settled_passage(stormy, patient, hurry).leg.objective)
 end
 
 @testset "a ship that would meet a passing gale at its planned speed slows behind it" begin
@@ -2772,7 +2836,7 @@ end
     distance = corridor.edge_length[1, centre, step]
     arrival(speed_index) = 24.0 * 31 + distance / table.speeds[speed_index] / 3600
     place = (corridor.lat[2, centre], corridor.lon[2, centre])
-    gale = PassingGale(SyntheticWeather(), place, 24.0 * 31,
+    gale = PassingGale(SyntheticWeather(), [place], 24.0 * 31,
         (arrival(planned) + arrival(planned - 1)) / 2)
     prices = (; fuel=table.table.ship.fuel.price, time=hourly)
     hours, tally, _, speed = WindShipOpt.sail_planned_edge!(WindShipOpt.SailedPoint[],
