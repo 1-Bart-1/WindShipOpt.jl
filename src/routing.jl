@@ -2476,6 +2476,35 @@ sailed live, it holds where it is on an edge it has left. Each plan arrives `arr
 holding 72 h at one node or on one edge.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
+        options...)
+    kinds = typeof((corridor, table, weather, values(options)))
+    # several threads compiling it at once may leave it slow (JuliaLang/julia#59861)
+    if !(@lock ROUTED_KINDS_LOCK kinds in ROUTED_KINDS)
+        @lock FIRST_ROUTE_LOCK if !(@lock ROUTED_KINDS_LOCK kinds in ROUTED_KINDS)
+            passage = forecast_passage(corridor, table, weather, departure; options...)
+            @lock ROUTED_KINDS_LOCK push!(ROUTED_KINDS, kinds)
+            return passage
+        end
+    end
+    return forecast_passage(corridor, table, weather, departure; options...)
+end
+
+"argument types of the [`forecast_route`](@ref) calls whose code is compiled"
+const ROUTED_KINDS = Set{DataType}()
+
+"guards [`ROUTED_KINDS`](@ref)"
+const ROUTED_KINDS_LOCK = ReentrantLock()
+
+"held by the one task routing a [`forecast_route`](@ref) of argument types not yet routed"
+const FIRST_ROUTE_LOCK = ReentrantLock()
+
+"""
+    forecast_passage(corridor, table, weather, departure; time_cost, arrival_by=Inf,
+                     forecast=nothing, live_steps=nothing)
+
+The [`forecast_route`](@ref) of these arguments, routed in this task at once.
+"""
+function forecast_passage(corridor::Corridor, table::RouteTable, weather, departure;
         time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
     ship_table = table.table
     prices = (; fuel=ship_table.ship.fuel.price, time=time_cost)
