@@ -148,7 +148,7 @@ function draw_edge_fans!(axis, corridor, path)
                 [CartesianIndex(stage, lateral), CartesianIndex(stage + 1, next)]))
         end
     end
-    linesegments!(axis, segments; edge_style...)
+    linesegments!(axis, segments; guide_style...)
 end
 
 """
@@ -221,9 +221,6 @@ function draw_flights!(axis, days, flying)
     end
     isempty(starts) || vspan!(axis, starts, stops; color=flight_shade)
 end
-
-"line style of the edges of a corridor"
-edge_style = (; color=style_colour("guide"), linewidth=style_size("dimension"))
 
 "colour of the nodes a search kept with no estimate onward"
 no_estimate_shade = style_colour("unestimated")
@@ -380,7 +377,7 @@ function router_legend_entries(drawn)
     entries = [LineElement(color=:black, linewidth=line_width),
         [PolyElement(color=flight_shade),
             LineElement(color=palette[1], linewidth=2line_width)],
-        LineElement(; edge_style...),
+        LineElement(; guide_style...),
         LineElement(color=window_colour, linewidth=line_width),
         MarkerElement(marker='→', color=style_colour("wind"), markersize=pt(9)),
         MarkerElement(marker=:circle, color=no_estimate_shade, markersize=dot),
