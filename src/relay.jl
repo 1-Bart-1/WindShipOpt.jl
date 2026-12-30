@@ -772,7 +772,7 @@ sailed_track(leg::Leg, track) = (; track.rows, hours=[point[3] for point in leg.
 guesses of what an hour is worth over the ship's time cost [-] that [`relay_route`](@ref)
 starts from: a hurried ship and a patient one meet other weather
 """
-const HOUR_GUESSES = (0.25, 0.5, 1.0, 2.0, 4.0)
+const HOUR_GUESSES = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 
 "rounds in a row without a cheaper passage after which a route has settled"
 const IDLE_ROUNDS = 2
