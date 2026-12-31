@@ -3910,6 +3910,7 @@ root = pkgdir(Main.WindShipOpt)
 include(joinpath(root, "scripts", "paper_runs.jl"))
 include(joinpath(root, "scripts", "run_estimate.jl"))
 include(joinpath(root, "scripts", "run_releases.jl"))
+include(joinpath(root, "scripts", "github_releases.jl"))
 runs_directory = mktempdir()
 end
 
@@ -4635,6 +4636,20 @@ end
     @test contains(said(), "push it with `bin/runs push 2026-01-01T0000`")
     elsewhere = mktempdir()
     @test contains(said(elsewhere), "with `bin/runs push 2026-01-01T0000 $elsewhere`")
+end
+
+@testset "a machine without the release token lists the kept runs but writes none" begin
+    directory = mktempdir()
+    @eval PaperRuns release_token_path = joinpath($directory, "release_token")
+    gh = joinpath(directory, "gh")
+    write(gh, "#!/bin/sh\nprintf 'run-c\\tdraft.tar.gz\\tlabel\\n'\n")
+    chmod(gh, 0o755)
+    releases = PaperRuns.GitHubReleases("owner/name")
+    withenv("PATH" => "$directory:$(ENV["PATH"])") do
+        @test PaperRuns.run_assets(releases) ==
+              [PaperRuns.RunAsset("run-c", "draft.tar.gz", "label")]
+        @test_throws "no token" PaperRuns.delete_asset(releases, "1")
+    end
 end
 
 @testset "a run is pushed once its steps end, by an error too" begin
