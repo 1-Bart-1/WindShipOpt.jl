@@ -1295,14 +1295,16 @@ cheapest_row(table, class, route, drive, rig) = cheapest_row(table, "class" => c
 
 """
 Points by which the router understates the kite's lead in cost saving over the rotors and
-over the wing sails, by route, against the cheapest passages that harder searches found; the
-same on either fuel. Routes not checked take the mean of those that were.
+over the wing sails, by route; the same on either fuel. Those to Guadeloupe, Houston and New
+York are against the cheapest passages that harder searches found, those to Bilbao and
+Tubarão against a grid twice as fine. Dakar, not checked, takes the mean of the others.
 """
 kite_gap_biases = let measured = Dict(
-        "rotors" => Dict("caribbean" => 0.01, "houston" => 0.45, "new_york" => 0.40),
-        "wings" => Dict("caribbean" => 0.58, "houston" => 1.22, "new_york" => 0.49))
-    unchecked = ("bilbao", "tubarao", "dakar")
-    Dict(rig => merge(biases, Dict(unchecked .=> mean(values(biases))))
+        "rotors" => Dict("caribbean" => 0.01, "houston" => 0.45, "new_york" => 0.40,
+            "bilbao" => 0.0, "tubarao" => 0.74),
+        "wings" => Dict("caribbean" => 0.58, "houston" => 1.22, "new_york" => 0.49,
+            "bilbao" => 0.0, "tubarao" => 0.34))
+    Dict(rig => merge(biases, Dict("dakar" => mean(values(biases))))
          for (rig, biases) in measured)
 end
 

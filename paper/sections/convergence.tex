@@ -10,9 +10,9 @@ The error that the verdicts between rigs carry from the method itself: the route
 
 \studyresult{router_optimum}{Nothing proves that a passage is the cheapest there is, so the router's passages were set against the cheapest that several harder searches could find (\cref{tab:routing_optimum}). These are the same search from 17 guesses instead of 9 on a grid twice as fine, its two best tracks then improved in small random steps; an older router, whose tracks were improved the same way; and, except for the wing sails and the way to New York, a search written separately. One simulation that samples the weather along each step twice as finely costs them all. The \given{12} departures were drawn at random and used for no choice of a setting. A passage of the router costs 0.2\,\% more than the cheapest found without a rig, 0.4\,\% with wing sails, 1.0\,\% with rotors and 1.4\,\% with a kite, on average over the three routes.
 
-The kite's passages miss most because launching depends on the hour, so passages that differ little can cost very different amounts, and a search that follows one track ends in the nearest good one. The router therefore understates every rig's saving, the kite's by 0.7 to 1.4 points, the rotors' by 0.3 to 0.9 and the wing sails' by about 0.2. It understates the kite's lead by up to 0.5 points over the rotors and 0.5 to 1.2 over the wing sails, most to Houston. The separate search has no tracks with wing sails, which counts against the kite's comparison with them; without its tracks for any rig, the router understates the kite's lead over the wing sails by 0.1 to 0.5 points. The rule for a lead takes the larger, full errors (\cref{sec:res_robustness}). All of them are the least the router makes, since a passage that every search missed may be cheaper still.}
+The kite's passages miss most because launching depends on the hour, so passages that differ little can cost very different amounts, and a search that follows one track ends in the nearest good one. The router therefore understates every rig's saving, the kite's by 0.7 to 1.4 points, the rotors' by 0.3 to 0.9 and the wing sails' by about 0.2. It understates the kite's lead by up to 0.5 points over the rotors and 0.5 to 1.2 over the wing sails, most to Houston. The separate search has no tracks with wing sails, which counts against the kite's comparison with them; without its tracks for any rig, the router understates the kite's lead over the wing sails by 0.1 to 0.5 points. On these routes the rule for a lead takes the larger, full errors (\cref{sec:res_robustness}). All of them are the least the router makes, since a passage that every search missed may be cheaper still.}
 
-\studyresult{router_grid_study}{The router was also set against itself on a grid twice as fine, extrapolated to a still finer one, for every rig on the lean check of routes that includes these three. We allow a saving to move by \given{3} points and the gap between two rigs by \given{1}. Every saving moves by less than 1.0. One gap misses its limit: the router understates the kite's lead over the wing sails to New York by 1.1 points, where one of the twelve round trips moves by 5.1. That grid takes 3.2 times the computing time, so the paper keeps its own and states the error.}
+\studyresult{router_grid_study}{The router was also set against itself on a grid twice as fine, extrapolated to a still finer one, on five routes (\cref{tab:routing_check}). We allow a saving to move by \given{3} points and the gap between two rigs by \given{1}. Every saving moves by less than 1.0 point. One gap misses its limit: the router understates the kite's lead over the wing sails to New York by 1.1 points, where one of the twelve round trips with the kite moves by 5.1. To Bilbao, a short route with little sea to choose from, nothing moves. Both checks find that the router mostly understates the savings, but not by the same amount on each route; where both were made, the rule for a lead takes the errors against passages actually found. The finer grid takes 3.2 times the computing time, so the paper keeps its own and states the error.}
 
 A draft run routes as the final run does, on one in six of its departures, so it adds scatter but no bias: a draft saving lies about the final run's with a spread of \NumDraftSpreadKite{} points for the kite, \NumDraftSpreadRotors{} for the rotors and \NumDraftSpreadGap{} for the gap between them, measured on the ship to Guadeloupe.
 
@@ -43,6 +43,26 @@ Over the wing sails & $-0.6 \pm 0.2$ & $-1.2 \pm 0.2$ & $-0.5 \pm 0.2$ \\
 \multicolumn{4}{@{}l}{\emph{The same without the separate search} [points]} \\
 Over the rotors & $-0.1 \pm 0.1$ & $-0.2 \pm 0.2$ & $-0.4 \pm 0.2$ \\
 Over the wing sails & $-0.1 \pm 0.1$ & $-0.4 \pm 0.2$ & $-0.5 \pm 0.2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\footnotesize
+\caption{\studyresult{router_grid_study}{} Error of the router's grid: the cost saving per tonne-kilometre as routed less that extrapolated from a grid twice as fine, in points, the mean over \given{12} departures with its standard error, and the same for the kite's lead over the wing sails and the rotors. Negative values are savings and leads the paper understates. Development run at commit \commit{7c668118f459f70de0cbcaf3aea9e9051f14f9b3}.}
+\label{tab:routing_check}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Saving} & \multicolumn{2}{c}{Kite's lead over} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Ship and route & Kite & Wing sails & Rotors & Wing sails & Rotors \\
+\midrule
+\SI{140}{m}, Guadeloupe & $-0.4 \pm 0.2$ & $-0.3 \pm 0.1$ & $0.0 \pm 0.1$ & $-0.1$ & $-0.4$ \\
+\SI{140}{m}, Houston & $-0.8 \pm 0.2$ & $-0.5 \pm 0.3$ & $-1.0 \pm 0.2$ & $-0.3$ & $+0.2$ \\
+\SI{140}{m}, New York & $-1.0 \pm 0.5$ & $+0.1 \pm 0.2$ & $-0.2 \pm 0.2$ & $-1.1$ & $-0.8$ \\
+\SI{140}{m}, Bilbao & $0.0 \pm 0.1$ & $0.0 \pm 0.0$ & $0.0 \pm 0.0$ & $0.0$ & $0.0$ \\
+Kamsarmax, Tubarão & $-0.5 \pm 0.2$ & $-0.2 \pm 0.1$ & $+0.2 \pm 0.2$ & $-0.3$ & $-0.7$ \\
 \bottomrule
 \end{tabular}
 \end{table}
