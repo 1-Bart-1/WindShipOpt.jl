@@ -68,7 +68,7 @@ So the search understates every rig's saving, the kite's most. On the 96 passage
 
 More of the same search does not remove the rest. On the independent departures nine guesses cost 0.03 % more than thirteen. Settling the cheapest passage once more on a finer grid, on the Houston departures used for tuning, gained 0.15 % with a kite, 0.22 % with wing sails and 0.05 % with rotors, so it left the gap between kite and wing sails as it was and is not done.
 
-By `scripts/router_gate.jl` at the same commit, against a grid twice as fine and extrapolated from the two, every saving moves by less than 1.0 points, within the 3 allowed. One gap misses its limit of 1 point: kite less wing sails to New York, by −1.10, where one kite passage of the twelve departures moves by −5.1 points. That grid takes 3.2 times the processor time.
+By `scripts/router_gate.jl` at the same commit, against a grid twice as fine and extrapolated from the two, every saving moves by less than 1.0 points, within the 3 allowed. One gap misses its limit of 1 point: kite less wing sails to New York, by −1.10, where one of the twelve kite round trips moves by −5.1 points. That grid takes 3.2 times the processor time.
 
 What else was tried, on twelve passages of the development case with stages 45 nmi apart, scored by the same simulation as the excess cost [%] over the best passage then known (three starts for the relay and the bending, before the final sailing kept several arrivals):
 
