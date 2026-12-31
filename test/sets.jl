@@ -2873,6 +2873,18 @@ end
     @test first(waited.held) > 0
 end
 
+@testset "a ship that knows the weather waits in port for as long as a gale lets no passage \
+          through" begin
+    departure, held = 24.0 * 31, 4WindShipOpt.LONGEST_HOLD / 3
+    sail(weather, departure) = forecast_route(relay_corridor, table, weather, departure;
+        time_cost=hourly)
+    gale = GaleWeather(SyntheticWeather(), departure + held)
+    waited, after = sail(gale, departure), sail(gale, departure + held)
+    @test first(waited.held) == held
+    @test waited.duration ≈ after.duration + held
+    @test isnothing(sail(GaleWeather(SyntheticWeather(), Inf), departure))
+end
+
 @testset "a ship that would meet a passing gale at its planned speed slows behind it" begin
     centre, step = centre_index(corridor), WindShipOpt.MAX_LATERAL_STEP + 1
     planned = searchsortedfirst(table.speeds, 9KNOT)

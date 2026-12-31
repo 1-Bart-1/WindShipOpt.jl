@@ -931,14 +931,16 @@ const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
 The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
 corridor of stages over `WIDEST_RELAY_STAGES` apart. While the weather stops a search, the
 ship may also wait in port, kite down on its hotel load, `FORECAST_INTERVAL` at a time up to
-`LONGEST_HOLD`, and the best of these departures is sailed; `nothing` where none gets
-through. A vector `rounds` receives the [`SearchRound`](@ref)s of the relays.
+`LONGEST_HOLD`, and the best of these departures is sailed. Where none gets through it waits
+on for the first that does, `nothing` where none leaves within `MAX_LEG_HOURS`. A vector
+`rounds` receives the [`SearchRound`](@ref)s of the relays.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
     relayed = maximum(diff(corridor.along_centre)) <= WIDEST_RELAY_STAGES
     best = nothing
-    for held in 0.0:FORECAST_INTERVAL:LONGEST_HOLD
+    for held in 0.0:FORECAST_INTERVAL:MAX_LEG_HOURS
+        held > LONGEST_HOLD && !isnothing(best) && break
         start, due = departure + held, arrival_by - held
         if relayed
             leg, stopped = relay_route(corridor, table, weather, start; time_cost,
