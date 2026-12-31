@@ -2457,27 +2457,30 @@ end
 
 """
     forecast_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
-                   forecast=nothing, live_steps=nothing)
+                   forecast=nothing, live_steps=nothing, rounds=nothing)
 
-Passage of a ship that plans by [`forecast_plan`](@ref), weighing the rest of the plan it
-holds, on the [`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans
-at the first node 24 hours or more after the last plan or past the plan's near part, on
-`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), the real weather
-where `nothing`, or a [`ReplannedForecast`](@ref) with its own interval that may sail
-live. It sails each plan in the real `weather` until the next re-plan by
-[`sail_planned_edge!`](@ref), launching and landing the kite where the real weather of an
-edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
+Passage of a ship that knows the real weather, by [`known_route`](@ref), where `forecast` is
+`nothing`; a vector `rounds` then receives a [`SearchRound`](@ref) per search it made. Any
+other ship plans by [`forecast_plan`](@ref), weighing the rest of the plan it holds, on the
+[`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans at the first
+node 24 hours or more after the last plan or past the plan's near part, on `forecast`: a
+[`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref) or a [`ReplannedForecast`](@ref)
+with its own interval that may sail live. It sails each plan in the real `weather` until the
+next re-plan by [`sail_planned_edge!`](@ref), launching and landing the kite where the real
+weather of an edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
 [`sail_live_edge!`](@ref). Fuel, flight hours and objective are those of the real weather.
 Where no plan leaves its node or the real weather stops the next edge, the ship holds there
 with the kite stowed on its hotel load until the next forecast, 6 h later, and plans again;
-sailed live, it holds where it is on an edge it has left. Each plan arrives `arrival_by`
-[h] after `departure` as [`route`](@ref) does. A vector `live_steps` receives each
+sailed live, it holds where it is on an edge it has left. Each plan arrives `arrival_by` [h]
+after `departure` as [`route`](@ref) does. A vector `live_steps` receives each
 [`LiveStep`](@ref) sailed live with its edge's `planned_speed`. Returns `nothing` after
 holding 72 h at one node at sea or on one edge, or waiting in port to leave past
 `MAX_LEG_HOURS`.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
-        time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
+        time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing, rounds=nothing)
+    isnothing(forecast) && return known_route(corridor, table, weather, departure;
+        time_cost, arrival_by, rounds)
     ship_table = table.table
     prices = (; fuel=ship_table.ship.fuel.price, time=time_cost)
     stage_count = size(corridor.lat, 1)

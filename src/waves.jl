@@ -174,23 +174,27 @@ function jonswap(frequency, significant_height, peak_period; peakedness)
            exp(-1.25(peak / frequency)^4) * (1 - 0.287log(peakedness)) * peakedness^shape
 end
 
-"""
-    added_resistance(seakeeping, env, speed, significant_height, peak_period, heading)
+"wave frequencies an irregular sea is summed over [rad/s]"
+const WAVE_FREQUENCIES = range(0.1, 6.0; length=240)
 
-Mean added resistance [N] in long-crested irregular waves with a JONSWAP spectrum.
 """
-function added_resistance(seakeeping::SeakeepingHull, env::Environment, speed,
-        significant_height, peak_period, heading)
-    significant_height > 0 && peak_period > 0 || return 0.0
-    (; hull) = seakeeping
-    scale = env.water_density * env.gravity * hull.beam^2 / hull.length
-    frequencies = range(0.1, 6.0; length=240)
-    step = frequencies[2] - frequencies[1]
-    total = sum(frequencies) do frequency
-        coefficient = added_resistance_coefficient(seakeeping, env, speed, frequency,
-            heading)
-        return coefficient * jonswap(frequency, significant_height, peak_period;
-            peakedness=seakeeping.peakedness)
+    added_resistance(seakeeping, env, speeds, peak_periods, headings)
+
+Mean added resistance over the significant wave height squared [N/m²] at each (speed [m/s],
+peak period [s], heading [rad]) in long-crested irregular waves with a JONSWAP spectrum.
+"""
+function added_resistance(seakeeping::SeakeepingHull, env::Environment, speeds,
+        peak_periods, headings)
+    (; hull, peakedness) = seakeeping
+    scale = 2env.water_density * env.gravity * hull.beam^2 / hull.length *
+            step(WAVE_FREQUENCIES)
+    spectra = [scale * jonswap(frequency, 1.0, period; peakedness)
+               for period in peak_periods, frequency in WAVE_FREQUENCIES]
+    resistances = zeros(length(speeds), length(peak_periods), length(headings))
+    for (k, heading) in enumerate(headings), (i, speed) in enumerate(speeds)
+        coefficients = [added_resistance_coefficient(seakeeping, env, speed, frequency,
+                            heading) for frequency in WAVE_FREQUENCIES]
+        resistances[i, :, k] = spectra * coefficients
     end
-    return 2scale * total * step
+    return resistances
 end

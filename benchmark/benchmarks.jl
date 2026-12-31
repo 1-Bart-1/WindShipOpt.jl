@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Benchmarks of the weather router's dominant step, a leg routed by `forecast_route` as a
-# round trip routes it, for AirspeedVelocity.jl. The weather is a small ERA5-format grid of
-# smoothly varying wind and waves written to a temporary folder, so no ERA5 data is needed.
+# Benchmarks for AirspeedVelocity.jl of building the table the router reads for a ship and
+# rig, and of the weather router's dominant step, a leg routed by `forecast_route` as a
+# round trip routes it. The weather is a small ERA5-format grid of smoothly varying wind and
+# waves written to a temporary folder, so no ERA5 data is needed.
 using BenchmarkTools, TOML, WindShipOpt
 
 """
@@ -58,5 +59,7 @@ let assumptions = Assumptions(), weather = patterned_weather(mktempdir())
         table, time_cost = rigged_ship(assumptions; rig...)
         SUITE["forecast_route"][name] = @benchmarkable WindShipOpt.forecast_route(
             $outbound, $table, $weather, 24.0; time_cost=$time_cost) samples=5 evals=1
+        SUITE["performance_table"][name] = @benchmarkable PerformanceTable(
+            $(table.table.ship), $assumptions) samples=5 evals=1
     end
 end
