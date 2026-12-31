@@ -2644,23 +2644,8 @@ end
         WindShipOpt.relay!(race, WindShipOpt.wide_lanes(relay_corridor), delay), delay)
     near = WindShipOpt.settled_passage(race, first.track, delay)
     @test first.leg.objective < near.leg.objective
-    @test WindShipOpt.settled_passage(race, guess).leg.objective == first.leg.objective
-end
-
-"Calm air over waves of `height` [m] against a ship heading west."
-struct HeadSea
-    height::Float64
-end
-WindShipOpt.wind(::HeadSea, lat, lon, time) = (0.0, 0.0)
-WindShipOpt.waves(sea::HeadSea, lat, lon, time) = (sea.height, 10.0, 3π / 2)
-
-@testset "a search with engine power in reserve keeps out of seas that take all of it" begin
-    highest_sea(most_load) = findlast(0.0:0.25:16.0) do height
-        race = WindShipOpt.RelayRace(relay_corridor, table, HeadSea(height), 0.0, hourly)
-        return !isnothing(WindShipOpt.relay!(race, WindShipOpt.wide_lanes(relay_corridor),
-            WindShipOpt.evenly_priced(race, 1.0); most_load))
-    end
-    @test 1 < highest_sea(0.5) < highest_sea(1.0) < length(0.0:0.25:16.0)
+    @test isequal(first.leg.objective,
+        minimum(WindShipOpt.passage_cost, WindShipOpt.guessed_passages(race, guess)))
 end
 
 @testset "searches near a track take in the same width of sea on a finer grid" begin
@@ -2868,6 +2853,24 @@ WindShipOpt.waves(weather::PassingGale, lat, lon, time) =
     @test isnothing(WindShipOpt.relay!(stormy,
         WindShipOpt.narrow_lanes(corridor, patient.rows), hurry))
     @test isfinite(WindShipOpt.settled_passage(stormy, patient, hurry).leg.objective)
+end
+
+@testset "a ship waits in port where that beats sailing round a gale that stops some \
+          searches" begin
+    corridor, weather = relay_corridor, SyntheticWeather()
+    sail(weather, departure) = WindShipOpt.relay_route(corridor, table, weather, departure;
+        time_cost=hourly)
+    departure = 24.0 * 31
+    calm, _ = sail(weather, departure)
+    stage = 8
+    rows = filter(row -> corridor.water[stage, row], axes(corridor.lat, 2))
+    places = [(corridor.lat[stage, row], corridor.lon[stage, row]) for row in rows]
+    gale = PassingGale(weather, places, departure, departure + calm.path[stage][3] + 8)
+    at_once, stopped = sail(gale, departure)
+    @test stopped && !isnothing(at_once)
+    waited = forecast_route(corridor, table, gale, departure; time_cost=hourly)
+    @test waited.objective < at_once.objective
+    @test first(waited.held) > 0
 end
 
 @testset "a ship that would meet a passing gale at its planned speed slows behind it" begin

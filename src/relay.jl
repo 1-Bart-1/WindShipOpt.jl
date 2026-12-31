@@ -338,16 +338,14 @@ end
 kite_states(race::RelayRace) = has_kite(race.table) ? (1:2) : (1:1)
 
 """
-    price_node!(node_costs, race, lanes, k, row, hours, hourly, most_load)
+    price_node!(node_costs, race, lanes, k, row, hours, hourly)
 
 Set `node_costs` at `row` of stage number `k` of `lanes` to the cost per metre and the speed
 that make each course through it cheapest at `hours` [h] since departure, an hour being
-worth `hourly` [USD/h] and a course that takes more than `most_load` of the engines at every
-speed being shut. Returns the cost of a launch there [USD], `Inf` where none is
+worth `hourly` [USD/h]. Returns the cost of a launch there [USD], `Inf` where none is
 possible, and whether a kite can land.
 """
-function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, hourly,
-        most_load)
+function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, hourly)
     (; corridor, table, sweep, weather, costs, loads, time_cost) = race
     ship_table = table.table
     stage = lanes.stages[k]
@@ -365,7 +363,6 @@ function price_node!(node_costs, race::RelayRace, lanes::Lanes, k, row, hours, h
         sample = EdgeSample(ship_table, wind_10m, sea, course; kite_wind=aloft_wind)
         for state in kite_states(race)
             sweep_costs!(costs, loads, sweep, ship_table, sample, state, time_cost)
-            minimum(loads) <= most_load || continue
             speed, cost = cheapest_speed(costs, loads, sweep, hourly - time_cost)
             node_costs[state, step, row] = (cost, speed)
         end
@@ -401,28 +398,26 @@ function node_course(corridor, lanes::Lanes, k, row, slope)
 end
 
 """
-    relay!(race, lanes, delay; most_load=1.0)
+    relay!(race, lanes, delay)
 
 The passage a relay over `lanes` finds. Each stage hands its [`Baton`](@ref)s on to the
 next: a node keeps, for each kite state, the one passage that is cheapest there once every
 hour it took is charged `delay` [USD/h] of its stage on top of its cost, and sails on from
 the time that passage arrived. Weather is read once per node, at that time, and each hop
-costs the mean of the cheapest costs per metre at its ends. It keeps out of weather that
-takes more than `most_load` of the installed power at every speed. Returns the row, hours
-since departure and speed [m/s] at every stage and whether the kite flies there, or `nothing`.
+costs the mean of the cheapest costs per metre at its ends. Returns the row, hours since
+departure and speed [m/s] at every stage and whether the kite flies there, or `nothing`.
 """
-function relay!(race::RelayRace, lanes::Lanes, delay; most_load=1.0)
+function relay!(race::RelayRace, lanes::Lanes, delay)
     (; corridor, batons, leaving, reaching, time_cost) = race
     (; stages, rows) = lanes
     centre = centre_index(corridor)
     batons[:, :, 1] .= Ref(NO_BATON)
     batons[1, centre, 1] = Baton(0.0, 0.0, 0.0, 0.0, 0, 1)
-    change = price_node!(leaving, race, lanes, 1, centre, 0.0, time_cost + delay[1],
-        most_load)
+    change = price_node!(leaving, race, lanes, 1, centre, 0.0, time_cost + delay[1])
     change_kite!(race, 1, centre, change...)
     for k in 2:length(stages)
         for row in rows[k]
-            reach_node!(race, lanes, delay, k, row, leaving, reaching, most_load)
+            reach_node!(race, lanes, delay, k, row, leaving, reaching)
         end
         leaving, reaching = reaching, leaving
     end
@@ -431,8 +426,7 @@ function relay!(race::RelayRace, lanes::Lanes, delay; most_load=1.0)
 end
 
 "The hops of the [`relay!`](@ref) `race` that reach `row` of stage number `k` of `lanes`."
-function reach_node!(race::RelayRace, lanes::Lanes, delay, k, row, leaving, reaching,
-        most_load)
+function reach_node!(race::RelayRace, lanes::Lanes, delay, k, row, leaving, reaching)
     (; corridor, batons, time_cost) = race
     (; stages, rows, shifts, slopes) = lanes
     from_stage, stage = stages[k - 1], stages[k]
@@ -458,7 +452,7 @@ function reach_node!(race::RelayRace, lanes::Lanes, delay, k, row, leaving, reac
         end
     end
     isfinite(reached) || return nothing
-    change = price_node!(reaching, race, lanes, k, row, hours, time_cost + late, most_load)
+    change = price_node!(reaching, race, lanes, k, row, hours, time_cost + late)
     for shift in shifts[k - 1]
         from = row - shift
         from in rows[k - 1] || continue
@@ -793,14 +787,15 @@ const MOST_ROUNDS = 12
 
 One search of a [`relay_route`](@ref), as [`forecast_route`](@ref) records it. Its place at
 a stage is a row of the corridor searched, `(lat[stage, row], lon[stage, row])`. The round
-of least `objective` found the passage returned, unless the ship keeps a schedule.
+of least `objective` found the passage returned, unless the ship waited in port or keeps a
+schedule.
 """
 struct SearchRound
     "departure searched from [h]"
     departure::Float64
     "what an hour was worth over the time cost in the first search from this guess [-]"
     guess::Float64
-    "0 for a search over the whole corridor, two for some guesses, then counting up"
+    "0 for the first search from a guess, over the whole corridor, then counting up"
     round::Int
     "rows searched at each stage"
     searched::Vector{StepRange{Int, Int}}
@@ -839,52 +834,40 @@ end
                 rounds=nothing)
 
 Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` on the known
-`weather` from `departure` [h], as a [`Leg`](@ref): the cheapest [`settled_passage`](@ref)
-from any of `HOUR_GUESSES`. With a finite `arrival_by` [h] the hour is worth what brings the
-ship in by then, or as early as it can. A vector `rounds` receives a [`SearchRound`](@ref)
-per search from the guesses. Returns `nothing` where no passage leaves port at `departure`.
+`weather` from `departure` [h], as a [`Leg`](@ref): the cheapest of the
+[`guessed_passages`](@ref) from `HOUR_GUESSES`, `nothing` where none leaves port at `departure`; and whether the
+weather stopped any of their first searches. With a finite `arrival_by` [h] the hour is
+worth what brings the ship in by then, or as early as it can. A vector `rounds` receives a
+[`SearchRound`](@ref) per search from the guesses.
 """
 function relay_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
     race = RelayRace(corridor, table, weather, departure, time_cost)
-    passages = Passage[]
+    best, stopped = nothing, false
     for guess in HOUR_GUESSES
-        passage = settled_passage(race, guess, rounds)
-        isnothing(passage) || push!(passages, passage)
+        first, settled = guessed_passages(race, guess, rounds)
+        stopped |= !isfinite(passage_cost(first))
+        best = argmin(passage_cost, (best, first, settled))
     end
-    isempty(passages) && return nothing
-    best = argmin(passage_cost, passages)
-    return isinf(arrival_by) ? best.leg : on_schedule(race, best, arrival_by)
+    isfinite(passage_cost(best)) || return nothing, true
+    return isinf(arrival_by) ? best.leg : on_schedule(race, best, arrival_by), stopped
 end
 
 """
-shares of the installed power the first search may need, the second where the first finds no
-track or one that cannot be sailed
-"""
-const FIRST_LOADS = (1.0, 0.9)
+    guessed_passages(race, guess, rounds=nothing)
 
+The `Passage` on the track of the [`relay!`](@ref) over the whole corridor with an hour
+worth `guess` times its cost, and the one [`settled_passage`](@ref) makes of it, each
+`nothing` where there is none.
 """
-    settled_passage(race, guess, rounds=nothing)
-
-The cheapest `Passage` found from a guess that an hour is worth `guess` times its cost: the
-track of the [`relay!`](@ref) with that guess over the whole corridor as sailed, or what
-[`settled_passage`](@ref) makes of it, both again with the next of `FIRST_LOADS` where that
-track is missing or cannot be sailed; `nothing` where none reaches port.
-"""
-function settled_passage(race::RelayRace, guess, rounds=nothing)
+function guessed_passages(race::RelayRace, guess, rounds=nothing)
     (; corridor) = race
     delay = evenly_priced(race, guess)
-    best = nothing
-    for most_load in FIRST_LOADS
-        track = relay!(race, wide_lanes(corridor), delay; most_load)
-        isnothing(track) && continue
-        first = sailed_passage(race, track, delay)
-        record!(rounds, race, guess, 0, whole_lanes(corridor).rows, first)
-        settled = settled_passage(race, first.track, delay; guess, rounds)
-        best = argmin(passage_cost, (best, first, settled))
-        isnothing(first.leg) || break
-    end
-    return isfinite(passage_cost(best)) ? best : nothing
+    track = relay!(race, wide_lanes(corridor), delay)
+    isnothing(track) && return nothing, nothing
+    first = sailed_passage(race, track, delay)
+    record!(rounds, race, guess, 0, whole_lanes(corridor).rows, first)
+    return first, settled_passage(race, first.track, delay; guess, rounds)
 end
 
 """
@@ -946,21 +929,31 @@ const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
                 rounds=nothing)
 
 The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
-corridor of stages over `WIDEST_RELAY_STAGES` apart, for a ship that waits in port, kite
-down on its hotel load, `FORECAST_INTERVAL` at a time while no passage leaves; `nothing`
-after `LONGEST_HOLD`. A vector `rounds` receives the [`SearchRound`](@ref)s of the former.
+corridor of stages over `WIDEST_RELAY_STAGES` apart. While the weather stops a search, the
+ship may also wait in port, kite down on its hotel load, `FORECAST_INTERVAL` at a time up to
+`LONGEST_HOLD`, and the best of these departures is sailed; `nothing` where none gets
+through. A vector `rounds` receives the [`SearchRound`](@ref)s of the relays.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
     relayed = maximum(diff(corridor.along_centre)) <= WIDEST_RELAY_STAGES
+    best = nothing
     for held in 0.0:FORECAST_INTERVAL:LONGEST_HOLD
         start, due = departure + held, arrival_by - held
-        leg = relayed ?
-              relay_route(corridor, table, weather, start; time_cost, arrival_by=due,
-            rounds) : route(corridor, table, weather, start; time_cost, arrival_by=due)
-        isnothing(leg) || return after_hold(leg, held, table, time_cost)
+        if relayed
+            leg, stopped = relay_route(corridor, table, weather, start; time_cost,
+                arrival_by=due, rounds)
+        else
+            leg = route(corridor, table, weather, start; time_cost, arrival_by=due)
+            stopped = isnothing(leg)
+        end
+        if !isnothing(leg)
+            leg = after_hold(leg, held, table, time_cost)
+            best = isnothing(best) ? leg : punctual(best, leg, arrival_by, time_cost)
+        end
+        stopped || break
     end
-    return nothing
+    return best
 end
 
 "`leg` after `held` hours in port on the hotel load of the ship of `table`"
@@ -1015,12 +1008,13 @@ retimed(leg::Leg, time_cost, charged) =
 
 """
 Of two [`Leg`](@ref)s the one arriving by `arrival_by` [h], of both the one of less fuel and
-rig cost, of neither the earlier.
+rig cost, of neither the earlier; with an infinite `arrival_by` the one of least objective.
 """
 function punctual(first::Leg, second::Leg, arrival_by, time_cost)
     late = (first.duration > arrival_by, second.duration > arrival_by)
     late == (true, true) && return second.duration < first.duration ? second : first
     late[1] != late[2] && return late[1] ? second : first
-    rig_and_fuel(leg) = leg.objective - time_cost * leg.duration
-    return rig_and_fuel(second) < rig_and_fuel(first) ? second : first
+    paid_hour = isinf(arrival_by) ? 0.0 : time_cost
+    cost(leg) = leg.objective - paid_hour * leg.duration
+    return cost(second) < cost(first) ? second : first
 end
