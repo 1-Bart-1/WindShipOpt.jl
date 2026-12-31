@@ -7,7 +7,7 @@ import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { explorerPath, gridsPath, passagesDirectory } from "./data";
+import { explorerPath, passagesDirectory } from "./data";
 import { figureStyle } from "./figureStyle";
 import { paperInputs } from "./paperInputs";
 import { paperNumbers } from "./paperNumbers";
@@ -75,7 +75,6 @@ export default defineConfig({
     react(),
     tailwindcss(),
     runFile("explorer.json", explorerPath),
-    runFile("grids.json", gridsPath),
     passagesData(),
   ],
 });

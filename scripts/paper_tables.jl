@@ -2182,15 +2182,16 @@ reference_size_numbers() = ["ReferenceArea" * macro_word(rig) => whole_number(ar
     goal_numbers()
 
 Name and text of the goals the abstracts state: canopy life, and the canopy price of the
-reference kite and of the kite of [`large_kite_area`](@ref); of the
-[`kite_gap_bias`](@ref); and of the `DRAFT_SPREAD` of a draft result [points].
+reference kite and of the kite of [`large_kite_area`](@ref); the largest of the
+[`kite_gap_biases`](@ref); and of the `DRAFT_SPREAD` of a draft result
+[points].
 """
 function goal_numbers()
     return ["CanopyLifeGoal" => @sprintf("\\num{%.0f}", assumptions[:canopy_life]),
         "CanopyPrice" => estimate_text(reference_canopy_price(assumptions)),
         "CanopyPriceLargeKite" => estimate_text(WindShipOpt.canopy_price(assumptions,
             large_kite_area, assumptions[:kite_aspect_ratio])),
-        "KiteGapBias" => @sprintf("%.1f", kite_gap_bias),
+        "KiteGapBias" => one_decimal(maximum(maximum ∘ values, values(kite_gap_biases))),
         ("DraftSpread" * uppercasefirst(string(part)) => one_decimal(spread)
          for (part, spread) in pairs(DRAFT_SPREAD))...]
 end
