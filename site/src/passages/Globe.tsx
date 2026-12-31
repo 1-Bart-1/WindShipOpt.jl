@@ -53,7 +53,7 @@ function coastlines(colour: string): THREE.LineSegments {
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
-/** A white disc on a clear square, the shape of the router's nodes. */
+/** A white disc on a clear square, the shape of a corridor's nodes. */
 function discTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 32;
@@ -77,7 +77,7 @@ export class GlobeScene extends OrbitScene {
   private dummy = new THREE.Object3D();
   /** Where the camera stands before the viewer turns the globe. */
   private home = new THREE.Vector3(0, 0, 4.2);
-  private nodes?: THREE.Points;
+  private corridor?: THREE.Points;
   private window: Line2;
   private windowMaterial: LineMaterial;
 
@@ -117,19 +117,19 @@ export class GlobeScene extends OrbitScene {
     this.windowMaterial.resolution.set(clientWidth, clientHeight);
   }
 
-  /** Draw the router's nodes at `points`, each `size` across on the unit sphere, in their colours; none where undefined. */
-  showNodes(points: { lat: number; lon: number; colour: string }[] | undefined, size: number) {
-    if (this.nodes) {
-      this.scene.remove(this.nodes);
-      disposeTree(this.nodes);
+  /** Draw the nodes of a corridor at `points`, each `size` across on the unit sphere, in their colours; none where undefined. */
+  showCorridor(points: { lat: number; lon: number; colour: string }[] | undefined, size: number) {
+    if (this.corridor) {
+      this.scene.remove(this.corridor);
+      disposeTree(this.corridor);
     }
-    this.nodes = undefined;
+    this.corridor = undefined;
     if (!points) return;
     const geometry = new THREE.BufferGeometry().setFromPoints(points.map(({ lat, lon }) => surfacePoint(lat, lon, 1.001)));
     const colour = new THREE.Color();
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(points.flatMap((point) => colour.set(point.colour).toArray()), 3));
-    this.nodes = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, map: discTexture(), alphaTest: 0.5 }));
-    this.scene.add(this.nodes);
+    this.corridor = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, map: discTexture(), alphaTest: 0.5 }));
+    this.scene.add(this.corridor);
   }
 
   /** Draw the frame of the router's window through `outline`, longitude and latitude [deg]; none where undefined. */

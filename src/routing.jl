@@ -369,67 +369,10 @@ function edge_point(corridor::Corridor, stage, lateral, next, share)
 end
 
 """
-    BandSettings
-
-Numerical settings of a [`band_path`](@ref).
-"""
-struct BandSettings
-    "distance between the stages [nmi]"
-    stage_spacing::Float64
-    "distance between the rows [nmi]"
-    row_spacing::Float64
-    "rows on each side of the path the band follows"
-    half_rows::Int
-    "time between the knots of the values [h]"
-    time_step::Float64
-    "knots before and after the time the path reaches a stage"
-    half_steps::Int
-    "routing speeds skipped between those weighed, plus one"
-    speed_stride::Int
-    "speeds weighed beyond those the path holds, on each side"
-    speed_spread::Int
-end
-
-"""
-    PlannerSettings
-
-Numerical settings of [`planned_passage`](@ref): of its plan over the whole ocean and of
-those in bands around the path found.
-"""
-Base.@kwdef struct PlannerSettings
-    "distance between the stages of the plan over the whole ocean [nmi]"
-    ocean_stage_spacing::Float64 = 60.0
-    "distance between its rows [nmi]"
-    ocean_row_spacing::Float64 = 60.0
-    "time between the knots of its values [h]"
-    ocean_time_step::Float64 = 6.0
-    "routing speeds it skips between those it weighs, plus one"
-    ocean_speed_stride::Int = 4
-    "longest passage it weighs over the shortest [-]"
-    longest_detour::Float64 = 1.25
-    "slowest mean speed it weighs over the cheapest in calm water [-]"
-    slowest_share::Float64 = 0.85
-    "hours it may spend waiting on the weather besides [h]"
-    spare_hours::Float64 = 24.0
-    "the bands planned after it, each around the path found in the one before"
-    bands::Tuple{Vararg{BandSettings}} = (
-        BandSettings(60.0, 24.0, 4, 3.0, 8, 4, 2),
-        BandSettings(22.5, 9.0, 4, 2.0, 3, 4, 1),
-        BandSettings(7.5, 0.0, 0, 1.0, 4, 1, 8))
-    "times a band is planned at most, each time around the path found before"
-    band_rounds::Int = 3
-    "share of the cost a round must save to be worth another [-]"
-    worthwhile_gain::Float64 = 0.003
-    "how much more than planned a passage may cost to sail without another round [-]"
-    sailed_margin::Float64 = 0.02
-end
-
-"""
     RouterSettings
 
-Numerical settings of the router: those of [`planned_passage`](@ref), of the search of
-[`route`](@ref) and of the grid [`forecast_route`](@ref) plans each stretch of a re-planned
-passage on by [`planning_corridor`](@ref).
+Numerical settings of the planner: the search of [`route`](@ref) and the grid
+[`forecast_route`](@ref) plans each stretch on by [`planning_corridor`](@ref).
 """
 Base.@kwdef struct RouterSettings
     "longest time between the weather samples along an edge [h]"
@@ -464,8 +407,6 @@ Base.@kwdef struct RouterSettings
     row_doubling_ratio::Float64 = 2.0
     "longest time between the weather samples along an edge beyond `near_distance` [h]"
     far_sample_hours::Float64 = 6.0
-    "settings of a passage planned on known weather"
-    planner::PlannerSettings = PlannerSettings()
 end
 
 "[`RouterSettings`](@ref) in force, in every task"
@@ -514,7 +455,7 @@ end
 
 """
     EdgeSample(table, (east, north), (wave_height, wave_period, wave_from), course,
-               spread=0.0; kite_wind=table.kite_wind_factor * wind_strength(east, north))
+               spread=0.0; kite_wind=table.kite_wind_factor * hypot(east, north))
 
 [`EdgeSample`](@ref) for the [`PerformanceTable`](@ref) `table` of a 10 m wind [m/s], the
 [`waves`](@ref) on `course` [rad from north] and a true wind `kite_wind` [m/s] at the
@@ -523,9 +464,9 @@ speed [m/s]. A kite's ship takes its whole table at the 10 m wind that gives `ki
 """
 function EdgeSample(table::PerformanceTable, wind_10m, (wave_height, wave_period,
             wave_from), course, spread=0.0;
-        kite_wind=table.kite_wind_factor * wind_strength(wind_10m...))
+        kite_wind=table.kite_wind_factor * hypot(wind_10m...))
     east, north = wind_10m
-    wind_speed = wind_strength(east, north)
+    wind_speed = hypot(east, north)
     cosine = true_wind_cosine(east, north, wind_speed, course)
     table_wind = table.kite_wind_factor > 0 ? kite_wind / table.kite_wind_factor :
                  wind_speed
@@ -543,7 +484,7 @@ True wind speed [m/s] at the reference height of the kite of the [`PerformanceTa
 the 10 m wind (`east`, `north`) on the table's profile; zero without a kite.
 """
 kite_wind(weather, table::PerformanceTable, lat, lon, time, (east, north)) =
-    table.kite_wind_factor * wind_strength(east, north)
+    table.kite_wind_factor * hypot(east, north)
 kite_wind(weather::ERA5Weather, table::PerformanceTable, lat, lon, time, wind_10m) =
     table.kite_height > 0 ? wind_aloft(weather, lat, lon, time, table.kite_height) : 0.0
 
@@ -810,15 +751,6 @@ struct EdgeTally
     flight_hours::Float64
     launches::Int
     forced_landings::Int
-end
-
-Base.:+(first::EdgeTally, next::EdgeTally) = EdgeTally(
-    (getfield(first, field) + getfield(next, field) for field in fieldnames(EdgeTally))...)
-
-"[`EdgeTally`](@ref) of the ship of `table` holding for `FORECAST_INTERVAL`, rig stowed"
-function hold_tally(table::RouteTable, prices)
-    energy = 3600FORECAST_INTERVAL * fuel_power(table.table.ship.powertrain, 0.0)
-    return EdgeTally(energy * prices.fuel, energy, 0.0, 0, 0)
 end
 
 "no way through an edge"
@@ -1487,7 +1419,7 @@ const MAX_LEG_HOURS = 1200.0
 
 """
     route(corridor, table, weather, departure; time_cost, arrival_by=Inf, first_stage=1,
-          first_lateral, first_aloft=false)
+          first_lateral, first_aloft=false, record=nothing)
 
 Weather routing by forward dynamic programming over (stage, lateral node, arrival time
 bin, kite aloft) on the routing speeds of the [`RouteTable`](@ref) `table`, or of a
@@ -1503,11 +1435,12 @@ infeasible only where the lowest routing speed cannot be held. The passage start
 The time bins, the speeds commanded and the states searched follow `ROUTER_SETTINGS`: those
 within a margin of a [`CostToGo`](@ref), wider where that leaves no path within the margin,
 then all of them. A [`final_pass`](@ref) then refines the speeds along the path found.
-Returns `nothing` if no path arrives within `MAX_LEG_HOURS`.
+A [`SearchRecord`](@ref) `record` receives what the search kept. Returns `nothing` if no
+path arrives within `MAX_LEG_HOURS`.
 """
 function route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, first_stage=1, first_lateral=centre_index(corridor),
-        first_aloft=false)
+        first_aloft=false, record=nothing)
     (; time_step) = ROUTER_SETTINGS[]
     options = (; time_step, time_cost, arrival_by, first_stage, first_lateral, first_aloft,
         speed_stride=ROUTER_SETTINGS[].search_speed_stride)
@@ -1518,8 +1451,10 @@ function route(corridor::Corridor, table::RouteTable, weather, departure; time_c
             first_stage)
         estimate = to_go(first_lateral, first_aloft + 1, first_stage, 0.0)
         limits = (1 .+ ROUTER_SETTINGS[].search_margins) .* estimate
-        leg = searched_leg(workspace, corridor, table, weather, departure, to_go,
+        leg, limit = searched_leg(workspace, corridor, table, weather, departure, to_go,
             limits; options...)
+        isnothing(record) || record!(record, workspace, size(corridor.lat, 1),
+            (; to_go, estimate, limits, limit, found=leg))
         isnothing(leg) && return nothing
         return final_pass(leg, corridor, table, weather, departure; time_cost, arrival_by,
             first_stage, first_aloft)
@@ -1665,8 +1600,8 @@ end
     searched_leg(workspace, corridor, table, weather, departure, to_go, limits; options...)
 
 The [`Leg`](@ref) of the first [`route_pass`](@ref) under `limits` [USD] that ends within
-its limit and by the `arrival_by` of `options`, else of a pass over all states, which is
-`nothing` if no path arrives.
+its limit and by the `arrival_by` of `options`, and that limit, else of a pass over all
+states, which is `nothing` if no path arrives, and `Inf`.
 """
 function searched_leg(workspace, corridor, table, weather, departure, to_go, limits;
         options...)
@@ -1674,9 +1609,80 @@ function searched_leg(workspace, corridor, table, weather, departure, to_go, lim
         leg = route_pass(workspace, corridor, table, weather, departure, to_go, limit;
             options...)
         isnothing(leg) && continue
-        leg.objective <= limit && leg.duration <= options[:arrival_by] && return leg
+        leg.objective <= limit && leg.duration <= options[:arrival_by] && return leg, limit
     end
-    return route_pass(workspace, corridor, table, weather, departure; options...)
+    return route_pass(workspace, corridor, table, weather, departure; options...), Inf
+end
+
+"""
+    SearchRecord()
+
+What a [`route`](@ref) search kept: its [`CostToGo`](@ref) and the estimate it gave at the
+departure [USD], the limits tried [USD] and the one whose pass gave the path (`Inf` for a
+pass over all states), the objective [USD] and hours after departure of the best arrival
+at each state of that pass (lateral × time bin × kite down 1 or aloft 2 × stage; `Inf`
+where none arrived), and the [`Leg`](@ref) it found before the [`final_pass`](@ref),
+`nothing` where none arrived.
+"""
+mutable struct SearchRecord
+    to_go::CostToGo{Nothing}
+    estimate::Float64
+    limits::Vector{Float64}
+    limit::Float64
+    cost::Array{Float64, 4}
+    elapsed::Array{Float64, 4}
+    found::Union{Leg, Nothing}
+    SearchRecord() = new()
+end
+
+"""
+    record!(record, workspace, stage_count, search)
+
+Copy into the [`SearchRecord`](@ref) `record` the states of the first `stage_count` stages
+held in `workspace` and the rest of the `search`, named as its fields.
+"""
+function record!(record::SearchRecord, workspace, stage_count, search)
+    to_go = all_filled!(search.to_go)
+    record.to_go = CostToGo(to_go.values[:, :, :, 1:stage_count], to_go.knots, to_go.step)
+    record.estimate, record.limit = search.estimate, search.limit
+    record.limits = collect(search.limits)
+    record.cost = workspace.cost[:, :, :, 1:stage_count]
+    record.elapsed = workspace.elapsed[:, :, :, 1:stage_count]
+    record.found = search.found
+    return record
+end
+
+"""
+    kept_states(record)
+
+Whether each state of the [`SearchRecord`](@ref) `record` was reached and searched on, its
+objective plus the cost to go within the limit; lateral × time bin × aloft × stage.
+"""
+kept_states(record::SearchRecord) = [isfinite(record.cost[state]) &&
+                                     within_limit(record.to_go, record.limit,
+                                         record.cost[state], state[1], state[3], state[4],
+                                         record.elapsed[state])
+                                     for state in CartesianIndices(record.cost)]
+
+"""
+    through_node(record)
+
+Least objective [USD] of a passage through each node of the search in the
+[`SearchRecord`](@ref) `record`, stage × lateral: the objective of a state reached there
+plus its cost to go, the least over its time bins and kite states; `Inf` where no state
+was reached or no path found onward.
+"""
+function through_node(record::SearchRecord)
+    lateral_count, _, _, stage_count = size(record.cost)
+    through = fill(Inf, stage_count, lateral_count)
+    for state in CartesianIndices(record.cost)
+        here = record.cost[state]
+        isfinite(here) || continue
+        lateral, _, aloft, stage = Tuple(state)
+        total = here + record.to_go(lateral, aloft, stage, record.elapsed[state])
+        isnan(total) || (through[stage, lateral] = min(through[stage, lateral], total))
+    end
+    return through
 end
 
 """
@@ -2451,16 +2457,14 @@ end
 
 """
     forecast_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
-                   forecast=nothing, live_steps=nothing, passes=PlanPass[])
+                   forecast=nothing, live_steps=nothing)
 
-Passage of a ship that knows the `weather` where `forecast` is `nothing`, by
-[`planned_passage`](@ref) with its `passes`, or else, and where that finds none, plans by
-[`forecast_plan`](@ref), weighing the rest of the plan it
+Passage of a ship that plans by [`forecast_plan`](@ref), weighing the rest of the plan it
 holds, on the [`RouteTable`](@ref) `table` on its [`planning_corridor`](@ref) and re-plans
 at the first node 24 hours or more after the last plan or past the plan's near part, on
-`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), or a
-[`ReplannedForecast`](@ref) with its own interval that may sail live, of the real weather
-where it holds `nothing`. It sails each plan in the real `weather` until the next re-plan by
+`forecast`: a [`ForecastArchive`](@ref), an [`ExpectedForecast`](@ref), the real weather
+where `nothing`, or a [`ReplannedForecast`](@ref) with its own interval that may sail
+live. It sails each plan in the real `weather` until the next re-plan by
 [`sail_planned_edge!`](@ref), launching and landing the kite where the real weather of an
 edge and the [`plan_values`](@ref) ahead make that cheapest, or live by
 [`sail_live_edge!`](@ref). Fuel, flight hours and objective are those of the real weather.
@@ -2473,14 +2477,9 @@ holding 72 h at one node at sea or on one edge, or waiting in port to leave past
 `MAX_LEG_HOURS`.
 """
 function forecast_route(corridor::Corridor, table::RouteTable, weather, departure;
-        time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing,
-        passes=PlanPass[])
-    if isnothing(forecast)
-        leg = planned_passage(corridor, table, weather, departure; time_cost, arrival_by,
-            passes)
-        isnothing(leg) || return leg
-    end
-    prices = (; fuel=table.table.ship.fuel.price, time=time_cost)
+        time_cost, arrival_by=Inf, forecast=nothing, live_steps=nothing)
+    ship_table = table.table
+    prices = (; fuel=ship_table.ship.fuel.price, time=time_cost)
     stage_count = size(corridor.lat, 1)
     stage, lateral, aloft = 1, centre_index(corridor), false
     time, fuel_energy, flight_hours = 0.0, 0.0, 0.0
@@ -2543,9 +2542,9 @@ function forecast_route(corridor::Corridor, table::RouteTable, weather, departur
         isnothing(plan) || (rest = rest_of_plan(plan, reached))
         blocked || continue
         held_path[end] >= (stage == 1 ? MAX_LEG_HOURS : LONGEST_HOLD) && return nothing
-        tally = hold_tally(table, prices)
-        objective += edge_objective(tally.cost, FORECAST_INTERVAL, prices)
-        fuel_energy += tally.energy
+        energy = 3600FORECAST_INTERVAL * fuel_power(ship_table.ship.powertrain, 0.0)
+        objective += edge_objective(energy * prices.fuel, FORECAST_INTERVAL, prices)
+        fuel_energy += energy
         time += FORECAST_INTERVAL
         held_path[end] += FORECAST_INTERVAL
         aloft = false

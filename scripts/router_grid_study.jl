@@ -3,56 +3,66 @@
 
 # Error and run time of the planner per fidelity, on the gate's development cases:
 #
-#   julia +1.13 --project=. -t auto scripts/router_grid_study.jl <out_dir> <cases> [entry...]
+#   julia +1.13 --project=. -t auto scripts/router_grid_study.jl <out_dir> [entry...]
 #   julia +1.13 --project=. -t auto scripts/router_grid_study.jl --table <out_dir> <entry>
 #   julia +1.13 --project=. scripts/router_grid_study.jl --draft <out_dir> <final> <today> \
 #       <entry...>
 #
-# Routes each named entry of `STUDY`, or all of them, on the cases `STUDY_CASES` names
-# <cases> into <out_dir>/<entry>, skipping cases already there; each set of cases needs an
-# <out_dir> of its own. `--table` prints, per entry, the CPU time per case and each rig's
-# saving against the entry named <entry>, and whether it meets the standard against it.
-# `--draft` prints, per entry and number of departures, the run time against <today> and the
-# bias and spread of the savings and gap against <final>.
+# Routes each named entry of `STUDY`, or all of them, into <out_dir>/<entry>, skipping cases
+# already there. `--table` prints, per entry, the CPU time per case and each rig's saving
+# against the entry named <entry>, and whether it meets the standard against it. `--draft`
+# prints, per entry and number of departures, the run time against <today> and the bias and
+# spread of the savings and gap against <final>.
 include(joinpath(@__DIR__, "router_gate.jl"))
 
-"default fidelity with `changes` made to the [`PlannerSettings`](@ref)"
-function changed(; changes...)
-    settings = WindShipOpt.RouterSettings()
-    planner = WindShipOpt.with_changed(settings.planner; changes...)
-    return (; planner_fidelity()..., settings=WindShipOpt.with_changed(settings; planner))
-end
+"corridor scale of stages `stage` [nmi] apart"
+stages(stage) = stage / WindShipOpt.OCEAN_SPACING
+
+"default router settings with `changes` made"
+changed(; changes...) = WindShipOpt.with_changed(WindShipOpt.RouterSettings(); changes...)
+
+"default router settings with far rows a fixed stride apart to the end, and `changes` made"
+two_zone(; changes...) = changed(; row_doubling_ratio=Inf, changes...)
 
 """
-The study's entries by name: the planner by default and with every spacing and step doubled,
-halved and quartered; the search that re-plans daily on the same weather; and the planner
-with only its plan over the whole ocean or only its bands changed.
+The study's entries by name, each a corridor scale and router settings: the planner on its
+default settings, on 90 and 180 nmi stages, with a near part of 480 nmi, and with far rows
+starting at every second; on the default grid with far rows a fixed stride apart to the
+end; on grids with stages of the named length [nmi] and far rows every fourth; on 60 nmi
+stages with its time bins alone halved, and with rows 7.5 nmi apart and far rows 60 nmi
+apart; refined in grid and time steps together from 60 nmi stages, by the named factor,
+with far rows 60 nmi apart; the full-corridor search on 240 nmi stages; and on the default
+grid on the named search margins [%] larger than the default, the second twice the first.
 """
-STUDY = Dict("base" => planner_fidelity(), "steps_double" => planner_fidelity(0.5),
-    "steps_half" => planner_fidelity(2), "steps_quarter" => planner_fidelity(4),
-    "search" => planner_fidelity(; forecast=ReplannedForecast(nothing)),
-    "ocean_grid_30" => changed(; ocean_stage_spacing=30.0, ocean_row_spacing=30.0),
-    "ocean_rows_30" => changed(; ocean_row_spacing=30.0),
-    "ocean_stages_120" => changed(; ocean_stage_spacing=120.0),
-    "ocean_step_3" => changed(; ocean_time_step=3.0),
-    "ocean_speeds_8" => changed(; ocean_speed_stride=8),
-    "ocean_spare_0" => changed(; spare_hours=0.0),
-    "bands_half" => changed(; bands=finer_bands(2)),
-    "bands_2" => changed(; bands=WindShipOpt.PlannerSettings().bands[1:2]))
-
-"the cases the study routes, by name"
-STUDY_CASES = Dict("guadeloupe" => development_cases(),
-    "vlsfo" => development_cases(:vlsfo), "houston" => development_cases(:ammonia, :houston))
+STUDY = Dict("base" => planner_fidelity(),
+    "near_480" => (; scale=1, settings=changed(; near_distance=480.0)),
+    "stride_2" => (; scale=1, settings=changed(; far_row_stride=2)),
+    "two_zone" => (; scale=1, settings=two_zone()),
+    (name => planner_fidelity(; scale=stages(stage))
+     for (name, stage) in ("graded_90" => 90, "graded_180" => 180))...,
+    (name => planner_fidelity(; scale=stages(stage), settings=two_zone())
+     for (name, stage) in ("grid_240" => 240, "grid_120" => 120, "grid_60" => 60))...,
+    "grid_60_bins_half" => (; scale=stages(60), settings=two_zone(; time_step=1.5)),
+    "grid_60_rows_7.5" => (; scale=(stages(60), 7.5 / WindShipOpt.LATERAL_SPACING),
+        settings=two_zone(; far_row_stride=8)),
+    (name => planner_fidelity(factor; scale=stages(60),
+        settings=two_zone(; far_row_stride=round(Int, 4factor)))
+     for (name, factor) in ("ladder_240" => 1 / 4, "ladder_120" => 1 / 2,
+        "grid_30_steps_half" => 2))...,
+    "whole_240" => (; scale=stages(240), settings=two_zone(; near_distance=Inf)),
+    ("margin_$margin" => (; scale=1,
+        settings=changed(; search_margins=(margin / 100, 2margin / 100)))
+     for margin in (10, 20))...)
 
 """
-    run_study(out_dir, cases, names=keys(STUDY))
+    run_study(out_dir, names=keys(STUDY))
 
-Route the `STUDY_CASES` named `cases` by each entry of `STUDY` in `names` into
+Route the e-ammonia development cases of each entry of `STUDY` in `names` into
 `out_dir`/<name>.
 """
-function run_study(out_dir, cases, names=keys(STUDY))
+function run_study(out_dir, names=keys(STUDY))
     for name in names
-        gate_trips(joinpath(out_dir, name), STUDY_CASES[cases], STUDY[name])
+        gate_trips(joinpath(out_dir, name), development_cases(:ammonia), STUDY[name])
         empty!(WindShipOpt.FREE_WORKSPACES)
         GC.gc()
         println(name, " done")
@@ -133,5 +143,5 @@ end
 if abspath(PROGRAM_FILE) == @__FILE__
     first(ARGS) == "--table" ? study_table(ARGS[2:end]...) :
     first(ARGS) == "--draft" ? draft_table(ARGS[2:4]..., ARGS[5:end]) :
-    run_study(ARGS[1:2]..., length(ARGS) > 2 ? ARGS[3:end] : keys(STUDY))
+    run_study(ARGS[1], length(ARGS) > 1 ? ARGS[2:end] : keys(STUDY))
 end

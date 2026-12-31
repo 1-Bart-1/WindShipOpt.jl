@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { legEnds, PASSAGE_RATE, passageCaption, type PassageSettings } from "../passages/caption";
 import { useClock, useRoutePassages, useRouteWinds, useTimeline } from "../passages/PassageView";
 import { findLeg, fuelSaving, MAIN_RIGS, RIG_LABELS, rigColour, Timeline, type PassageDesign, type PassageIndex, type RoutePassages } from "../passages/passages";
 import { useGridData } from "../passages/RouterWindow";
 import type { Cameras } from "../passages/scene";
+import { readSearch } from "../grid/search";
 import { Select } from "../Select";
 import { PassageFigure, Provenance } from "./PassageFigure";
 import { PassageVideo } from "./PassageVideo";
@@ -16,13 +17,13 @@ import { Missing, Section, Switch, useInView, useMedia, useReducedMotion } from 
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="passage" grows late step="One passage" title="The router steers for the wind"
-      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router plans it over a coarse grid of the whole ocean, then on two finer grids around the path it found, and last along that path alone. The map shows the three grids over the next day; pause and click a node of the first to see every passage that plan could take through it. Each rig sails at the size cheapest for this ship in the paper's size sweep, the same on every route.">
+      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router lays a grid of nodes along the route and keeps the cheapest of all the passages through it. The map follows the ship over the next day, each node coloured by how much more the router estimated the best passage through it to cost than the one it found. Pause and click a node to see every passage the router allowed through it. Each rig sails at the size cheapest for this ship in the paper's size sweep, the same on every route.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
   );
 }
 
-/** The routed passage `settings` pick from `index`, with the same ship without a rig and the grid the router first planned it on, and what to call it. */
+/** The routed passage `settings` pick from `index`, with the same ship without a rig and the router's search, and what to call it. */
 function usePassage(index: PassageIndex, settings: PassageSettings) {
   const route = index.routes.find((entry) => entry.name === settings.route) ?? index.routes[0];
   const departure = Math.min(settings.departure, index.departures.length - 1);
@@ -32,16 +33,17 @@ function usePassage(index: PassageIndex, settings: PassageSettings) {
   const legOf = (rig: PassageDesign["rig"]) =>
     passages ? findLeg(passages, index.designs.findIndex((entry) => entry.rig === rig), settings.direction, departure) : undefined;
   const [leg, baseline] = [legOf(settings.rig), legOf("none")];
-  const grid = useGridData()?.grids[route.name]?.[settings.direction];
+  const grid = useGridData()?.grids[route.name];
+  const search = useMemo(() => (grid && leg?.search ? readSearch(grid, leg.search, leg.limit_excess ?? null) : undefined), [grid, leg]);
   const saving = leg && baseline ? fuelSaving(leg, baseline) : undefined;
   const words = design && passageCaption(index, design, route.label, departure, settings.direction, saving);
-  return { route, departure, passages, field: winds?.winds[departure] ?? undefined, leg, baseline, design, grid, words };
+  return { route, departure, passages, field: winds?.winds[departure] ?? undefined, leg, baseline, design, grid, search, words };
 }
 
 function Replayed({ index }: { index: PassageIndex }) {
   const [settings, setSettings] = useState<PassageSettings>({ rig: "kite", departure: 0, direction: "out" });
   const passage = usePassage(index, settings);
-  const { route, departure, passages, leg, baseline, design, field, grid, words } = passage;
+  const { route, departure, passages, leg, baseline, design, field, grid, search, words } = passage;
   const timeline = useRef(Object.assign(new Timeline(), { loop: true, rate: PASSAGE_RATE })).current;
   const [recording, setRecording] = useState(false);
   useClock(timeline, !recording);
@@ -74,7 +76,7 @@ function Replayed({ index }: { index: PassageIndex }) {
       </div>
       {passages && !leg && <Missing>The ship could not sail this route from this departure; pick another.</Missing>}
       {leg && design ? (
-        <PassageFigure leg={leg} baseline={baseline} design={design} field={field} grid={grid} ends={ends}
+        <PassageFigure leg={leg} baseline={baseline} design={design} field={field} grid={grid} search={search} ends={ends}
           timeline={timeline} playing={playing} wide={wide} cameras={cameras} />
       ) : <div className="flex-1" />}
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -91,7 +93,7 @@ function Replayed({ index }: { index: PassageIndex }) {
       </div>
       <Provenance index={index} />
       {recording && leg && design && words && (
-        <PassageVideo index={index} figure={{ leg, baseline, design, field, grid, ends, cameras }} words={words}
+        <PassageVideo index={index} figure={{ leg, baseline, design, field, grid, search, ends, cameras }} words={words}
           name={`passage-${settings.rig}-${route.name}-${index.departures[departure].label}-${settings.direction}.mp4`}
           onClose={() => setRecording(false)} />
       )}

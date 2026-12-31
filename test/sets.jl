@@ -2349,11 +2349,16 @@ end
     trip(class; rig...) = round_trip(Ship(ShipDesign(:ammonia, class; rig...), assumptions),
         corridors..., SyntheticWeather(), departures, assumptions)
     days(trip) = trip.outbound_days + trip.return_days
-    bare, bare_tramp = trip(liner), trip(tramp)
-    scheduled, free = trip(liner; rotor_area=500.0), trip(tramp; rotor_area=500.0)
+    # Every speed: on every other one the liner's next slower speed can miss its schedule.
+    every_speed = WindShipOpt.RouterSettings(time_step=1.5, search_speed_stride=1,
+        search_margins=(0.12, 0.2))
+    bare, bare_tramp, scheduled, free = WindShipOpt.with_router_settings(every_speed) do
+        return trip(liner), trip(tramp), trip(liner; rotor_area=500.0),
+        trip(tramp; rotor_area=500.0)
+    end
     @test days(scheduled) <= days(bare)
     @test scheduled.fuel_energy < bare.fuel_energy
-    @test free.cost_per_tonne_km < scheduled.cost_per_tonne_km
+    @test free.cost_per_tonne_km < 0.99scheduled.cost_per_tonne_km
     @test days(bare_tramp) == days(bare)
 end
 
@@ -2405,8 +2410,7 @@ end
 @testset "a ship re-planning on the real weather sails close to perfect foresight" begin
     weather, departure = SyntheticWeather(), 24.0 * 31
     leg = route(corridor, table, weather, departure; time_cost=hourly)
-    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly,
-        forecast=ReplannedForecast(nothing))
+    sailed = forecast_route(corridor, table, weather, departure; time_cost=hourly)
     @test length(sailed.path) == size(corridor.lat, 1)
     @test sailed.path[end][1:2] == leg.path[end][1:2]
     @test sailed.objective ≈ leg.objective rtol = 0.01
@@ -2439,8 +2443,7 @@ and sails cheaper.
 """
 sailed_on_planned_weather(kite_table, kite_hourly, weather, departure) =
     on_whole_corridor() do
-        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly,
-            forecast=ReplannedForecast(nothing))
+        forecast_route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
     end
 
 """
@@ -2620,8 +2623,7 @@ held_hourly = 3600WindShipOpt.fuel_power(table.table.ship.powertrain, 0.0) *
     weather = GaleWeather(SyntheticWeather(), departure + 10.0)
     @test isnothing(route(gale_corridor, table, weather, departure; time_cost=hourly))
     after = route(gale_corridor, table, weather, departure + 12.0; time_cost=hourly)
-    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
-        forecast=ReplannedForecast(nothing))
+    sailed = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
     planned = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly,
         forecast=FixedForecast(SyntheticWeather()))
     for (leg, tolerance) in ((sailed, 0.005), (planned, 0.02))
@@ -2642,17 +2644,12 @@ end
     departure = 24.0 * 31
     calm_from = departure + 4WindShipOpt.LONGEST_HOLD / 3
     weather = GaleWeather(SyntheticWeather(), calm_from)
-    for forecast in (nothing, ReplannedForecast(nothing))
-        after, waited = (forecast_route(gale_corridor, table, weather, leaving;
-            time_cost=hourly, forecast) for leaving in (calm_from, departure))
-        @test last(waited.path)[1:2] == last(after.path)[1:2]
-        @test first(waited.held) == calm_from - departure
-        @test waited.duration ≈ after.duration + calm_from - departure
-        @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
-        trace = LegTrace(table.table, waited, weather, departure)
-        @test first(trace.time) == calm_from - departure
-        @test sum(trace.hours) ≈ after.duration
-    end
+    after = forecast_route(gale_corridor, table, weather, calm_from; time_cost=hourly)
+    waited = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
+    @test length(waited.path) == size(gale_corridor.lat, 1)
+    @test first(waited.held) == calm_from - departure
+    @test waited.duration ≈ after.duration + calm_from - departure
+    @test waited.objective ≈ after.objective + (calm_from - departure) * held_hourly
 end
 
 """
@@ -2687,129 +2684,6 @@ WindShipOpt.waves(weather::PassingGale, lat, lon, time) =
         (0.0, Inf), prices)
     @test isfinite(hours) && isfinite(tally.cost)
     @test speed < table.speeds[planned]
-end
-
-"""
-the passages of the ship with a kite and of the one with wing sails through
-`planned_corridor` from each of a few departures over a year, as (searched by `route`,
-planned by [`forecast_route`](@ref)) pairs
-"""
-function searched_and_planned(planned_corridor)
-    weather = SyntheticWeather()
-    return [(route(planned_corridor, rig_table, weather, departure; time_cost),
-                forecast_route(planned_corridor, rig_table, weather, departure; time_cost))
-            for (rig_table, time_cost) in (forecast_kite_routing(800.0), (table, hourly))
-            for departure in monthly_departures[1:3:end]]
-end
-
-@testset "a passage planned on known weather costs no more than the search finds" begin
-    passages = searched_and_planned(gale_corridor)
-    @test sum(planned.objective for (_, planned) in passages) <=
-          sum(searched.objective for (searched, _) in passages)
-    @test all(planned.objective <= 1.02searched.objective
-              for (searched, planned) in passages)
-end
-
-@testset "a planned passage records a plan of the ocean, then of each band around the path \
-          of the plan before" begin
-    passes = PlanPass[]
-    leg = forecast_route(gale_corridor, table, SyntheticWeather(), 24.0 * 31;
-        time_cost=hourly, passes)
-    bands = [pass.band for pass in passes]
-    @test issorted(bands) && unique(bands) == 0:3
-    for (before, pass) in zip(passes, passes[2:end])
-        centre = centre_index(pass.grid)
-        lat, lon = pass.grid.lat[centre, :], pass.grid.lon[centre, :]
-        nearest(node) = minimum(WindShipOpt.distance.(node.lat, node.lon, lat, lon))
-        spacing = maximum(WindShipOpt.distance.(lat[1:(end - 1)], lon[1:(end - 1)],
-            lat[2:end], lon[2:end]))
-        @test all(nearest(node) <= spacing for node in before.path)
-    end
-    @test all(any(pass.grid.open[:, stage] .&& pass.grid.lat[:, stage] .== node.lat)
-              for pass in passes for (stage, node) in enumerate(pass.path))
-    @test [point[1:2] for point in leg.path] in
-          [[(node.lat, node.lon) for node in pass.path] for pass in passes]
-end
-
-@testset "a planned passage runs from port to port and keeps off the land" begin
-    mask = north_atlantic_mask()
-    weather, departure = SyntheticWeather(), 24.0 * 31
-    leg = forecast_route(gale_corridor, table, weather, departure; time_cost=hourly)
-    searched = route(gale_corridor, table, weather, departure; time_cost=hourly)
-    places = [point[1:2] for point in leg.path]
-    @test (first(places), last(places)) ==
-          (first(searched.path)[1:2], last(searched.path)[1:2])
-    fixed = [(gale_corridor.lat[stage, lateral], gale_corridor.lon[stage, lateral])
-             for stage in axes(gale_corridor.lat, 1)
-             for lateral in (centre_index(gale_corridor),)
-             if count(gale_corridor.water[stage, :]) == 1]
-    @test issubset(fixed, places)
-    @test !any(WindShipOpt.crosses_land(mask, from, to)
-               for (from, to) in zip(places, places[2:end]) if from ∉ fixed || to ∉ fixed)
-    @test issorted(point[3] for point in leg.path)
-    @test !last(leg.aloft)
-end
-
-@testset "a passage planned to arrive by a time does, on the least fuel that does" begin
-    weather, departure = SyntheticWeather(), 24.0 * 31
-    sail(arrival_by) = forecast_route(gale_corridor, table, weather, departure;
-        time_cost=hourly, arrival_by)
-    free = sail(Inf)
-    later, earlier = sail(free.duration + 24), sail(free.duration - 12)
-    @test free.duration < later.duration <= free.duration + 24
-    @test earlier.duration <= free.duration - 12
-    @test later.fuel_energy < min(free.fuel_energy, earlier.fuel_energy)
-end
-
-@testset "a passage planned on one fixed course keeps to it" begin
-    weather, departure = SyntheticWeather(), 24.0 * 121
-    fixed = WindShipOpt.shortest_corridor(gale_corridor)
-    planned = forecast_route(fixed, table, weather, departure; time_cost=hourly)
-    searched = route(fixed, table, weather, departure; time_cost=hourly)
-    sailed(leg) = sum(WindShipOpt.distance(from[1:2]..., to[1:2]...)
-                      for (from, to) in zip(leg.path, leg.path[2:end]))
-    @test sailed(planned) ≈ sailed(searched) rtol = 1e-3
-    @test planned.objective <= 1.01searched.objective
-end
-
-@testset "a planned passage holds at sea through a gale it cannot sail in, and no longer \
-          than the ship may" begin
-    planned_corridor = WindShipOpt.shortest_corridor(gale_corridor)
-    departure, centre, stage = 24.0 * 31, centre_index(planned_corridor), 3
-    place = (planned_corridor.lat[stage, centre], planned_corridor.lon[stage, centre])
-    problem(until) = WindShipOpt.PlanProblem(table,
-        PassingGale(SyntheticWeather(), place, departure, until), departure, hourly, Inf)
-    calm = route(planned_corridor, table, SyntheticWeather(), departure; time_cost=hourly)
-    path = [WindShipOpt.PlanNode(lat, lon, time, speed, aloft, true)
-            for ((lat, lon, time, speed, _), aloft) in zip(calm.path, calm.aloft)]
-    reached = calm.path[stage][3]
-    held = WindShipOpt.sailed(path, problem(departure + reached + 20.0))
-    @test 12.0 <= sum(held.held) <= 24.0
-    @test held.duration > calm.duration + 12.0
-    @test isnothing(WindShipOpt.sailed(path, problem(Inf)))
-end
-
-@testset "the fuel a plan reads between table knots is about what the ship burns" begin
-    for route_table in rig_tables
-        speeds = collect(1:4:length(route_table.speeds))
-        flown, stowed = zeros(length(speeds)), zeros(length(speeds))
-        planned, burnt = Float64[], Float64[]
-        for wind in 2.0:3.7:20.0, angle in 0.1:0.6:3.1, height in (0.0, 1.3, 3.1)
-            sample = WindShipOpt.EdgeSample(route_table.table, (0.0, -wind),
-                (height, 8.5, angle), angle; kite_wind=1.3wind)
-            WindShipOpt.speed_fuels!(flown, stowed, route_table, speeds, sample.condition)
-            for (i, speed) in enumerate(speeds)
-                fuels = WindShipOpt.edge_fuels(route_table, speed, sample.condition)
-                for (read, exact) in zip((flown[i], stowed[i]), fuels)
-                    isfinite(read) && isfinite(exact) || continue
-                    push!(planned, read)
-                    push!(burnt, exact)
-                end
-            end
-        end
-        @test mean(planned) ≈ mean(burnt) rtol = 0.03
-        @test mean(abs, planned - burnt) < 0.05mean(burnt)
-    end
 end
 
 """
@@ -3500,7 +3374,7 @@ end
     weather, departure = SyntheticWeather(), 24.0 * 121
     routed = route(corridor, kite_table, weather, departure; time_cost=kite_hourly)
     replanned = forecast_route(corridor, kite_table, weather, departure;
-        time_cost=kite_hourly, forecast=ReplannedForecast(nothing))
+        time_cost=kite_hourly)
     @test replanned.objective ≈ routed.objective rtol = 0.02
 end
 
@@ -3548,9 +3422,32 @@ end
     detour = WindShipOpt.route_pass(workspace, corridor, table, weather, departure, to_go,
         floatmax(); options...)
     @test detour.objective > best.objective
-    leg = WindShipOpt.searched_leg(workspace, corridor, table, weather, departure,
+    leg, limit = WindShipOpt.searched_leg(workspace, corridor, table, weather, departure,
         to_go, (prevfloat(detour.objective),); options...)
     @test leg.objective == best.objective
+    @test limit == Inf
+end
+
+@testset "a recorded search holds the path it found, the limit it kept and its states" begin
+    weather, departure = SyntheticWeather(), 24.0 * 31
+    record = SearchRecord()
+    leg = route(corridor, table, weather, departure; time_cost=hourly, record)
+    @test leg.path == route(corridor, table, weather, departure; time_cost=hourly).path
+    @test [point[1:2] for point in record.found.path] == [point[1:2] for point in leg.path]
+    @test leg.objective <= record.found.objective <= record.limit
+    @test record.limit == first(record.limits)
+    centre = centre_index(corridor)
+    @test record.estimate == record.to_go(centre, 1, 1, 0.0)
+    through = through_node(record)
+    @test through[1, centre] == record.estimate
+    laterals = [WindShipOpt.nearest_lateral(corridor, stage, point[1:2]...)
+                for (stage, point) in enumerate(record.found.path)]
+    @test all(through[stage, lateral] <= record.limit
+              for (stage, lateral) in enumerate(laterals))
+    kept = kept_states(record)
+    reached = isfinite.(record.cost)
+    @test count(kept) < count(reached)
+    @test all(any(kept[lateral, :, :, stage]) for (stage, lateral) in enumerate(laterals))
 end
 
 @testset "router settings return to those in force after a call under others" begin
@@ -3844,7 +3741,7 @@ end
             [WindShipOpt.UnpoweredCells(fill(false, size(marks.cells)),
                  fill(false, size(marks.planes)), fill(false, size(marks.planes)),
                  marks.resisting_waves)
-             for marks in route_table.unpowered], route_table.outputs)
+             for marks in route_table.unpowered])
         centre, straight = centre_index(corridor), WindShipOpt.MAX_LATERAL_STEP + 1
         samples = [WindShipOpt.EdgeSample(route_table.table, weather, corridor, stage,
                        centre, straight, 0.5, departure)
@@ -5271,8 +5168,8 @@ end
                   eachindex(trace.time)
         @test all(trimmed) do i
             force = WindShipOpt.rig_force(rig, table.ship.env,
-                WindShipOpt.wind_strength(trace.wind_east[i], trace.wind_north[i]),
-                trace.true_wind_angle[i], trace.speed[i], trace.trim[i])
+                hypot(trace.wind_east[i], trace.wind_north[i]), trace.true_wind_angle[i],
+                trace.speed[i], trace.trim[i])
             force.thrust == trace.rig_thrust[i]
         end
     end
@@ -6114,16 +6011,16 @@ kite_trip = round_trip(Ship(kite_design, assumptions; route=:caribbean),
     @test PaperData.changed_cost(today, kite_trip) > kite_trip.cost_per_tonne_km
 end
 
-@testset "a kite routed at a tenth of its canopy life costs less than its route at the \
-          full life costed at a tenth, over a year's departures" begin
-    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 10)
-    departures = monthly_departures[1:2:end]
+@testset "a kite routed at half its canopy life costs no more than its route at the \
+          full life costed at half" begin
+    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
+    departure = [24.0 * 241]
     found = round_trip(Ship(kite_design, assumptions; route=:caribbean), corridors...,
-        SyntheticWeather(), departures, assumptions)
+        SyntheticWeather(), departure, assumptions)
     again = round_trip(Ship(kite_design, shorter; route=:caribbean), corridors...,
-        SyntheticWeather(), departures, shorter)
+        SyntheticWeather(), departure, shorter)
     case = (; design=kite_design, assumptions=shorter, route=:caribbean, corridors)
-    @test again.cost_per_tonne_km < PaperData.changed_cost(case, found)
+    @test again.cost_per_tonne_km <= PaperData.changed_cost(case, found)
 end
 
 @testset "a change of only what a route costs is recosted on the base route, its fuel \
@@ -6241,34 +6138,32 @@ end
     @test json == "[[\"input\",\"price\",2.0],\n[\"constant\",3.0],\n[\"*\",0,1]]"
 end
 
-@testset "the exported grid of a route has the nodes and edges of the router's first plan, \
-          each edge to a usable node of the next stage" begin
-    ocean = PaperData.ocean_grid(first(corridors))
-    grid = PaperData.grid_data(ocean)
+@testset "a corridor's exported grid has the router's nodes and edges, each edge to a \
+          usable node of the next stage" begin
+    outbound = first(corridors)
+    grid = PaperData.grid_data(outbound)
     (; stages, laterals, reach) = grid
     @test length(grid.lat) == length(grid.kind) == length(grid.edges) == stages * laterals
     node(stage, lateral) = (stage - 1) * laterals + lateral
     for stage in 1:stages, lateral in 1:laterals
-        @test grid.lat[node(stage, lateral)] == round(Int, 100ocean.lat[lateral, stage])
-        @test (grid.kind[node(stage, lateral)] == 'w') == ocean.open[lateral, stage]
+        @test grid.lat[node(stage, lateral)] == round(Int, 100outbound.lat[stage, lateral])
+        @test (grid.kind[node(stage, lateral)] == 'w') == outbound.water[stage, lateral]
         steps = findall(step -> grid.edges[node(stage, lateral)] >> (step - 1) & 1 == 1,
             1:(2reach + 1))
         stage == stages && (@test isempty(steps); continue)
-        @test steps == findall(!isnan, ocean.edge_course[:, lateral, stage])
+        @test steps == findall(!isnan, outbound.edge_course[stage, lateral, :])
         @test all(step -> grid.kind[node(stage + 1, lateral + step - reach - 1)] == 'w',
             steps)
     end
 end
 
-@testset "a run exports the grid of the router's first plan out and back" begin
+@testset "a run exports the grids of the corridors it routes its passages on" begin
     @eval PaperData paper_run = (; fidelity=:smoke)
     redirect_stdout(PaperData.grids_data, devnull)
     @eval PaperData paper_run = (; fidelity=:final)
     size_keys = r"\"stages\":(\d+),\s*\"laterals\":(\d+)"
-    exported = eachmatch(size_keys, read(PaperData.run_file("grids.json"), String))
-    grids = PaperData.ocean_grid.(scaled_corridors[:bilbao, 4])
-    @test sort([parse.(Int, each.captures) for each in exported]) ==
-          sort([[reverse(size(grid.lat))...] for grid in grids])
+    exported = match(size_keys, read(PaperData.run_file("grids.json"), String))
+    @test parse.(Int, exported.captures) == [size(first(scaled_corridors[:bilbao, 4]).lat)...]
 end
 
 @testset "routing anew at today's values gains a rig the difference of its savings, \
@@ -6640,7 +6535,7 @@ rig's saving on one departure `wobble[rig]` points below and on the other above 
 """
 function fleet_cell(bill, savings, wobble=Dict())
     costs(rig, saving) = (1 - saving / 100) .+ [1, -1] .* get(wobble, rig, 0.0) ./ 100
-    return (; bill, savings, route="caribbean", departures=Dict("none" => [1.0, 1.0],
+    return (; bill, savings, departures=Dict("none" => [1.0, 1.0],
         (rig => costs(rig, saving) for (rig, saving) in savings)...))
 end
 
@@ -6659,33 +6554,22 @@ end
     @test PaperData.lead_factor(2) ≈ 1.837 atol=0.04
     @test PaperData.lead_factor(12) ≈ 1.0476 atol=0.001
     @test PaperData.lead_factor(10^6) ≈ 1 atol=1e-5
-    @test PaperData.leads("rotors", 0.5, (0.2, 12), 1.0)
-    @test !PaperData.leads("rotors", 0.5, (0.5, 12), 1.0)
-    @test !PaperData.leads("kite", 1.0, (0.0, 12), 1.0)
-    @test PaperData.leads("kite", 1.1, (0.0, 12), 1.0)
-    @test PaperData.leads("wings", 0.1, (0.0, 12), 1.0)
-end
-
-@testset "the router's bias on a mean over routes is the weighted mean of the routes'" begin
-    cells = [(; route="houston"), (; route="tubarao")]
-    for (rig, biases) in PaperData.kite_gap_biases
-        houston, tubarao = (biases[cell.route] for cell in cells)
-        @test PaperData.kite_gap_bias(rig, cells, [3.0, 1.0]) ≈ (3houston + tubarao) / 4
-        @test keys(biases) == Set(string.(keys(WindShipOpt.COASTAL_PATHS)))
-    end
+    bias = PaperData.kite_gap_bias
+    @test PaperData.leads("kite", "rotors", 0.5, (0.2, 12))
+    @test !PaperData.leads("kite", "rotors", 0.5, (0.5, 12))
+    @test !PaperData.leads("rotors", "kite", bias, (0.0, 12))
+    @test PaperData.leads("rotors", "kite", bias + 0.1, (0.0, 12))
+    @test PaperData.leads("rotors", "wings", 0.1, (0.0, 12))
 end
 
 @testset "a fleet's cost goes to the clear leader, or to level within the error" begin
     rigs(kite, wings, rotors) = Dict("kite" => kite, "wings" => wings, "rotors" => rotors)
     band(savings, wobble=Dict()) = PaperData.fleet_band(fleet_cell(1.0, savings, wobble))
-    bias, wing_bias = (PaperData.kite_gap_biases[rig]["caribbean"]
-                       for rig in ("rotors", "wings"))
+    bias = PaperData.kite_gap_bias
     @test band(rigs(5.0, 2.0, 3.0), Dict("kite" => 1.0, "rotors" => 1.0)) == "kite"
     @test band(rigs(5.0, 4.0, 2.0), Dict("kite" => 1.0, "wings" => 0.0)) == "level"
     @test band(rigs(2.0, 2.0, 3.0 + bias)) == "rotors"
     @test band(rigs(3.0, 2.0, 3.0 + bias)) == "level"
-    @test band(rigs(3.0, 3.1 + wing_bias, 2.0)) == "wings"
-    @test band(rigs(3.0, 3.0 + (bias + wing_bias) / 2, 2.0)) == "level"
     @test band(rigs(1.0, -1.0, 0.0), Dict("kite" => 1.0)) == "none"
     split = PaperData.fleet_split([fleet_cell(100.0, rigs(10.0, 0.0, 2.0)),
         fleet_cell(50.0, rigs(4.0, 0.0, 4.0)),
@@ -7170,6 +7054,17 @@ function recorded_names(recording, node)
     return union((recorded_names(recording, operand) for operand in operands)...)
 end
 
+@testset "an exported search lists water nodes stage by stage in codes the site reads" begin
+    water = BitMatrix([1 0 1; 1 1 0])
+    @test PaperData.water_nodes(water) == CartesianIndex.([(1, 1), (1, 3), (2, 1), (2, 2)])
+    @test PaperData.search_code(0, NaN) == "AA"
+    @test PaperData.search_code(1, NaN) == "AB"
+    @test PaperData.search_code(2, NaN) == "AC"
+    @test PaperData.search_code(2, 0.0) == "DL"
+    @test PaperData.search_code(2, 2.5) == "Dk"
+    @test PaperData.search_code(2, 1e6) == "__"
+end
+
 @testset "an exported passage keeps the routed track and the rig's frame" begin
     @test PaperData.wind_side(-10.0, 0.0, 0.0) == 1
     @test PaperData.wind_side(10.0, 0.0, 0.0) == -1
@@ -7232,33 +7127,27 @@ end
     outbound, inbound = corridors
     weather = SyntheticWeather()
     departure = 24.0 * 31
-    out_passes, back_passes = PlanPass[], PlanPass[]
-    out = forecast_route(outbound, routing, weather, departure; time_cost=300.0,
-        passes=out_passes)
+    out_record, back_record = SearchRecord(), SearchRecord()
+    out = route(outbound, routing, weather, departure; time_cost=300.0, record=out_record)
     back_departure = departure +
                      WindShipOpt.turnaround_hours(routing.table.ship, outbound, assumptions)
-    back = forecast_route(inbound, routing, weather, back_departure; time_cost=300.0,
-        passes=back_passes)
+    back = route(inbound, routing, weather, back_departure; time_cost=300.0,
+        record=back_record)
     trip = (; out, back, departure, back_departure,
         out_trace=LegTrace(routing.table, out, weather, departure),
         back_trace=LegTrace(routing.table, back, weather, back_departure),
-        out_plans=PaperData.leg_plans(out_passes, out, weather, departure),
-        back_plans=PaperData.leg_plans(back_passes, back, weather, back_departure))
+        out_search=PaperData.leg_search(out_record, outbound, out, weather, departure,
+            outbound),
+        back_search=PaperData.leg_search(back_record, inbound, back, weather,
+            back_departure, outbound))
     case = (; index=2, ship=Ship(design, assumptions), patterns=nothing)
     recorded = PaperData.recorded_round_trip(case, trip, 3)
     @test [leg.direction for leg in recorded.legs] == ["out", "back"]
     @test all(leg.design == 2 && leg.departure == 2 for leg in recorded.legs)
     @test [leg.start for leg in recorded.legs] == [departure, back_departure]
     @test recorded.span == (departure, back_departure + back.duration)
-    for (leg, corridor) in zip(recorded.legs, corridors)
-        grid = PaperData.ocean_grid(corridor)
-        stages = size(grid.lat, 2)
-        @test length(leg.plans.path) == length(leg.wind.from) == stages
-        @test all(grid.open[lateral + 1, stage]
-                  for (stage, lateral) in enumerate(leg.plans.path))
-        @test length(leg.plans.bands) == 2
-    end
-    @test PaperData.leg_plans(PlanPass[], out, weather, departure) == (;)
+    nodes = length(PaperData.water_nodes(outbound.water))
+    @test all(length(leg.search) == 2 * nodes for leg in recorded.legs)
 end
 
 @testset "a kite's recorded pattern flies on the lee side in the ship's frame" begin

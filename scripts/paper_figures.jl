@@ -13,6 +13,9 @@ figure_style = TOML.parsefile(joinpath(root, "paper", "figure_style.toml"))
 "the colour `name` of the `table` of [`figure_style`](@ref), its colours or its box fills"
 style_colour(name; table="colours") =
     parse(Makie.Colors.Colorant, "#" * figure_style[table][name])
+"the colour map `name` of [`figure_style`](@ref), its colours evenly spaced"
+style_colour_map(name) = Makie.cgrad([parse(Makie.Colors.Colorant, "#" * hex)
+                                     for hex in figure_style["colour_maps"][name]])
 "what a legend calls the mark `name` of [`figure_style`](@ref)"
 style_label(name) = figure_style["labels"][name]
 "white, the background of every figure"
@@ -1538,9 +1541,9 @@ function route_figure()
                 k == 1 && direction == "out" &&
                     lines!(axis, great_circle(first(path), last(path))...;
                         color=:black, linestyle=:dot, linewidth=0.8)
-                lines!(axis, track_points(path);
+                scatterlines!(axis, track_points(path);
                     color=k == 1 ? (:black, 0.6) : route_colours[i], linestyle=style,
-                    linewidth=k == 1 ? 0.8 : 1.5)
+                    linewidth=k == 1 ? 0.8 : 1.5, markersize=pt(k == 1 ? 2.5 : 3.5))
             end
         end
         column == 1 &&
@@ -1550,9 +1553,10 @@ function route_figure()
         LineElement(color=(:black, 0.6), linewidth=0.8);
         LineElement(color=:black, linestyle=:dot, linewidth=0.8);
         LineElement(color=:black, linewidth=0.8);
-        LineElement(color=:black, linestyle=:dash, linewidth=0.8)]
+        LineElement(color=:black, linestyle=:dash, linewidth=0.8);
+        MarkerElement(marker=:circle, color=:black, markersize=pt(3.5))]
     names = [[route_label(name) * " + kite" for name in route_names]; "no rig";
-        "great circle"; "outbound"; "homeward"]
+        "great circle"; "outbound"; "homeward"; "corridor node"]
     Legend(figure[2, 1:2], entries, names; orientation=:horizontal, nbanks=2)
     save_figure("routes", figure)
 end
@@ -1573,9 +1577,9 @@ end
     passage_figure()
 
 One winter outbound passage to Guadeloupe of a 140 m e-ammonia ship without a rig and
-with each rig, from passage_tracks.csv and passage_traces.csv: the routed tracks over the
-10 m wind six days after departure, each in the colour of its ship, and the speed, rig
-thrust and fuel power at each sample of the passage.
+with each rig, from passage_tracks.csv and passage_traces.csv: the routed tracks through
+the corridor's nodes over the 10 m wind six days after departure, each in the colour of its
+ship, and the speed, rig thrust and fuel power at each sample of the passage.
 """
 function passage_figure()
     tracks = read_table(data_file("passage_tracks.csv"))
@@ -1602,6 +1606,7 @@ function passage_figure()
         lines!(map_axis, track; color=design_colours[i],
             linewidth=pt(1 + 0.9(length(points) - i)))
     end
+    scatter!(map_axis, unique(reduce(vcat, points)); color=:black, markersize=pt(2.5))
     labels = ("speed [kn]", "rig thrust [kN]", "fuel power [MW]")
     titles = ("(b) speed through the water", "(c) rig thrust", "(d) fuel power")
     panels = [Axis(figure[3, column]; ylabel=labels[column], title=titles[column],
@@ -3384,11 +3389,13 @@ effect_rigs = ["kite", "wings", "rotors"]
 
 """
 Errors of a rig's cost saving [points], as the stated saving less the better estimate, that
-recorded runs of method studies measured, by row label.
+method studies measured and whose code has left the repository, by row label.
 """
 recorded_errors = [
-    "router's grids, by route" => [effect("kite", -3.8, -0.6),
-        effect("wings", -0.4, 0.8), effect("rotors", -1.1, 0.0)],
+    "router's grid and search" =>
+        [effect("kite", -2.9, -2.4), effect("rotors", -1.3, -1.2)],
+    "one speed per edge" => [effect("kite", -3.0, -1.8; centre=-2.4),
+        effect("wings", -0.2, 0.0), effect("rotors", -0.2, 0.0)],
     "units picked by a score" => [effect("wings", -0.3, 0.0), effect("rotors", -0.8, 0.0)],
     "kite's pattern search" => [effect("kite", -0.34, 0.34; centre=0.0, directed=false)]]
 

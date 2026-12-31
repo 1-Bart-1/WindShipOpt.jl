@@ -5,15 +5,14 @@
 # and compares each rig's cost saving against the same ship without a rig with the saving
 # extrapolated from it and a reference run, by the repository's accuracy-for-speed standard.
 #
-#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference | --search] \
-#       <out_dir> [reference_dir]
+#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference] <out_dir> \
+#       [reference_dir]
 #
 # Runs `gate_cases` at the default fidelity into <out_dir>/gate.csv, a line per departure of
 # each finished case, and its CPU time into <out_dir>/times.csv; a rerun routes only the
-# cases missing there. `--reference` routes on a grid twice as fine, `--search` by the
-# search that re-plans daily on the same weather. Given a reference directory, it prints each
-# rig's saving against the saving extrapolated from the two and exits 1 where the standard
-# fails.
+# cases missing there. `--reference` routes on a grid twice as fine. Given a reference
+# directory, it prints each rig's saving against the saving extrapolated from the two and
+# exits 1 where the standard fails.
 using Printf, Statistics
 include(joinpath(@__DIR__, "setup.jl"))
 
@@ -36,40 +35,22 @@ GATE_HEADER = "ship,rig,route,departure,cost,fuel,flight"
 "departures of the gate: every sixth of the 14-day departures, twelve on ERA5"
 gate_departures() = departures[1:6:end]
 
-"the fields `names` of the settings `from`, each divided by `factor`, by name"
-finer(from, factor, names) = (name => getfield(from, name) / factor for name in names)
+"""
+    planner_fidelity(factor=1; scale=1, settings=RouterSettings())
 
+Corridor scale and router settings of the planner `factor` times as fine as `scale` and
+`settings` in every spacing and step: stage and row spacing, and with them the far stages',
+time bins, weather samples along edges and the cost to go's knots, with `factor` times as
+many speeds.
 """
-the planner's default bands with their spacings and steps divided by `factor`, as wide and
-as long as before
-"""
-finer_bands(factor) = map(WindShipOpt.PlannerSettings().bands) do band
-    WindShipOpt.with_changed(band; half_rows=round(Int, band.half_rows * factor),
-        half_steps=round(Int, band.half_steps * factor),
-        finer(band, factor, (:stage_spacing, :row_spacing, :time_step))...)
-end
-
-"""
-    planner_fidelity(factor=1; forecast=nothing)
-
-Corridor scale, router settings and forecast of the planner `factor` times as fine as by
-default in every spacing and step, of its grids as of the sailing of its path, with as many
-times the rows and knots of a band and `factor` times as many speeds.
-"""
-function planner_fidelity(factor=1; forecast=nothing)
-    settings = WindShipOpt.RouterSettings()
-    more(count) = round(Int, count * factor)
-    bands = map(finer_bands(factor)) do band
-        WindShipOpt.with_changed(band; speed_spread=more(band.speed_spread))
-    end
-    planner = WindShipOpt.with_changed(settings.planner; bands,
-        finer(settings.planner, factor,
-            (:ocean_stage_spacing, :ocean_row_spacing, :ocean_time_step))...)
-    return (; scale=1 / factor, forecast,
-        settings=WindShipOpt.with_changed(settings; planner,
-            routing_speeds=more(settings.routing_speeds - 1) + 1,
-            finer(settings, factor, (:edge_sample_hours, :time_step, :to_go_step,
-                :final_time_step, :to_go_sample_hours, :far_sample_hours))...))
+function planner_fidelity(factor=1; scale=1, settings=WindShipOpt.RouterSettings())
+    finer(name) = getfield(settings, name) / factor
+    steps = (:edge_sample_hours, :time_step, :to_go_step, :final_time_step,
+        :weighed_final_time_step, :to_go_sample_hours, :far_sample_hours)
+    speeds = round(Int, (settings.routing_speeds - 1) * factor) + 1
+    return (; scale=scale / factor,
+        settings=WindShipOpt.with_changed(settings; routing_speeds=speeds,
+            (name => finer(name) for name in steps)...))
 end
 
 "`ShipDesign` of the gate's ship `ship` on `drive` with `rig` of the size `sizes` gives it"
@@ -92,13 +73,13 @@ gate_case_list(entries, drive=:ammonia) =
      for (ship, route, rigs) in entries for rig in rigs]
 
 """
-    development_cases(drive=:ammonia, route=:caribbean)
+    development_cases(drive=:ammonia)
 
-The 140 m ship on `route` without a rig, with a kite and with rotors, on `drive`; on
-e-ammonia to Guadeloupe, the case on which every planner setting is chosen.
+The 140 m ship to Guadeloupe without a rig, with a kite and with rotors, on `drive`; on
+e-ammonia, the case on which every planner setting is chosen.
 """
-development_cases(drive=:ammonia, route=:caribbean) =
-    gate_case_list([("140m", route, ("none", "kite", "rotors"))], drive)
+development_cases(drive=:ammonia) =
+    gate_case_list([("140m", :caribbean, ("none", "kite", "rotors"))], drive)
 
 """
     gate_cases()
@@ -119,35 +100,11 @@ end
 cpu_seconds() = sum(parse.(Float64, split(read("/proc/self/stat", String))[14:15])) / 100
 
 """
-    prepared_case(case, scale)
-
-`case` with what its round trips need before any is routed: its `ship`, `nothing` where that
-is infeasible, the corridors out and back at the scale `scale`, and the ship's performance
-tables in `routing`.
-"""
-function prepared_case(case, scale)
-    ship = Ship(case.design, assumptions)
-    outbound, inbound = corridors(case.route, scale)
-    routing = isnothing(ship) ? nothing :
-        WindShipOpt.DepartureRouting(ship, outbound, assumptions)
-    return (; case, ship, outbound, inbound, routing)
-end
-
-"passages of the [`prepared_case`](@ref) `prepared` on each of `sampled`, threaded"
-function routed_departures(prepared, sampled, forecast)
-    isnothing(prepared.ship) && return nothing
-    (; routing, outbound, inbound) = prepared
-    return fetch.([Threads.@spawn WindShipOpt.departure_passages(routing, outbound, inbound,
-                       weather, departure; forecast) for departure in sampled])
-end
-
-"""
     gate_trips(out_dir, cases, fidelity)
 
 Route the round trip over the [`gate_departures`](@ref) of each of `cases` not yet in
 `out_dir`/gate.csv at `fidelity`, threaded, adding a line per departure as its case
-finishes, and the time of the cases routed to `out_dir`/times.csv: that of the routing
-alone, once the ships' tables are built and a first departure of each case is routed.
+finishes, and the CPU time of the cases routed to `out_dir`/times.csv.
 """
 function gate_trips(out_dir, cases, fidelity)
     mkpath(out_dir)
@@ -158,24 +115,25 @@ function gate_trips(out_dir, cases, fidelity)
     waiting = filter(case -> (case.ship, case.rig, String(case.route)) ∉ finished, cases)
     isempty(waiting) && return
     sampled = gate_departures()
-    WindShipOpt.with_router_settings(fidelity.settings) do
-        prepared = [prepared_case(case, fidelity.scale) for case in waiting]
-        foreach(entry -> routed_departures(entry, sampled[1:1], fidelity.forecast), prepared)
-        file_lock = ReentrantLock()
-        cpu = cpu_seconds()
-        wall = @elapsed Threads.@threads :greedy for entry in prepared
-            departed = routed_departures(entry, sampled, fidelity.forecast)
-            trip = isnothing(departed) ? nothing :
-                WindShipOpt.combine_departures(entry.ship, entry.outbound, entry.inbound,
-                    sampled, assumptions, departed)
-            lines = gate_lines(entry.case, trip, sampled)
+    for case in waiting
+        case.design.kite_area > 0 && Ship(case.design, assumptions)
+        corridors(case.route, fidelity.scale)
+    end
+    file_lock = ReentrantLock()
+    cpu = cpu_seconds()
+    wall = @elapsed WindShipOpt.with_router_settings(fidelity.settings) do
+        Threads.@threads :greedy for case in waiting
+            ship = Ship(case.design, assumptions)
+            trip = isnothing(ship) ? nothing : round_trip(ship,
+                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions)
+            lines = gate_lines(case, trip, sampled)
             lock(() -> open(io -> foreach(line -> println(io, line), lines), path, "a"),
                 file_lock)
         end
-        line = join((length(waiting), round(wall; digits=1),
-                round(cpu_seconds() - cpu; digits=1)), ",")
-        open(io -> println(io, line), times, "a")
     end
+    line = join((length(waiting), round(wall; digits=1), round(cpu_seconds() - cpu;
+            digits=1)), ",")
+    open(io -> println(io, line), times, "a")
 end
 
 """
@@ -302,8 +260,8 @@ gate_passes(out_dir, reference_dir) =
 
 if abspath(PROGRAM_FILE) == @__FILE__
     directories = filter(!startswith("--"), ARGS)
-    forecast = "--search" in ARGS ? ReplannedForecast(nothing) : nothing
-    fidelity = planner_fidelity("--reference" in ARGS ? 2 : 1; forecast)
+    fidelity = "--reference" in ARGS ? (; scale=0.5, settings=WindShipOpt.RouterSettings()) :
+               planner_fidelity()
     gate_trips(first(directories), gate_cases(), fidelity)
     length(directories) > 1 && exit(gate_passes(directories...) ? 0 : 1)
 end

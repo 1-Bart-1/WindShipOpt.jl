@@ -11,6 +11,7 @@ line = 1.0 # data lines
 goal = 0.7 # goal lines, laws drawn through data and range bars
 marker = 4.0 # data markers
 outline = 0.7 # outline of a hollow marker
+node_outline = 0.3 # outline of a pruned node of the router's corridor
 whisker = 3.0 # end mark of a range bar
 force = 1.3 # shaft of an arrow that draws a force
 flow = 0.6 # shaft of an arrow that links boxes or steps
@@ -54,9 +55,9 @@ slate = "666666" # a category beside the rigs
 guide = "999999" # dimension lines, leaders, reference lines
 gain = "2166AC" # a saving in table cells
 loss = "B2182B" # a loss in table cells
-ocean_plan = "8C8C8C" # the router's first plan, over the whole ocean
-wide_band = "CC79A7" # its second plan, in a band around the first
-narrow_band = "6B42A3" # its third plan, in a narrower band
+unreached = "8C8C8C" # a node the router's search did not reach
+pruned = "737373" # outline of a node the router's search reached but pruned
+unestimated = "595959" # a node the router's search kept with no estimate onward
 
 [fills] # hex RGB; fill of a TikZ box by the kind of model part it stands for, the style
 # `<name> box`; each told apart from the others in colour-blind vision
@@ -66,19 +67,24 @@ voyage = "80C8A8" # comes from the routed voyages
 cost = "E8B4B5" # a cost
 data = "EEEEEE" # data or an input
 
+[colour_maps] # hex RGB, evenly spaced from the least to the greatest value
+excess = ["440154", "472D7B", "3B528B", "2C728E", "21918C", "28AE80", "5EC962", "ADDC30",
+    "FDE725"] # how much more a passage through a router node costs (viridis)
+
 [labels] # what a figure's legend calls a mark that more than one figure draws
 passage = "passage"
 flying = "kite flying"
-edges = "steps the first plan may take"
+edges = "edges allowed"
 window = "zoomed window"
 met_wind = "wind at 10 m height, as met"
-ocean_plan = "first plan: whole ocean"
-wide_band = "second plan: a band"
-narrow_band = "third plan: a narrower band"
-first_path = "what the first plan chose"
+unestimated = "node kept, no estimate"
+pruned = "node pruned"
+unreached = "node not reached"
+excess = "best passage through node, % above the one found"
 
-[router] # the map of the router's plans
+[router] # the map of the nodes the router searched
 arrow_wind = 15.0 # wind [m/s] an arrow draws as long as the arrows lie apart
+excess_ticks = [0, 1, 3, 6, 10, 15, 20, 30, 50] # ticks of the colour bar of the excess [%]
 
 [contrast] # least differences the figure_style step and every Julia figure keep
 text = 4.5 # WCAG contrast of any text against what lies behind it

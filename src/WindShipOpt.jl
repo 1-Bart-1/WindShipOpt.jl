@@ -28,7 +28,7 @@ export ShipDesign, Ship, Fuel, fuel_power
 export PerformanceTable, RouteTable
 export LandMask, GridMask, north_atlantic_mask, SyntheticWeather, ERA5Weather, wind, waves
 export Corridor, route_corridors, centre_index, Leg, route
-export PlanPass
+export SearchRecord, kept_states, through_node
 export ForecastArchive, ArchivedForecast, ForecastError, ExpectedForecast
 export ReplannedForecast
 export forecast_route
@@ -51,7 +51,6 @@ include("geography.jl")
 include("weather.jl")
 include("era5.jl")
 include("routing.jl")
-include("planner.jl")
 include("forecast.jl")
 include("economics.jl")
 include("analysis.jl")

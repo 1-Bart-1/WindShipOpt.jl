@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * The grid of the router's first plan in one direction of a route. Nodes run stage after stage, `laterals` per stage;
+ * One outbound corridor of grids.json. Nodes run stage after stage, `laterals` per stage;
  * bit k of `edges` is the edge to row `lateral + k - reach` of the next stage.
  */
 export interface Grid {
   stages: number;
   laterals: number;
   reach: number;
-  /** distance between the rows [nmi] */
+  stage_spacing: number;
   lateral_spacing: number;
   lat: number[];
   lon: number[];
@@ -17,9 +17,9 @@ export interface Grid {
   edges: number[];
 }
 
-/** grids.json: the grids out and back of every route the run routes on, keyed by route name. */
+/** grids.json: the grid of every route the run routes on, keyed by route name. */
 export interface GridData {
-  grids: Record<string, { out: Grid; back: Grid }>;
+  grids: Record<string, Grid>;
 }
 
 /** Open water or unusable. */
@@ -46,6 +46,46 @@ export function edgesFrom(grid: Grid, node: number): Edge[] {
     result.push({ from: node, to });
   }
   return result;
+}
+
+/** The steps open from `node` to the next stage the ship reaches: forward on the way out, and on the way back, where the router sails the same grid from the port, the edges into `node` reversed. */
+export function optionsFrom(grid: Grid, node: number, direction: "out" | "back"): Edge[] {
+  if (direction === "out") return edgesFrom(grid, node);
+  const options: Edge[] = [];
+  const first = node - grid.laterals - grid.reach;
+  for (let from = Math.max(first, 0); from <= first + 2 * grid.reach && from < node; from++)
+    for (const edge of edgesFrom(grid, from))
+      if (edge.to === node) options.push({ from: node, to: from });
+  return options;
+}
+
+/** The open node of `grid` nearest the point at `lat` and `lon` [deg]. */
+export function nearestOpenNode(grid: Grid, lat: number, lon: number): number {
+  let nearest = -1;
+  let least = Infinity;
+  for (let node = 0; node < grid.kind.length; node++) {
+    if (kindOf(grid, node) !== "w") continue;
+    const distance = squaredDistance(grid, node, lat, lon);
+    if (distance < least) [least, nearest] = [distance, node];
+  }
+  return nearest;
+}
+
+/** Squared distance [deg²] from the point at `lat` and `lon` [deg] to `node`, its longitude shrunk to the latitude. */
+const squaredDistance = (grid: Grid, node: number, lat: number, lon: number) =>
+  (grid.lat[node] / 100 - lat) ** 2 + (Math.cos((lat * Math.PI) / 180) * (grid.lon[node] / 100 - lon)) ** 2;
+
+/** The node of each stage a track of `points`, longitude and latitude [deg], passes, in the order sailed: the open node of the stage nearest to the track. */
+export function trackNodes(grid: Grid, points: [number, number][]): number[] {
+  const best = new Map<number, { node: number; distance: number; point: number }>();
+  points.forEach(([lon, lat], point) => {
+    const node = nearestOpenNode(grid, lat, lon);
+    if (node < 0) return;
+    const stage = Math.floor(node / grid.laterals);
+    const distance = squaredDistance(grid, node, lat, lon);
+    if (distance < (best.get(stage)?.distance ?? Infinity)) best.set(stage, { node, distance, point });
+  });
+  return [...best.values()].sort((one, other) => one.point - other.point).map((entry) => entry.node);
 }
 
 /** Number of paths from each node with `seed` to every node downstream, over the stages from `first` to `last`. */

@@ -93,14 +93,12 @@ end
 """
     forecast_source(plan)
 
-What a case plans on: nothing where `plan` is false (perfect foresight), the real weather
-re-planned daily where it is `:replanned`, and where it is `:live` the control forecast
-weighing its wind error, re-planned daily and sailed live, choosing speed and kite hour by
-hour on the weather met.
+What a case plans on: nothing where `plan` is false (perfect foresight), and where it is
+`:live` the control forecast weighing its wind error, re-planned daily and sailed live,
+choosing speed and kite hour by hour on the weather met.
 """
 function forecast_source(plan)
     plan === false && return nothing
-    plan === :replanned && return ReplannedForecast(nothing)
     plan === :live || throw(ArgumentError("no forecast plan $plan"))
     return ReplannedForecast(expected_forecast(); live=true)
 end
@@ -662,7 +660,8 @@ function angle_sums(name, rig, area, departures)
     route_tables = RouteTable.(tables)
     sums, legs = Dict{Tuple{String, String}, NTuple{3, Float64}}(), []
     traced = map(departures) do departure
-        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly))
+        trip = out_and_back(route_tables, name, departure, (out_hourly, back_hourly);
+            searched=rig in site_rigs)
         isnothing(trip) && return nothing
         out_trace = LegTrace(first(tables), trip.out, weather, departure)
         back_trace = LegTrace(last(tables), trip.back, weather, trip.back_departure)
@@ -675,27 +674,31 @@ function angle_sums(name, rig, area, departures)
 end
 
 """
-    out_and_back(route_tables, name, departure, hourly)
+    out_and_back(route_tables, name, departure, hourly; searched=false)
 
-The legs `out` and `back` routed as the results on the outbound and return `route_tables` on
-the true weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at
-time costs `hourly` [USD/h] out and back, the time `back_departure` [h] the return leaves,
-and each leg's [`leg_plans`](@ref) as `out_plans` and `back_plans`. `nothing` if either leg
-fails.
+The legs `out` and `back` routed on the outbound and return `route_tables` on the true
+weather on route `name` from `departure` [h] and after the [`turnaround`](@ref), at time
+costs `hourly` [USD/h] out and back, and the time `back_departure` [h] the return leaves;
+where `searched`, also each leg's [`leg_search`](@ref) as `out_search` and `back_search`.
+`nothing` if either leg fails.
 """
-function out_and_back(route_tables, name, departure, hourly)
+function out_and_back(route_tables, name, departure, hourly; searched=false)
     out_corridor, back_corridor = corridors(name, corridor_scale())
-    out_passes, back_passes = PlanPass[], PlanPass[]
-    out = forecast_route(out_corridor, first(route_tables), weather, departure;
-        time_cost=first(hourly), passes=out_passes)
+    out_record, back_record = searched ? (SearchRecord(), SearchRecord()) :
+                              (nothing, nothing)
+    out = route(out_corridor, first(route_tables), weather, departure;
+        time_cost=first(hourly), record=out_record)
     isnothing(out) && return nothing
     back_departure = departure + turnaround(first(route_tables), out_corridor)
-    back = forecast_route(back_corridor, last(route_tables), weather, back_departure;
-        time_cost=last(hourly), passes=back_passes)
+    back = route(back_corridor, last(route_tables), weather, back_departure;
+        time_cost=last(hourly), record=back_record)
     isnothing(back) && return nothing
+    searched || return (; out, back, back_departure)
     return (; out, back, back_departure,
-        out_plans=leg_plans(out_passes, out, weather, departure),
-        back_plans=leg_plans(back_passes, back, weather, back_departure))
+        out_search=leg_search(out_record, out_corridor, out, weather, departure,
+            out_corridor),
+        back_search=leg_search(back_record, back_corridor, back, weather, back_departure,
+            out_corridor))
 end
 
 """
@@ -779,19 +782,17 @@ end
 """
     guadeloupe_passage(rig, area, departure)
 
-The passage ship with `area` [m^2] of `rig` routed out to Guadeloupe from `departure` [h] as
-the results: its `leg`, the leg's [`LegTrace`](@ref) `trace` and the [`PlanPass`](@ref)es
-`passes` that found it; `nothing` where the passage fails.
+The passage ship with `area` [m^2] of `rig` routed out to Guadeloupe from `departure` [h]:
+its `leg` and the leg's [`LegTrace`](@ref) `trace`; `nothing` where the passage fails.
 """
 function guadeloupe_passage(rig, area, departure)
     ship = Ship(passage_ship_design(rig, area), assumptions)
     table = PerformanceTable(ship, assumptions)
     hourly = first(WindShipOpt.leg_time_costs(ShipCosts(ship, assumptions), assumptions))
-    passes = PlanPass[]
-    leg = forecast_route(first(corridors(:caribbean, corridor_scale())), RouteTable(table),
-        weather, departure; time_cost=hourly, passes)
+    leg = route(first(corridors(:caribbean, corridor_scale())), table, weather, departure;
+        time_cost=hourly)
     isnothing(leg) && return nothing
-    return (; leg, trace=LegTrace(table, leg, weather, departure), passes)
+    return (; leg, trace=LegTrace(table, leg, weather, departure))
 end
 
 """
@@ -1291,30 +1292,11 @@ cheapest_row(table, class, route, drive, rig) = cheapest_row(table, "class" => c
     "route" => route, "drive" => drive, "rig" => rig)
 
 """
-Points by which the router understates the kite's cost saving against that of the rotors and
-of the wing sails, by route, as the full check of the planner extrapolates it; the same on
-either fuel. Dakar, which that check leaves out, takes the mean of the others.
+Points by which the router understates the kite's cost saving against a deck rig's: the
+kite's lead over the rotors at the results' grid against the converged grid, extrapolated
+on the development case, the same on either fuel
 """
-kite_gap_biases = let measured = Dict(
-        "rotors" => Dict("caribbean" => 1.1, "houston" => 3.1, "new_york" => 1.4,
-            "bilbao" => 1.4, "tubarao" => 0.3),
-        "wings" => Dict("caribbean" => 1.8, "houston" => 3.7, "new_york" => 2.9,
-            "bilbao" => 1.4, "tubarao" => 0.9))
-    Dict(rig => merge(biases, Dict("dakar" => mean(values(biases))))
-         for (rig, biases) in measured)
-end
-
-"""
-    kite_gap_bias(rig, cells, weights=ones(length(cells)))
-
-The [`kite_gap_biases`](@ref) [points] against `rig` of a mean over fleet `cells`
-weighted by `weights`. Of the rigs the check leaves out, the suction sails take the larger, that of the
-wing sails, and the others that of the rotors.
-"""
-function kite_gap_bias(rig, cells, weights=ones(length(cells)))
-    biases = kite_gap_biases[rig in ("wings", "suction") ? "wings" : "rotors"]
-    return sum(weights .* [biases[cell.route] for cell in cells]) / sum(weights)
-end
+kite_gap_bias = 1.6
 
 """
     lead_factor(n)
@@ -1328,14 +1310,15 @@ function lead_factor(n)
 end
 
 """
-    leads(rival, gap, (error, n), bias)
+    leads(rig, rival, gap, (error, n))
 
-Whether a rig saves clearly more than `rival` ("none" for no rig): its `gap` [points] of
+Whether `rig` saves clearly more than `rival` ("none" for no rig): its `gap` [points] of
 cost saving over it exceeds the `error` [points] of that gap over `n` departures times the
-[`lead_factor`](@ref), plus the [`kite_gap_bias`](@ref) `bias` where `rival` is the kite.
+[`lead_factor`](@ref), plus the [`kite_gap_bias`](@ref) where `rival` is the kite.
 """
-leads(rival, gap, (error, n), bias) =
-    gap > lead_factor(n) * error + (rival == "kite" ? bias : 0.0)
+function leads(rig, rival, gap, (error, n))
+    return gap > lead_factor(n) * error + (rival == "kite" ? kite_gap_bias : 0.0)
+end
 
 """
     departure_saving(cell, rig, departures)
@@ -1387,8 +1370,8 @@ where the best does not clearly save.
 """
 function fleet_leaders(savings, cells, weights=ones(length(cells)))
     best = argmax(rig -> savings[rig], keys(savings))
-    clear(rival) = leads(rival, savings[best] - get(savings, rival, 0.0),
-        gap_error(cells, weights, best, rival), kite_gap_bias(best, cells, weights))
+    clear(rival) = leads(best, rival, savings[best] - get(savings, rival, 0.0),
+        gap_error(cells, weights, best, rival))
     clear("none") || return String[]
     return [rig for rig in keys(savings) if rig == best || !clear(rig)]
 end
@@ -1944,9 +1927,9 @@ function forecast_error()
     return ForecastError(first(leads), table["wind_blend"])
 end
 
-"[`forecast_source`](@ref) of each plan of the paper's forecast result by its label: perfect
-foresight, by the search that plans on forecasts, and the plan sailed live"
-forecast_result_plans = ("false" => :replanned, "live" => :live)
+"plans of the paper's forecast result: perfect foresight, and the plan the results use,
+sailed live"
+forecast_result_plans = (false, :live)
 
 """
     forecast_result_data()
@@ -1962,9 +1945,8 @@ function forecast_result_data()
     cases, trips = [], []
     for departure in smoke_cut(paper_departures)
         step_cases = vec([trip_case(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...);
-                              forecast, rig, plan, departure)
-                          for (rig, area) in rigs,
-                              (plan, forecast) in forecast_result_plans])
+                              forecast=plan, rig, plan=string(plan), departure)
+                          for (rig, area) in rigs, plan in forecast_result_plans])
         append!(cases, step_cases)
         append!(trips, round_trips(step_cases, [departure]))
     end
@@ -1984,7 +1966,7 @@ function write_kept_shares(name, cases, trips)
         println(io, "rig,plan,kept,kept_error")
         for (rig, _) in reference_rigs
             all_saved = [plan_savings(cases, trips, rig, plan, smoke_cut(paper_departures))
-                         for plan in (:live, :replanned)]
+                         for plan in (:live, false)]
             usable = complete_departures(all_saved)
             saved, perfect = [saved[usable] for saved in all_saved]
             n = length(usable)
@@ -2934,8 +2916,7 @@ function pair_leads(trips, departures)
                        for (rig, row) in best)
         gain(rig) = savings[pair_rig] - savings[rig]
         spread(rig) = gap_error([(; departures=costs)], [1.0], pair_rig, rig)
-        clear(rig) = leads(rig, gain(rig), spread(rig),
-            kite_gap_bias(pair_rig, [(; route)]))
+        clear(rig) = leads(pair_rig, rig, gain(rig), spread(rig))
         rival = argmax(rig -> savings[rig], ("kite", "rotors"))
         error, n = spread(rival)
         (; ship, route, drive, rival, gain=gain(rival), error, n,
