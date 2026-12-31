@@ -2633,6 +2633,46 @@ end
     @test all(all(in.(round.track.rows, round.searched)) for round in rounds)
 end
 
+@testset "a route the first search found is kept where the searches near it find only more \
+          expensive ones" begin
+    kite_table, kite_hourly = forecast_kite_routing(800.0)
+    race = WindShipOpt.RelayRace(relay_corridor, kite_table, SyntheticWeather(), 24.0 * 61,
+        kite_hourly)
+    guess = 1.0
+    delay = WindShipOpt.evenly_priced(race, guess)
+    first = WindShipOpt.sailed_passage(race,
+        WindShipOpt.relay!(race, WindShipOpt.wide_lanes(relay_corridor), delay), delay)
+    near = WindShipOpt.settled_passage(race, first.track, delay)
+    @test first.leg.objective < near.leg.objective
+    @test WindShipOpt.settled_passage(race, guess).leg.objective == first.leg.objective
+end
+
+"Calm air over waves of `height` [m] against a ship heading west."
+struct HeadSea
+    height::Float64
+end
+WindShipOpt.wind(::HeadSea, lat, lon, time) = (0.0, 0.0)
+WindShipOpt.waves(sea::HeadSea, lat, lon, time) = (sea.height, 10.0, 3π / 2)
+
+@testset "a search with engine power in reserve keeps out of seas that take all of it" begin
+    highest_sea(most_load) = findlast(0.0:0.25:16.0) do height
+        race = WindShipOpt.RelayRace(relay_corridor, table, HeadSea(height), 0.0, hourly)
+        return !isnothing(WindShipOpt.relay!(race, WindShipOpt.wide_lanes(relay_corridor),
+            WindShipOpt.evenly_priced(race, 1.0); most_load))
+    end
+    @test 1 < highest_sea(0.5) < highest_sea(1.0) < length(0.0:0.25:16.0)
+end
+
+@testset "searches near a track take in the same width of sea on a finer grid" begin
+    for scale in (0.5, 0.25)
+        corridor, _ = route_corridors(:caribbean, north_atlantic_mask(); scale)
+        track_rows = fill(centre_index(corridor), size(corridor.lat, 1))
+        lanes = WindShipOpt.narrow_lanes(corridor, track_rows)
+        width = (length(lanes.rows[end ÷ 2]) - 1) * corridor.lateral_spacing
+        @test width ≈ 2WindShipOpt.BAND_WIDTH rtol = 0.1
+    end
+end
+
 @testset "a ship on a schedule that knows the weather arrives in time on less fuel, or as \
           early as it can" begin
     weather, departure = SyntheticWeather(), 24.0 * 31
