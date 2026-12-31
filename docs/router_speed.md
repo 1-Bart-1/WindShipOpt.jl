@@ -47,6 +47,29 @@ These passages run on a corridor a quarter as coarse as that of `route`, stages 
 
 A relay reads the weather only at the ends of an edge. On corridors with stages over 200 nmi apart, where that misjudges a kite by several per cent, `route` plans instead; on so few nodes it is quick.
 
+How far its passages are from the best ones was measured at commit 7c668118 on 12 random departures that no setting was chosen on, out and back to Guadeloupe, Houston and New York, 288 passages of the 140 m e-ammonia ship. The best passage is the cheapest of this search, the planner of `main` on the same performance tables, a harder search from 17 guesses on a grid twice as fine with random improvement of its two best tracks, improvement of `main`'s track and, for no rig, kite and rotors to Guadeloupe and Houston, the tracks of the separate search of #834. All are costed by one simulation that samples the weather along each edge twice as finely. The excess cost [%], mean and largest over 24 passages each, is a lower bound, since every search may miss the same passage:
+
+| Rig        | Guadeloupe | Houston    | New York   | `main`: Guadeloupe | Houston     | New York    |
+| ---------- | ---------: | ---------: | ---------: | -----------------: | ----------: | ----------: |
+| none       | 0.30 / 0.4 | 0.22 / 0.6 | 0.02 / 0.1 |         1.56 / 2.4 |  1.16 / 3.4 |  1.43 / 4.2 |
+| kite       | 1.10 / 4.0 | 2.16 / 6.2 | 1.04 / 3.5 |        5.13 / 24.1 | 7.19 / 31.5 | 8.43 / 57.7 |
+| wing sails | 0.48 / 2.9 | 0.39 / 1.9 | 0.37 / 2.9 |         1.63 / 5.0 |  1.97 / 8.5 |  2.24 / 8.1 |
+| rotors     | 1.26 / 6.1 | 1.36 / 4.1 | 0.49 / 2.5 |        3.92 / 10.6 | 3.85 / 12.2 | 2.82 / 12.7 |
+
+On the finer sampling six of `main`'s 288 passages, two without a rig and four with a kite, meet weather the engines cannot hold; they are left out. None of this search's do. The error of a saving, as the saving found less that of the best passages, with its standard error over the 12 departures [points]. As wing sails have no tracks from #834, the last two columns leave those out for every rig:
+
+| Route      | Kite         | Wing sails   | Rotors       | Kite less rotors | Kite less wings | Less rotors, same reference | Less wings, same reference |
+| ---------- | -----------: | -----------: | -----------: | ---------------: | --------------: | --------------------------: | -------------------------: |
+| Guadeloupe | −0.74 ± 0.18 | −0.16 ± 0.07 | −0.72 ± 0.16 |     −0.01 ± 0.22 |    −0.58 ± 0.22 |                −0.13 ± 0.07 |               −0.07 ± 0.09 |
+| Houston    | −1.39 ± 0.18 | −0.17 ± 0.06 | −0.94 ± 0.19 |     −0.45 ± 0.27 |    −1.22 ± 0.21 |                −0.19 ± 0.20 |               −0.37 ± 0.18 |
+| New York   | −0.74 ± 0.18 | −0.24 ± 0.13 | −0.34 ± 0.09 |     −0.40 ± 0.21 |    −0.49 ± 0.19 |                −0.40 ± 0.21 |               −0.49 ± 0.19 |
+
+So the search understates every rig's saving, the kite's most. On the 96 passages to Houston on departures that settings were chosen on, the mean excess is 0.29 % without a rig, 2.33 % with a kite, 0.67 % with wing sails and 1.68 % with rotors. There the coarser sampling hid a storm on three: two with wing sails that the engines cannot hold on the finer one, left out of that mean, and one with a kite that costs 13 % more on it than planned.
+
+More of the same search does not remove the rest. On the independent departures nine guesses cost 0.03 % more than thirteen. Settling the cheapest passage once more on a finer grid, on the Houston departures used for tuning, gained 0.15 % with a kite, 0.22 % with wing sails and 0.05 % with rotors, so it left the gap between kite and wing sails as it was and is not done.
+
+By `scripts/router_gate.jl` at the same commit, against a grid twice as fine and extrapolated from the two, every saving moves by less than 1.0 points, within the 3 allowed. One gap misses its limit of 1 point: kite less wing sails to New York, by −1.10, where one kite passage of the twelve departures moves by −5.1 points. That grid takes 3.2 times the processor time.
+
 What else was tried, on twelve passages of the development case with stages 45 nmi apart, scored by the same simulation as the excess cost [%] over the best passage then known (three starts for the relay and the bending, before the final sailing kept several arrivals):
 
 | Search                                              | No rig | Kite | Rotors | ms a leg, kite |
