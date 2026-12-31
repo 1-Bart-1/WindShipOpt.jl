@@ -2873,6 +2873,21 @@ end
     @test first(waited.held) > 0
 end
 
+@testset "a ship outruns a gale that would stop it at any less hurried speed" begin
+    corridor, weather, departure = relay_corridor, SyntheticWeather(), 24.0 * 31
+    stage = 10
+    race = WindShipOpt.RelayRace(corridor, table, weather, departure, hourly)
+    reached(guess) = first(WindShipOpt.guessed_passages(race, guess)).track.hours[stage]
+    gale_from = (reached(last(WindShipOpt.HOUR_GUESSES)) +
+                 reached(last(WindShipOpt.OUTRUNNING_GUESSES))) / 2
+    rows = filter(row -> corridor.water[stage, row], axes(corridor.lat, 2))
+    places = [(corridor.lat[stage, row], corridor.lon[stage, row]) for row in rows]
+    gale = PassingGale(weather, places, departure + gale_from, departure + gale_from + 200)
+    leg = forecast_route(corridor, table, gale, departure; time_cost=hourly)
+    @test first(leg.held) == 0
+    @test leg.path[stage][3] <= gale_from
+end
+
 @testset "a ship that knows the weather waits in port for as long as a gale lets no passage \
           through" begin
     departure, held = 24.0 * 31, 4WindShipOpt.LONGEST_HOLD / 3

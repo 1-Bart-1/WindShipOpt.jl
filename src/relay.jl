@@ -776,6 +776,9 @@ starts from: a hurried ship and a patient one meet other weather
 """
 const HOUR_GUESSES = Tuple(2.0 .^ (-2:0.5:2))
 
+"guesses [-] added where a storm stops one of `HOUR_GUESSES`: a ship may outrun it"
+const OUTRUNNING_GUESSES = Tuple(2.0 .^ (2.5:0.5:3))
+
 "rounds in a row without a cheaper passage after which a route has settled"
 const IDLE_ROUNDS = 2
 
@@ -835,16 +838,18 @@ end
 
 Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` on the known
 `weather` from `departure` [h], as a [`Leg`](@ref): the cheapest of the
-[`guessed_passages`](@ref) from `HOUR_GUESSES`, `nothing` where none leaves port at
-`departure`; and whether the weather stopped any of their first searches. With a finite
-`arrival_by` [h] the hour is worth what brings the ship in by then, or as early as it can. A
-vector `rounds` receives a [`SearchRound`](@ref) per search from the guesses.
+[`guessed_passages`](@ref) from `HOUR_GUESSES`, and from `OUTRUNNING_GUESSES` where the
+weather stopped a first search of those, `nothing` where none leaves port at `departure`;
+and whether it stopped any. With a finite `arrival_by` [h] the hour is worth what brings the
+ship in by then, or as early as it can. A vector `rounds` receives a [`SearchRound`](@ref)
+per search from the guesses.
 """
 function relay_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
     race = RelayRace(corridor, table, weather, departure, time_cost)
     best, stopped = nothing, false
-    for guess in HOUR_GUESSES
+    for guess in (HOUR_GUESSES..., OUTRUNNING_GUESSES...)
+        guess in OUTRUNNING_GUESSES && !stopped && break
         first, settled = guessed_passages(race, guess, rounds)
         stopped |= !isfinite(passage_cost(first))
         best = argmin(passage_cost, (best, first, settled))
