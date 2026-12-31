@@ -774,7 +774,7 @@ sailed_track(leg::Leg, track) = (; track.rows, hours=[point[3] for point in leg.
 guesses of what an hour is worth over the ship's time cost [-] that [`relay_route`](@ref)
 starts from: a hurried ship and a patient one meet other weather
 """
-const HOUR_GUESSES = (0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+const HOUR_GUESSES = Tuple(2.0 .^ (-2:0.5:2))
 
 "rounds in a row without a cheaper passage after which a route has settled"
 const IDLE_ROUNDS = 2
@@ -835,10 +835,10 @@ end
 
 Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` on the known
 `weather` from `departure` [h], as a [`Leg`](@ref): the cheapest of the
-[`guessed_passages`](@ref) from `HOUR_GUESSES`, `nothing` where none leaves port at `departure`; and whether the
-weather stopped any of their first searches. With a finite `arrival_by` [h] the hour is
-worth what brings the ship in by then, or as early as it can. A vector `rounds` receives a
-[`SearchRound`](@ref) per search from the guesses.
+[`guessed_passages`](@ref) from `HOUR_GUESSES`, `nothing` where none leaves port at
+`departure`; and whether the weather stopped any of their first searches. With a finite
+`arrival_by` [h] the hour is worth what brings the ship in by then, or as early as it can. A
+vector `rounds` receives a [`SearchRound`](@ref) per search from the guesses.
 """
 function relay_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)

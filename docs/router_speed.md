@@ -12,12 +12,12 @@ Building a table shares what its cells have in common. The resistance coefficien
 
 Every result but those on forecasts lets the ship know the weather of its whole passage. Such a passage needs no re-planning, and `src/relay.jl` finds it without the time bins of `route`. At every point it keeps the one passage that is cheapest so far plus still to come, one with the kite up and one with it down. The cost still to come depends on the hour of arrival, and what an hour later adds to it, the cost of lateness, is what the search guesses and then measures:
 
-1. **Guess.** An hour is worth an eighth, a quarter, half, one, two, four or eight times the ship's time cost (`HOUR_GUESSES`). Each guess is followed through on its own and the cheapest passage wins.
+1. **Guess.** An hour is worth between a quarter and four times the ship's time cost, in nine guesses each 1.4 times the last (`HOUR_GUESSES`). Each guess is followed through on its own and the cheapest passage wins.
 2. **Search** (`relay!`). Stage by stage, each node keeps one passage per kite state with its own clock and reads the weather once, at the hour that passage arrives. Sixteen speeds are priced together from tables in single precision, and each course through the node takes its cheapest speed; one the engines cannot quite hold is replaced by the one that uses all their power. The first search covers the whole corridor on every fifth row and hops of two stages, later ones every row and stage within 34 nmi of the last track.
 3. **Sail** (`sail_track`). The track is sailed in the simulation that prices every leg (`sail_edge!` and `kite_passage`), which chooses the speed on each edge and when the kite flies. It keeps seven arrivals an hour apart per stage and kite state.
 4. **Measure** (`lateness_costs`). Along the track as sailed, what the edges ahead would cost more eight hours later than eight hours earlier gives the cost of lateness at every stage. The next search uses the mean of this and the last value. Steps 2 to 4 repeat until two rounds find nothing cheaper.
 
-A liner's hour is worth what brings it in on time, found by bisection. A gale at departure holds the ship in port six hours at a time.
+A liner's hour is worth what brings it in on time, found by bisection.
 
 What each part is worth, as the mean cost over the best passage known on the development passages with a kite and with rotors [%], each pair of columns from one comparison:
 
@@ -28,9 +28,18 @@ What each part is worth, as the mean cost over the best passage known on the dev
 | several arrivals per stage in the sailing   |       2.00 |   1.14 |          5.58 |   1.65 |
 | a second round without a gain before ending |       1.10 |   0.66 |          1.47 |   1.10 |
 
-The number of guesses, with the same measure: one 3.26 and 2.83, three 1.73 and 0.95, five 1.10 and 0.66, seven 0.98 and 0.38, nine 0.71 and 0.34. Restarts around the best passage, a parabola through the costs of three speeds, a limit on the cost of lateness and three prices of an hour in the sailing changed nothing measurable, so the search has none of them.
+The guesses, against the cheapest of thirteen from an eighth to eight, on 141 passages through the year, mean excess [%] and the search time over that of the first row:
 
-Storms are where a passage is most easily lost, and two parts are there for them. The track of the first search is itself a candidate, since the searches near it can end in weather no speed gets through: over 24 passages to New York through the year this lowered the kite's largest excess from 11.6 to 1.2 %. Where the first search gets stuck, or its track cannot be sailed, it is made once more with a tenth of the engines' power in reserve (`FIRST_LOADS`): without a rig the mean excess to New York fell from 0.48 to 0.08 % and the largest from 9.5 to 2.0 %, with the other rigs and Houston unchanged. Neither takes measurably more time.
+| Guesses                    | Kite, Houston | Guadeloupe | New York | Rotors, Houston | Guadeloupe | Time |
+| -------------------------- | ------------: | ---------: | -------: | --------------: | ---------: | ---: |
+| 7, 1/8 to 8, doubling      |          0.67 |       0.41 |     0.23 |            0.47 |       0.30 | 1.00 |
+| 7, 0.35 to 2.8, 1.4 apart  |          0.39 |       0.21 |     0.22 |            0.16 |       0.13 | 0.93 |
+| 9, 1/4 to 4, 1.4 apart     |          0.22 |       0.09 |     0.04 |            0.06 |       0.04 | 1.22 |
+| 11, 0.18 to 5.7, 1.4 apart |          0.02 |       0.08 |     0.01 |            0.00 |       0.04 | 1.54 |
+
+Guesses close together are worth more than a wide range, and the nine are used. Following only the best four of them after one round takes 0.78 of the time of the first row, at 0.26 to 0.41 % on each of these; the search does without that extra rule. Restarts around the best passage, a parabola through the costs of three speeds, a limit on the cost of lateness and three prices of an hour in the sailing changed nothing measurable, so the search has none of them.
+
+Storms are where a passage is most easily lost, and two parts are there for them. The track of the first search is itself a candidate, since the searches near it can end in weather no speed gets through: over 24 passages to New York through the year this lowered the kite's largest excess from 11.6 to 1.2 %. And while a storm stops the first search of any guess, or makes its track impossible to sail, the ship also considers leaving six hours later, up to three days, and takes the cheapest of these departures. On 240 passages to New York and Houston, a search that waited only where no guess reached port cost up to 50 % more with rotors, 16 % with a kite, 10 % without a rig and 5 % with wing sails; the largest excess left against the best passage found on them is 1.3 %. Where no search is stopped, free choice of the departure within two days gained 0.0 to 0.1 % on 15 passages, so none is made there. On those two stormiest routes the waiting takes 1.6 times the search time. Steps of twelve hours take 1.27 times but miss up to 3.6 %.
 
 The width searched near a track is a distance and not a number of rows, so that a finer grid searches the same sea. With twelve rows at any spacing, a grid twice as fine cost up to 6 % more on single passages.
 
