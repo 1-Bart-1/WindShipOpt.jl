@@ -779,6 +779,12 @@ const HOUR_GUESSES = Tuple(2.0 .^ (-2:0.5:2))
 "guesses [-] added where a storm stops one of `HOUR_GUESSES`: a ship may outrun it"
 const OUTRUNNING_GUESSES = Tuple(2.0 .^ (2.5:0.5:3))
 
+"""
+guesses [-] halfway between those, added at the departure a ship chooses in a storm, where
+passages that differ little at first end far apart
+"""
+const CLOSER_GUESSES = Tuple(2.0 .^ (-1.75:0.5:2.75))
+
 "rounds in a row without a cheaper passage after which a route has settled"
 const IDLE_ROUNDS = 2
 
@@ -834,22 +840,23 @@ end
 
 """
     relay_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
-                rounds=nothing)
+                rounds=nothing, guesses=HOUR_GUESSES, if_stopped=OUTRUNNING_GUESSES)
 
 Cheapest passage of the [`RouteTable`](@ref) `table`'s ship through `corridor` on the known
 `weather` from `departure` [h], as a [`Leg`](@ref): the cheapest of the
-[`guessed_passages`](@ref) from `HOUR_GUESSES`, and from `OUTRUNNING_GUESSES` where the
+[`guessed_passages`](@ref) from `guesses`, and from the guesses `if_stopped` where the
 weather stopped a first search of those, `nothing` where none leaves port at `departure`;
 and whether it stopped any. With a finite `arrival_by` [h] the hour is worth what brings the
 ship in by then, or as early as it can. A vector `rounds` receives a [`SearchRound`](@ref)
 per search from the guesses.
 """
 function relay_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
-        arrival_by=Inf, rounds=nothing)
+        arrival_by=Inf, rounds=nothing, guesses=HOUR_GUESSES,
+        if_stopped=OUTRUNNING_GUESSES)
     race = RelayRace(corridor, table, weather, departure, time_cost)
     best, stopped = nothing, false
-    for guess in (HOUR_GUESSES..., OUTRUNNING_GUESSES...)
-        guess in OUTRUNNING_GUESSES && !stopped && break
+    for guess in (guesses..., if_stopped...)
+        guess in if_stopped && !stopped && break
         first, settled = guessed_passages(race, guess, rounds)
         stopped |= !isfinite(passage_cost(first))
         best = argmin(passage_cost, (best, first, settled))
@@ -936,14 +943,15 @@ const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
 The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
 corridor of stages over `WIDEST_RELAY_STAGES` apart. While the weather stops a search, the
 ship may also wait in port, kite down on its hotel load, `FORECAST_INTERVAL` at a time up to
-`LONGEST_HOLD`, and the best of these departures is sailed. Where none gets through it waits
-on for the first that does, `nothing` where none leaves within `MAX_LEG_HOURS`. A vector
-`rounds` receives the [`SearchRound`](@ref)s of the relays.
+`LONGEST_HOLD`, and the best of these departures is relayed again from `CLOSER_GUESSES` and
+sailed. Where none gets through it waits on for the first that does, `nothing` where none
+leaves within `MAX_LEG_HOURS`. A vector `rounds` receives the [`SearchRound`](@ref)s of the
+relays.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
     relayed = maximum(diff(corridor.along_centre)) <= WIDEST_RELAY_STAGES
-    best = nothing
+    best, storm = nothing, false
     for held in 0.0:FORECAST_INTERVAL:MAX_LEG_HOURS
         held > LONGEST_HOLD && !isnothing(best) && break
         start, due = departure + held, arrival_by - held
@@ -954,13 +962,25 @@ function known_route(corridor::Corridor, table::RouteTable, weather, departure; 
             leg = route(corridor, table, weather, start; time_cost, arrival_by=due)
             stopped = isnothing(leg)
         end
-        if !isnothing(leg)
-            leg = after_hold(leg, held, table, time_cost)
-            best = isnothing(best) ? leg : punctual(best, leg, arrival_by, time_cost)
-        end
+        best = better_departure(best, leg, held, table, arrival_by, time_cost)
         stopped || break
+        storm = true
     end
-    return best
+    storm && relayed && !isnothing(best) || return best
+    held = first(best.held)
+    leg, _ = relay_route(corridor, table, weather, departure + held; time_cost,
+        arrival_by=arrival_by - held, rounds, guesses=CLOSER_GUESSES, if_stopped=())
+    return better_departure(best, leg, held, table, arrival_by, time_cost)
+end
+
+"""
+The [`punctual`](@ref) one of the passages `best` and `leg` after `held` hours in port, either
+of them `nothing` where there is none.
+"""
+better_departure(best, ::Nothing, held, table, arrival_by, time_cost) = best
+function better_departure(best, leg::Leg, held, table, arrival_by, time_cost)
+    waited = after_hold(leg, held, table, time_cost)
+    return isnothing(best) ? waited : punctual(best, waited, arrival_by, time_cost)
 end
 
 "`leg` after `held` hours in port on the hotel load of the ship of `table`"

@@ -2888,6 +2888,27 @@ end
     @test leg.path[stage][3] <= gale_from
 end
 
+@testset "a ship in a storm also searches its departure from the guesses in between" begin
+    corridor, departure = relay_corridor, 24.0 * 31
+    searched(weather) = (rounds = WindShipOpt.SearchRound[];
+        leg = forecast_route(corridor, table, weather, departure; time_cost=hourly, rounds);
+        (leg, rounds))
+    closer(rounds) = filter(round -> round.guess in WindShipOpt.CLOSER_GUESSES, rounds)
+    calm, rounds = searched(SyntheticWeather())
+    @test isempty(closer(rounds))
+    leg, rounds = searched(GaleWeather(SyntheticWeather(), departure + 10.0))
+    @test unique(round.guess for round in closer(rounds)) ==
+          collect(WindShipOpt.CLOSER_GUESSES)
+    @test all(==(departure + first(leg.held)), round.departure for round in closer(rounds))
+    @test first(leg.held) == 12
+    race = WindShipOpt.RelayRace(corridor, table, SyntheticWeather(), departure + 12, hourly)
+    in_between = minimum(WindShipOpt.CLOSER_GUESSES) do guess
+        minimum(WindShipOpt.passage_cost, WindShipOpt.guessed_passages(race, guess))
+    end
+    held = WindShipOpt.after_hold(calm, 12.0, table, hourly).objective - calm.objective
+    @test leg.objective <= in_between + held + 1e-6
+end
+
 @testset "a ship that knows the weather waits in port for as long as a gale lets no passage \
           through" begin
     departure, held = 24.0 * 31, 4WindShipOpt.LONGEST_HOLD / 3
@@ -2896,7 +2917,9 @@ end
     gale = GaleWeather(SyntheticWeather(), departure + held)
     waited, after = sail(gale, departure), sail(gale, departure + held)
     @test first(waited.held) == held
-    @test waited.duration ≈ after.duration + held
+    late = WindShipOpt.after_hold(after, held, table, hourly).objective
+    @test waited.objective <= late
+    @test waited.objective ≈ late rtol = 0.005
     @test isnothing(sail(GaleWeather(SyntheticWeather(), Inf), departure))
 end
 
