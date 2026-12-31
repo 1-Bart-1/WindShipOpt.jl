@@ -813,8 +813,8 @@ struct SearchRound
 end
 
 """
-A passage as sailed, `nothing` where its track cannot be, the [`Track`](@ref) then, as sailed
-where it was, and the costs of lateness [USD/h] it was found and sailed with.
+A passage as sailed, `nothing` where its track cannot be, the [`Track`](@ref) then, as
+sailed where it was, and the costs of lateness [USD/h] it was found and sailed with.
 """
 const Passage = @NamedTuple begin
     leg::Union{Leg, Nothing}
