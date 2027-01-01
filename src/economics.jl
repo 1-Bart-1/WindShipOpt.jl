@@ -1169,13 +1169,12 @@ function state_passages(routing::StateRouting, outbound, inbound, weather, depar
         forecast; schedule=(Inf, Inf))
     legs = route_round_trip(routing.tables, outbound, inbound, weather, departure,
         routing.turnaround, routing.hourly, forecast; schedule)
-    return isnothing(legs) ? nothing : Passages(legs...)
+    isnothing(legs) && return nothing
+    out, back = legs
+    return Passages(out.fuel_energy + back.fuel_energy, out.duration, back.duration,
+        out.flight_hours + back.flight_hours, out.launches + back.launches,
+        out.forced_landings + back.forced_landings, max(out.fuel_energy, back.fuel_energy))
 end
-
-"`Passages` of the outbound [`Leg`](@ref) `out` and the return `back`"
-Passages(out::Leg, back::Leg) = Passages(out.fuel_energy + back.fuel_energy, out.duration,
-    back.duration, out.flight_hours + back.flight_hours, out.launches + back.launches,
-    out.forced_landings + back.forced_landings, max(out.fuel_energy, back.fuel_energy))
 
 """
     DepartureRouting(ship, outbound, assumptions; held_knots=nothing,
@@ -1214,30 +1213,15 @@ function DepartureRouting(ship::Ship, outbound, assumptions; held_knots=nothing,
 end
 
 """
-    SailedDeparture
+    departure_passages(routing, outbound, inbound, weather, departure; forecast=nothing)
 
-The round trip from one departure in each service state of a [`DepartureRouting`](@ref), and
-the legs another rig sails again ([`resailed_departure`](@ref)).
+[`Passages`](@ref) of the round trip from `departure` [h] in each service state of the
+[`DepartureRouting`](@ref) `routing`, `nothing` for a state it does not route, keeping its
+liner schedule where it has one; `nothing` if any passage is infeasible. With a
+[`ForecastArchive`](@ref) `forecast` the router re-plans daily on its forecasts.
 """
-struct SailedDeparture
-    "passages of each service state, `nothing` for a state not routed"
-    passages::Vector{Union{Nothing, Passages}}
-    "outbound and return [`Leg`](@ref) of each service state, `nothing` for one not routed"
-    legs::Vector{Union{Nothing, NTuple{2, Leg}}}
-    "times out and back the ship arrives by [h], `Inf` without a schedule to keep"
-    schedule::NTuple{2, Float64}
-end
-
-"""
-    sailed_departure(routing, outbound, inbound, weather, departure; forecast=nothing)
-
-[`SailedDeparture`](@ref) of the round trip from `departure` [h] in each service state of
-the [`DepartureRouting`](@ref) `routing`, keeping its liner schedule where it has one;
-`nothing` if any passage is infeasible. With a [`ForecastArchive`](@ref) `forecast` the
-router re-plans daily on its forecasts.
-"""
-function sailed_departure(routing::DepartureRouting, outbound, inbound, weather, departure;
-        forecast=nothing)
+function departure_passages(routing::DepartureRouting, outbound, inbound, weather,
+        departure; forecast=nothing)
     schedule = (Inf, Inf)
     if !isnothing(routing.schedule)
         kept = state_passages(routing.schedule, outbound, inbound, weather, departure,
@@ -1245,60 +1229,15 @@ function sailed_departure(routing::DepartureRouting, outbound, inbound, weather,
         isnothing(kept) && return nothing
         schedule = (kept.out_hours, kept.back_hours)
     end
-    return each_state(routing, schedule) do state, _
-        route_round_trip(state.tables, outbound, inbound, weather, departure,
-            state.turnaround, state.hourly, forecast; schedule)
+    passages = Union{Nothing, Passages}[]
+    for state in routing.states
+        isnothing(state) && (push!(passages, nothing); continue)
+        passage = state_passages(state, outbound, inbound, weather, departure, forecast;
+            schedule)
+        isnothing(passage) && return nothing
+        push!(passages, passage)
     end
-end
-
-"""
-    resailed_departure(routing, sailed, outbound, inbound, weather, departure)
-
-[`SailedDeparture`](@ref) of the round trip from `departure` [h] by the
-[`DepartureRouting`](@ref) `routing`, each leg a [`resailed_leg`](@ref) of that of
-`sailed`, another rig's from that departure, arriving by its times. `nothing` if any
-passage is infeasible.
-"""
-function resailed_departure(routing::DepartureRouting, sailed::SailedDeparture, outbound,
-        inbound, weather, departure)
-    return each_state(routing, sailed.schedule) do state, k
-        legs = map(sailed.legs[k], (outbound, inbound), state.tables, state.hourly,
-            (departure, departure + state.turnaround),
-            sailed.schedule) do leg, corridor, table, time_cost, leaves, arrival_by
-            resailed_leg(leg, corridor, table, weather, leaves; time_cost, arrival_by)
-        end
-        any(isnothing, legs) ? nothing : legs
-    end
-end
-
-"""
-    each_state(sail, routing, schedule)
-
-[`SailedDeparture`](@ref) keeping `schedule`, from the outbound and return [`Leg`](@ref)
-that `sail(state, k)` gives for each [`StateRouting`](@ref) `state` of `routing`, the
-`k`th; `nothing` once it gives `nothing`.
-"""
-function each_state(sail, routing::DepartureRouting, schedule)
-    passages, sailed = [], []
-    for (k, state) in enumerate(routing.states)
-        legs = isnothing(state) ? nothing : sail(state, k)
-        isnothing(legs) && !isnothing(state) && return nothing
-        push!(passages, isnothing(state) ? nothing : Passages(legs...))
-        push!(sailed, legs)
-    end
-    return SailedDeparture(passages, sailed, schedule)
-end
-
-"""
-    departure_passages(routing, outbound, inbound, weather, departure; forecast=nothing)
-
-[`Passages`](@ref) of each service state of the [`sailed_departure`](@ref), `nothing` for a
-state not routed; `nothing` if any passage is infeasible.
-"""
-function departure_passages(routing::DepartureRouting, outbound, inbound, weather,
-        departure; forecast=nothing)
-    sailed = sailed_departure(routing, outbound, inbound, weather, departure; forecast)
-    return isnothing(sailed) ? nothing : sailed.passages
+    return passages
 end
 
 """
