@@ -6359,12 +6359,13 @@ end
 @testset "a kite routed at half its canopy life costs no more than its route at the \
           full life costed at half" begin
     shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
-    departure = [24.0 * 241]
-    found = round_trip(Ship(kite_design, assumptions; route=:caribbean), corridors...,
-        SyntheticWeather(), departure, assumptions)
-    again = round_trip(Ship(kite_design, shorter; route=:caribbean), corridors...,
-        SyntheticWeather(), departure, shorter)
-    case = (; design=kite_design, assumptions=shorter, route=:caribbean, corridors)
+    departures = 24.0 .* [31, 121, 241, 301]
+    found = round_trip(Ship(kite_design, assumptions; route=:caribbean), smoke_corridors...,
+        SyntheticWeather(), departures, assumptions)
+    again = round_trip(Ship(kite_design, shorter; route=:caribbean), smoke_corridors...,
+        SyntheticWeather(), departures, shorter)
+    case = (; design=kite_design, assumptions=shorter, route=:caribbean,
+        corridors=smoke_corridors)
     @test again.cost_per_tonne_km <= PaperData.changed_cost(case, found)
 end
 
