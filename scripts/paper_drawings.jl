@@ -521,7 +521,7 @@ draw_plan_rig(io, rig::KiteRig, ship, conditions) = nothing
 
 function draw_plan_rig(io, rig::WingRig, ship, (speed, wind, angle))
     chord = rig.area / rig.height
-    _, _, apparent = WindShipOpt.centre_wind(rig, ship.env, wind, angle, speed)
+    apparent = WindShipOpt.rig_wind(rig, ship.env, wind, angle, speed).angle
     for (position, offset) in WindShipOpt.unit_positions(rig, ship.hull, assumptions)
         @printf(io, "\\pic[rotate=%.2f] at (%.2f,%.2f) {wing above=%.2f};\n",
             rad2deg(apparent), position, -offset, chord)

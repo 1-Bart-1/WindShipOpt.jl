@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# The search for the cheapest size of a rig: which sizes to route first, what the ship would
-# do with the sizes not routed, and which to route next, until the cheapest is confirmed.
+# The search for the cheapest size of a rig: route a size, find the cheapest size on its
+# tracks by sailing them with others, route that, until the cheapest is one already routed.
 # Included by paper.jl.
 
 """
@@ -23,24 +23,6 @@ end
 Index of the area of `grid` nearest `area` [m^2] on a log scale.
 """
 nearest_step(grid, area) = argmin(abs.(log.(grid ./ area)))
-
-"""
-    start_sizes(grid)
-
-Areas [m^2] of `grid` a size search routes first: half and 70 % of the way up its steps.
-"""
-start_sizes(grid) =
-    grid[unique(round(Int, 1 + share * (length(grid) - 1)) for share in (0.5, 0.7))]
-
-"""
-    neighbour_sizes(area, grid)
-
-The area [m^2] of `grid` nearest `area` and its neighbours.
-"""
-function neighbour_sizes(area, grid)
-    centre = nearest_step(grid, area)
-    return grid[max(centre - 1, 1):min(centre + 1, length(grid))]
-end
 
 """
     passages_at(area, routed)
@@ -67,24 +49,24 @@ passages_between(from, to, share) = WindShipOpt.Passages(
     predicted_costs(tried, bare, grid, prices)
 
 Cost of every area of `grid` from the round trips `tried`, by step of `grid`: what
-`prices[step]` gives for its [`passages_at`](@ref) through the sizes routed and `bare`, the
-(area, passages) known before the search. Exact at a size routed; `Inf` from the smallest
-size that could not be routed, `nothing` in `tried`, upwards.
+`prices[step]` gives for its [`passages_at`](@ref) through the sizes tried and `bare`, the
+(area, passages) known before the search. Exact at a size tried; `Inf` from the smallest
+size that could not sail, `nothing` in `tried`, upwards.
 """
 function predicted_costs(tried, bare, grid, prices)
-    routed = sort([bare; [(grid[step], trip.passages) for (step, trip) in tried
-                          if !isnothing(trip)]]; by=first)
-    isempty(routed) && return fill(Inf, length(grid))
+    known = sort([bare; [(grid[step], trip.passages) for (step, trip) in tried
+                         if !isnothing(trip)]]; by=first)
+    isempty(known) && return fill(Inf, length(grid))
     failed = minimum((step for (step, trip) in tried if isnothing(trip));
         init=length(grid) + 1)
-    return [step < failed ? prices[step](passages_at(grid[step], routed)) : Inf
+    return [step < failed ? prices[step](passages_at(grid[step], known)) : Inf
             for step in eachindex(grid)]
 end
 
 """
     next_steps(cost, tried)
 
-Steps to route next, from the `cost` of every step ([`predicted_costs`](@ref)) and the steps
+Steps to try next, from the `cost` of every step ([`predicted_costs`](@ref)) and the steps
 `tried`: the cheapest, or where it is tried those of its neighbours that are not. None once
 the cheapest is confirmed between its neighbours, or where no step has a finite cost.
 """
@@ -94,4 +76,39 @@ function next_steps(cost, tried)
     best in tried || return [best]
     return [step for step in (best - 1, best + 1)
             if step in eachindex(cost) && step ∉ tried]
+end
+
+"cost [USD/tkm] of a round trip, `Inf` where it is `nothing`"
+trip_cost(trip) = isnothing(trip) ? Inf : trip.cost_per_tonne_km
+
+"the step of the cheapest of the round trips `routed` by step, the smallest of equals"
+cheapest_step(routed) = argmin(step -> trip_cost(routed[step]), sort(collect(keys(routed))))
+
+"""
+    next_sails(routed, resailed, bare, grid, prices)
+
+What a size search sails next: the `steps` of `grid` on the tracks of the step `source`, or
+routed anew where that is `nothing`; no steps once the cheapest size is routed.
+
+`routed` holds the round trips of the steps routed and `resailed[source]` those of steps on
+the tracks of `source`, `bare` and `prices` as for [`predicted_costs`](@ref). The tracks are
+those of the cheapest size routed, sailed first with that size, its neighbours and the
+largest, which tells whether the cost falls again far from it, and then with the [`next_steps`](@ref) until the cheapest size on them is confirmed, which is routed
+unless it already is. Costs on the tracks compare only with each other, as sailing them
+again refines them a little. Where no size routed could sail, one half as many steps up is
+next.
+"""
+function next_sails(routed, resailed, bare, grid, prices)
+    source = cheapest_step(routed)
+    isnothing(routed[source]) && return (; source=nothing,
+        steps=source == 1 ? Int[] : [source ÷ 2])
+    sailed = get(resailed, source, Dict{Int, Any}())
+    isempty(sailed) && return (; source, steps=intersect(eachindex(grid),
+        [source - 1, source, source + 1, lastindex(grid)]))
+    failed = filter(((_, trip),) -> isnothing(trip), routed)
+    cost = predicted_costs(merge(sailed, failed), bare, grid, prices)
+    steps = next_steps(cost, keys(sailed))
+    isempty(steps) || return (; source, steps)
+    cheapest = argmin(cost)
+    return (; source=nothing, steps=haskey(routed, cheapest) ? Int[] : [cheapest])
 end

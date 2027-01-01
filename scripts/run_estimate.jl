@@ -170,8 +170,8 @@ routing_cores(settings) = settings["jobs"] == 1 ? settings["run_cores"] :
 Print what a final and a draft run take in core hours on this machine and in days on the
 cluster's jobs of cluster.toml, on one of those jobs alone, and on `box_cores` cores here,
 from the cases of the [`counted_run`](@ref) of the draft runs and [`trip_costs`](@ref): the
-class study at the class sample, the forecast result at the mean of its plan sailed live and
-with perfect foresight, every other step between the development and the class sample.
+class study at the class sample, the forecast result at its plan sailed live, every other
+step between the development and the class sample.
 """
 function print_estimate(; box_cores=20)
     directory, record = counted_run(fidelity_runs(:draft))
@@ -181,7 +181,7 @@ function print_estimate(; box_cores=20)
         costs["processor"], ": ", cost_line(costs))
     cost(sample) = weighted_cost(costs, sample)
     between = extrema(cost.(("class", "development")))
-    forecast = (cost("live") + cost("development")) / 2
+    forecast = cost("live")
     for fidelity in (:final, :draft)
         @printf("\n%s run\n%-20s %8s %12s %12s\n", fidelity, "step", "cases",
             "departures", "core hours")

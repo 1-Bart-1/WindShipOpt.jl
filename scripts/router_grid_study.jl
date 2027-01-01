@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Error and run time of the planner per fidelity, on the gate's development cases:
+# Error and run time of the planner on forecasts per fidelity, on the gate's development
+# cases:
 #
 #   julia +1.13 --project=. -t auto scripts/router_grid_study.jl <out_dir> [entry...]
 #   julia +1.13 --project=. -t auto scripts/router_grid_study.jl --table <out_dir> <entry>
@@ -58,11 +59,13 @@ STUDY = Dict("base" => planner_fidelity(),
     run_study(out_dir, names=keys(STUDY))
 
 Route the e-ammonia development cases of each entry of `STUDY` in `names` into
-`out_dir`/<name>.
+`out_dir`/<name>, with the planner on forecasts re-planning on the true weather, as the
+search on known weather has none of its settings.
 """
 function run_study(out_dir, names=keys(STUDY))
     for name in names
-        gate_trips(joinpath(out_dir, name), development_cases(:ammonia), STUDY[name])
+        gate_trips(joinpath(out_dir, name), development_cases(:ammonia), STUDY[name];
+            forecast=WindShipOpt.ReplannedForecast(nothing))
         empty!(WindShipOpt.FREE_WORKSPACES)
         GC.gc()
         println(name, " done")

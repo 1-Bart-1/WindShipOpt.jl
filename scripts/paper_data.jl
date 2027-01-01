@@ -13,15 +13,17 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
-    corridor_scale()
+    corridor_scale(forecast=true)
 
-Scale of the corridors the run in use routes its passages on: four times coarser in a
-smoke run, which tries code rather than computing results.
+Scale of the corridors the run in use routes its passages on: `KNOWN_WEATHER_SCALE` where
+`forecast` is false, else 1, and 4 in a smoke run, which tries code rather than computing
+results.
 """
-corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
+corridor_scale(forecast=true) = paper_run.fidelity == :smoke ? 4.0 :
+                                forecast === false ? WindShipOpt.KNOWN_WEATHER_SCALE : 1.0
 
 """
-    trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
+    trip_case(design; assumptions, route, forecast, scale, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
 corridor `scale` ([`corridor_scale`](@ref)), with perfect foresight where `forecast` is
@@ -31,7 +33,7 @@ for the output. With `paths`, the outbound and return corridors of the shortest 
 in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=corridor_scale(), forecast=false, held_knots=nothing, paths=nothing,
+        forecast=false, scale=corridor_scale(forecast), held_knots=nothing, paths=nothing,
         labels...)
     course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
@@ -67,15 +69,29 @@ function case_routing(case)
 end
 
 """
-    departure_trip(routing, case, departure)
+    departure_trip(routing, case, departure, source=nothing)
 
-The [`departure_passages`](@ref) of `case` from `departure` [h] by its
-[`case_routing`](@ref) `routing`; `nothing` where its ship does not exist or a passage
-fails.
+The [`SailedDeparture`](@ref WindShipOpt.SailedDeparture) of `case` from `departure` [h] by
+its [`case_routing`](@ref) `routing`, on the tracks of the one in `source` where given, a
+case then planned with perfect foresight; `nothing` where its ship does not exist or a
+passage fails.
 """
-departure_trip(routing, case, departure) = isnothing(routing) ? nothing :
-    WindShipOpt.departure_passages(routing.routing, case.corridors..., weather, departure;
-        routing.forecast)
+function departure_trip(routing, case, departure, source=nothing)
+    isnothing(routing) && return nothing
+    isnothing(source) && return WindShipOpt.sailed_departure(routing.routing,
+        case.corridors..., weather, departure; routing.forecast)
+    return WindShipOpt.resailed_departure(routing.routing, source, case.corridors...,
+        weather, departure)
+end
+
+"""
+    resailing(case, source, departures)
+
+`case` sailed on the tracks routed for the case `source` over `departures`, not on its own:
+[`round_trips`](@ref) takes those tracks from the case store.
+"""
+resailing(case, source, departures) =
+    (; case..., source, resails=basename(case_directory(source, departures)))
 
 """
     combined_trip(case, departures, departed)
@@ -87,18 +103,21 @@ function combined_trip(case, departures, departed)
     ship = Ship(case.design, case.assumptions; case.route)
     isnothing(ship) && return nothing
     return WindShipOpt.combine_departures(ship, case.corridors..., departures,
-        case.assumptions, departed)
+        case.assumptions, [isnothing(sailed) ? nothing : sailed.passages
+                           for sailed in departed])
 end
 
 """
     forecast_source(plan)
 
-What a case plans on: nothing where `plan` is false (perfect foresight), and where it is
-`:live` the control forecast weighing its wind error, re-planned daily and sailed live,
-choosing speed and kite hour by hour on the weather met.
+What a case plans on: nothing where `plan` is false (perfect foresight), the weather it
+meets, re-planned daily as a forecast is, where it is `:foresight`, and where it is `:live`
+the control forecast weighing its wind error, re-planned daily and sailed live, choosing
+speed and kite hour by hour on the weather met.
 """
 function forecast_source(plan)
     plan === false && return nothing
+    plan === :foresight && return ReplannedForecast(nothing)
     plan === :live || throw(ArgumentError("no forecast plan $plan"))
     return ReplannedForecast(expected_forecast(); live=true)
 end
@@ -162,19 +181,34 @@ end
 
 Case-store entries of the [`departure_trip`](@ref) of `case` from each of `departures`,
 taking those the case store holds in `directories` for the run in use and routing the
-others in parallel, each stored as it ends with the inputs and files its routing read.
+others in parallel, each stored as it ends with the inputs and files its routing read. A
+case [`resailing`](@ref) another takes the tracks from the entries of its `source`.
 """
 function departure_entries(case, departures, directories)
     entries = Any[own_entry(directory, case) for directory in directories]
     missed = findall(ismissing, entries)
     isempty(missed) && return entries
     routing, reads = with_reads(() -> case_routing(case), case)
+    sources = source_entries(case, departures[missed])
     entries[missed] = fetch.([Threads.@spawn stored_trip(directories[k], case) do
                                   replay_reads(reads, case)
-                                  departure_trip(routing, case, departures[k])
-                              end for k in missed])
+                                  isnothing(source) || replay_reads(source, case)
+                                  departure_trip(routing, case, departures[k],
+                                      isnothing(source) ? nothing : source.trip)
+                              end for (k, source) in zip(missed, sources)])
     return entries
 end
+
+"""
+    source_entries(case, departures)
+
+[`departure_entries`](@ref) of the case whose tracks `case` sails from each of `departures`
+([`resailing`](@ref)), `nothing` for each where it is routed itself.
+"""
+source_entries(case, departures) = hasproperty(case, :resails) ?
+    departure_entries(case.source, departures, departure_directory.(
+        joinpath(cases_directory, case.resails), departures)) :
+    fill(nothing, length(departures))
 
 """
     write_trips(name, cases, trips, columns...)
@@ -1036,6 +1070,40 @@ function size_bounds(class)
         (rig => (lower, upper) for (rig, (lower, upper)) in bounds if lower <= upper)...)
 end
 
+"cheapest rig sizes a finished run found, where the next run's size searches start"
+size_guess_file = joinpath(@__DIR__, "..", "data", "size_guesses.csv")
+
+"""
+    size_guesses()
+
+Area [m^2] in `size_guess_file` by class name, drive, rig and route.
+"""
+function size_guesses()
+    table = read_table(size_guess_file)
+    return Dict((class, Symbol(drive), rig, Symbol(route)) => area
+                for (class, drive, rig, route, area) in zip(table["class"], table["drive"],
+                    table["rig"], table["route"], table["area"]))
+end
+
+"""
+    write_size_guesses(table)
+
+Write to `size_guess_file` the cheapest area of each rig of [`size_bounds`](@ref) on each
+class, route and drive of the class table `table`.
+"""
+function write_size_guesses(table)
+    searches = unique(zip(table["class"], table["drive"], table["rig"], table["route"]))
+    open(size_guess_file, "w") do io
+        println(io, "class,drive,rig,route,area")
+        for (class, drive, rig, route) in sort(searches)
+            rig in ("none", pair_rig) && continue
+            row = cheapest_row(table, class, route, drive, rig)
+            isnothing(row) || println(io, csv_value(class), ",", drive, ",", rig, ",",
+                route, ",", table["area"][row])
+        end
+    end
+end
+
 """
     largest_rig_area(rig, hull)
 
@@ -1662,8 +1730,10 @@ function searched_sizes(ships; paired=())
     cases = Any[class_case(class, drive, "none", 0.0, route; round=0)
                 for (class, drive, route) in ships]
     bare = [Threads.@spawn only(round_trips([case])) for case in cases]
+    guesses = size_guesses()
     rigs = [(ship..., rig) => Threads.@spawn searched_areas(rig_search(ship, rig, bounds,
-                routing), round_trips, case_price)
+                routing, get(guesses, (first(ship).name, ship[2], rig, ship[3]), nothing)),
+                sampled_sailed, case_price)
             for (ship, routing) in zip(ships, bare)
             for (rig, bounds) in size_bounds(first(ship))]
     alone = Dict(rigs)
@@ -1710,28 +1780,29 @@ function write_pair_cases(run)
 end
 
 """
-    rig_search(ship, rig, bounds, bare)
+    rig_search(ship, rig, bounds, bare, guess)
 
 [`size_search`](@ref) for `rig` on `ship`, a (class, drive, route), between the smallest and
-largest area [m^2] of `bounds`, from the [`start_sizes`](@ref) and the round trip of the
-ship without a rig that the task `bare` routes.
+largest area [m^2] of `bounds`, from `guess` [m^2], or the middle one where that is nothing,
+and the round trip of the ship without a rig that the task `bare` routes.
 """
-function rig_search((class, drive, route), rig, bounds, bare)
+function rig_search((class, drive, route), rig, bounds, bare, guess)
     sized(area, round) = class_case(class, drive, rig, area, route; round)
-    grid = size_grid(bounds...)
-    return size_search(grid, start_sizes(grid), bare_passages(bare), sized)
+    return size_search(size_grid(bounds...), guess, bare_passages(bare), sized)
 end
 
 """
-    size_search(grid, starts, bare, sized)
+    size_search(grid, guess, bare, sized)
 
-A search of [`search_sizes!`](@ref) over the areas [m^2] of `grid` from `starts`, or in a
-smoke run over the middle one of `starts` alone, with the (area, passages) `bare` known
-before it or the task finding them, `sized(area, round)` the case of an area.
+A search of [`search_sizes!`](@ref) over the areas [m^2] of `grid`, or in a smoke run over
+its `start` alone: the area nearest `guess` [m^2], or the middle one where that is nothing.
+The (area, passages) `bare` are known before it or the task finding them, and
+`sized(area, round)` is the case of an area.
 """
-function size_search(grid, starts, bare, sized)
-    paper_run.fidelity == :smoke && (grid = starts = [starts[(end + 1) ÷ 2]])
-    return (; grid, starts, bare, sized)
+function size_search(grid, guess, bare, sized)
+    start = isnothing(guess) ? (length(grid) + 1) ÷ 2 : nearest_step(grid, guess)
+    paper_run.fidelity == :smoke && ((grid, start) = ([grid[start]], 1))
+    return (; grid, start, bare, sized)
 end
 
 """
@@ -1812,21 +1883,21 @@ function pair_search(ship, sizes, varied)
         kite_area, rotor_area = Base.setindex(sizes, area, varied)
         return class_case(class, drive, pair_rig, kite_area, route; rotor_area, round)
     end
-    grid = size_grid(bounds...)
-    return size_search(grid, neighbour_sizes(sizes[varied], grid), [], sized)
+    return size_search(size_grid(bounds...), sizes[varied], [], sized)
 end
 
 """
-    search_sizes!(cases, trips, searches; routed, priced)
+    search_sizes!(cases, trips, searches; sailed, priced)
 
-Search the cheapest area of each [`size_search`](@ref) of `searches`, keyed by anything,
-each on a task of its own ([`searched_areas`](@ref)). The cases tried and their round trips,
-`routed(cases)`, by default [`round_trips`](@ref), are added to `cases` and `trips` search
-by search; `priced(case)` is the [`case_price`](@ref). Returns the cheapest area [m^2]
-routed by key.
+Search the cheapest area of each [`size_search`](@ref) of `searches`, keyed by anything, each
+on a task of its own ([`searched_areas`](@ref)), so that a search goes on as soon as the
+round trips it reads are in. The cases tried, each tagged with its `round` from 0, and their
+round trips are added to `cases` and `trips` search by search. `sailed(batch)` gives the round
+trips of (case, source) pairs, by default [`sampled_sailed`](@ref), and `priced(case)` the
+[`case_price`](@ref). Returns the cheapest area [m^2] routed by key.
 """
-function search_sizes!(cases, trips, searches; routed=round_trips, priced=case_price)
-    tasks = [key => Threads.@spawn(searched_areas(search, routed, priced))
+function search_sizes!(cases, trips, searches; sailed=sampled_sailed, priced=case_price)
+    tasks = [key => Threads.@spawn(searched_areas(search, sailed, priced))
              for (key, search) in searches]
     best = Dict()
     for (key, task) in tasks
@@ -1839,32 +1910,55 @@ function search_sizes!(cases, trips, searches; routed=round_trips, priced=case_p
 end
 
 """
-    searched_areas(search, routed, priced)
+    searched_areas(search, sailed, priced)
 
-The `cases` a [`size_search`](@ref) tries, their round trips `routed(cases)` gives as
-`trips`, and the cheapest area [m^2] routed as `best`, the smallest of equals. It routes its
-starting sizes, then in rounds its [`next_steps`](@ref) by the [`predicted_costs`](@ref),
-`priced(case)` the [`case_price`](@ref), until its cheapest is confirmed, each case tagged
-with the `round` that added it, 0 for the starting sizes.
+The `cases` a [`size_search`](@ref) tries, their round trips `sailed` gives as `trips`, and the
+cheapest area [m^2] routed as `best`, the smallest of equals. Round by round it sails its
+[`next_sails`](@ref), other sizes on the tracks of its cheapest or a size routed anew, until
+the cheapest is routed; `priced(case)` is the [`case_price`](@ref) that predicts the others.
 """
-function searched_areas(search, routed, priced)
-    (; grid, starts, bare, sized) = search
+function searched_areas(search, sailed, priced)
+    (; grid, start, bare, sized) = search
     pricing = Threads.@spawn [priced(sized(area, 0)) for area in grid]
-    cases, trips, tried = Any[], Any[], Dict{Int, Any}()
-    steps, round = nearest_step.(Ref(grid), starts), 0
-    while !isempty(steps)
-        batch = [sized(grid[step], round) for step in steps]
-        found = routed(batch)
-        append!(cases, batch)
-        append!(trips, found)
-        foreach((step, trip) -> tried[step] = trip, steps, found)
-        steps = next_steps(predicted_costs(tried, fetch(bare), grid, fetch(pricing)),
-            keys(tried))
+    cases, trips = Any[], Any[]
+    routed, resailed = Dict{Int, Any}(), Dict{Int, Dict{Int, Any}}()
+    next, round = (; source=nothing, steps=[start]), 0
+    while !isempty(next.steps)
+        sails = [(step, next.source) for step in next.steps]
+        batch = [(sized(grid[step], round),
+                  isnothing(source) ? nothing : sized(grid[source], round))
+                 for (step, source) in sails]
+        for ((step, source), (case, _), trip) in zip(sails, batch, sailed(batch))
+            if isnothing(source)
+                push!(cases, case)
+                push!(trips, trip)
+                routed[step] = trip
+            else
+                get!(Dict{Int, Any}, resailed, source)[step] = trip
+            end
+        end
         round += 1
+        next = next_sails(routed, resailed, fetch(bare), grid, fetch(pricing))
     end
-    cheapest = argmin(step -> trip_cost(tried[step]), sort!(collect(keys(tried))))
-    return (; cases, trips, best=grid[cheapest])
+    return (; cases, trips, best=grid[cheapest_step(routed)])
 end
+
+"""
+    sampled_sailed(batch)
+
+[`sailed_trips`](@ref) of the sampled departures: the round trips of a size search's `batch`.
+"""
+sampled_sailed(batch) = sailed_trips(batch, sampled_departures())
+
+"""
+    sailed_trips(batch, departures)
+
+[`round_trips`](@ref) over `departures` of the case of each (case, source) pair of `batch`,
+[`resailing`](@ref) the `source` or routed where that is `nothing`.
+"""
+sailed_trips(batch, departures) =
+    round_trips([isnothing(source) ? case : resailing(case, source, departures)
+                 for (case, source) in batch], departures)
 
 """
     case_price(case)
@@ -1884,9 +1978,6 @@ function case_price(case)
         return isnothing(voyage) ? Inf : voyage.cheaper
     end
 end
-
-"cost [USD/tkm] of the round trip `trip`, infinite for one that could not be routed"
-trip_cost(trip) = isnothing(trip) ? Inf : trip.cost_per_tonne_km
 
 """
     table_rows(table, kept)
@@ -1919,9 +2010,12 @@ function forecast_error()
     return ForecastError(first(leads), table["wind_blend"])
 end
 
-"plans of the paper's forecast result: perfect foresight, and the plan the results use,
-sailed live"
-forecast_result_plans = (false, :live)
+"""
+plans of the paper's forecast result, by their names in forecast_result.csv: perfect
+foresight and the forecast sailed live, both by the planner that re-plans daily, so that
+their difference is the forecast's alone
+"""
+forecast_result_plans = (("false", :foresight), ("live", :live))
 
 """
     forecast_result_data()
@@ -1937,8 +2031,8 @@ function forecast_result_data()
     cases, trips = [], []
     for departure in smoke_cut(paper_departures)
         step_cases = vec([trip_case(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...);
-                              forecast=plan, rig, plan=string(plan), departure)
-                          for (rig, area) in rigs, plan in forecast_result_plans])
+                              forecast=plan, rig, plan=name, departure)
+                          for (rig, area) in rigs, (name, plan) in forecast_result_plans])
         append!(cases, step_cases)
         append!(trips, round_trips(step_cases, [departure]))
     end
@@ -1958,7 +2052,7 @@ function write_kept_shares(name, cases, trips)
         println(io, "rig,plan,kept,kept_error")
         for (rig, _) in reference_rigs
             all_saved = [plan_savings(cases, trips, rig, plan, smoke_cut(paper_departures))
-                         for plan in (:live, false)]
+                         for plan in (:live, :foresight)]
             usable = complete_departures(all_saved)
             saved, perfect = [saved[usable] for saved in all_saved]
             n = length(usable)
@@ -2254,14 +2348,16 @@ function force_limit_data()
                 for (ship, bare, route) in ships]
     bare_trips = [Threads.@spawn only(round_trips([case], departures)) for case in cases]
     grid = size_grid(kite_size_bounds...)
-    searches = Dict((ship, limit) => size_search(grid, start_sizes(grid),
+    guesses = size_guesses()
+    searches = Dict((ship, limit) => size_search(grid,
+                        get(guesses, (ship, bare.drive, "kite", route), nothing),
                         bare_passages(routing), (area, round) -> force_limit_case(bare,
                             limit, area; route, ship, limit, area, round))
                     for ((ship, bare, route), routing) in zip(ships, bare_trips)
                     for limit in smoke_cut(force_limits()))
     kites, kite_trips = Any[], Any[]
     search_sizes!(kites, kite_trips, searches;
-        routed=batch -> round_trips(batch, departures))
+        sailed=batch -> sailed_trips(batch, departures))
     cases, trips = [cases; kites], [fetch.(bare_trips); kite_trips]
     write_trips("force_limit.csv", cases, trips, :ship, :limit, :area)
     write_departures("force_limit_departures.csv", cases, trips, :ship, :limit, :area)
@@ -2922,7 +3018,7 @@ The legs `out` and `back` [`route_round_trip`](@ref) finds on the outbound and r
 [`LegTrace`](@ref) of each leg; `nothing` if either leg fails.
 """
 function traced_round_trip(tables, name, departure, hourly)
-    outbound, inbound = corridors(name, corridor_scale())
+    outbound, inbound = corridors(name, corridor_scale(false))
     route_tables = RouteTable.(tables)
     hours = turnaround(first(route_tables), outbound)
     trip = WindShipOpt.route_round_trip(route_tables, outbound, inbound, weather,
@@ -3305,7 +3401,7 @@ beluga.csv.
 """
 function beluga_crossing_data()
     (; month, areas, length, knots) = beluga_crossing
-    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean))
+    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean, corridor_scale(false)))
     sailed = filter(departure -> Dates.month(weather.origin + Hour(departure)) == month,
         departures)
     open(run_file("beluga.csv"), "w") do io
@@ -3347,7 +3443,7 @@ function measured_savings_data()
     cases = []
     for (source, name, ship, rig, area, route) in measured_ships
         knots = operating_speed(ship)
-        paths = WindShipOpt.shortest_corridor.(corridors(route))
+        paths = WindShipOpt.shortest_corridor.(corridors(route, corridor_scale(false)))
         for (case_rig, case_area) in (("none", 0.0), (rig, area))
             design = ShipDesign(:vlsfo, study_hull(ship); rig_size(case_rig, case_area)...)
             push!(cases, trip_case(design; route, paths,
@@ -3388,7 +3484,8 @@ function router_decision_case(ship, drive, rig, area, route)
     hourly = WindShipOpt.leg_time_costs(first(WindShipOpt.ship_costs(rigged, assumptions)),
         assumptions)
     return (; ship, rig, area, route, tables=RouteTable.(leg_tables(rigged)), hourly,
-        corridors=corridors(route), bare=RouteTable.(leg_tables(bare)))
+        corridors=corridors(route, corridor_scale(false)),
+        bare=RouteTable.(leg_tables(bare)))
 end
 
 "`table` with the kite's launches and landings free"

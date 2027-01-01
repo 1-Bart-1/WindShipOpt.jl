@@ -231,8 +231,7 @@ function PerformanceTable(ship::Ship, assumptions::Assumptions)
     standing = standing_rig(ship.rig)
     stowed_thrust, stowed_power = standing === ship.rig ? (flown_thrust, rig_power) :
                                   trim_tables(ship, standing, trim_grid)
-    waves = [added_resistance(ship.seakeeping, ship.env, speed, 1.0, period, heading)
-             for speed in speeds, period in periods, heading in headings]
+    waves = added_resistance(ship.seakeeping, ship.env, speeds, periods, headings)
     kite = kite_rig(ship.rig)
     height = isnothing(kite) ? 0.0 : rig_height(kite)
     return PerformanceTable(ship, flown_thrust, stowed_thrust, rig_power, stowed_power,
@@ -248,11 +247,17 @@ Required thrust [N] and rig power [W] of `ship` carrying `rig` at its
 [`best_trim`](@ref) over `trim_grid`, the (speed, wind, angle, added resistance) knots.
 """
 function trim_tables(ship::Ship, rig, trim_grid)
-    trims = [best_trim(ship, rig, speed, wind, angle, added)
-             for speed in trim_grid[1], wind in trim_grid[2], angle in trim_grid[3],
-             added in trim_grid[4]]
-    return LinearTable(trim_grid, [min(trim.thrust, INFEASIBLE_THRUST) for trim in trims]),
-    LinearTable(trim_grid, [trim.force.power for trim in trims])
+    speeds, winds, angles, added_resistances = trim_grid
+    thrust, power = (zeros(length.(trim_grid)) for _ in 1:2)
+    Threads.@threads for point in CartesianIndices(length.((speeds, winds, angles)))
+        i, j, k = Tuple(point)
+        trims = best_trims(ship, rig, speeds[i], winds[j], angles[k], added_resistances)
+        for (layer, trim) in enumerate(trims)
+            thrust[point, layer] = min(trim.thrust, INFEASIBLE_THRUST)
+            power[point, layer] = trim.force.power
+        end
+    end
+    return LinearTable(trim_grid, thrust), LinearTable(trim_grid, power)
 end
 
 """
