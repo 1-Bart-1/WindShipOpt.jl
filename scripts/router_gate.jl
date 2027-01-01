@@ -5,12 +5,14 @@
 # and compares each rig's cost saving against the same ship without a rig with the saving
 # extrapolated from it and a reference run, by the repository's accuracy-for-speed standard.
 #
-#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference] <out_dir> \
-#       [reference_dir]
+#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference] [--forecast] \
+#       <out_dir> [reference_dir]
 #
 # Runs `gate_cases` at the default fidelity into <out_dir>/gate.csv, a line per departure of
 # each finished case, and its CPU time into <out_dir>/times.csv; a rerun routes only the
-# cases missing there. `--reference` routes on a grid twice as fine. Given a reference
+# cases missing there. `--reference` routes on a grid twice as fine. `--forecast` checks the
+# planner on forecasts, re-planning on the true weather, in place of the search on known
+# weather; its reference directory must come from the same planner. Given a reference
 # directory, it prints each rig's saving against the saving extrapolated from the two and
 # exits 1 where the standard fails.
 using Printf, Statistics
@@ -100,13 +102,14 @@ end
 cpu_seconds() = sum(parse.(Float64, split(read("/proc/self/stat", String))[14:15])) / 100
 
 """
-    gate_trips(out_dir, cases, fidelity)
+    gate_trips(out_dir, cases, fidelity; forecast=nothing)
 
 Route the round trip over the [`gate_departures`](@ref) of each of `cases` not yet in
-`out_dir`/gate.csv at `fidelity`, threaded, adding a line per departure as its case
-finishes, and the CPU time of the cases routed to `out_dir`/times.csv.
+`out_dir`/gate.csv at `fidelity`, planned on `forecast` or else on known weather, threaded,
+adding a line per departure as its case finishes, and the CPU time of the cases routed to
+`out_dir`/times.csv.
 """
-function gate_trips(out_dir, cases, fidelity)
+function gate_trips(out_dir, cases, fidelity; forecast=nothing)
     mkpath(out_dir)
     path, times = joinpath(out_dir, "gate.csv"), joinpath(out_dir, "times.csv")
     isfile(path) || write(path, GATE_HEADER * "\n")
@@ -125,7 +128,8 @@ function gate_trips(out_dir, cases, fidelity)
         Threads.@threads :greedy for case in waiting
             ship = Ship(case.design, assumptions)
             trip = isnothing(ship) ? nothing : round_trip(ship,
-                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions)
+                corridors(case.route, fidelity.scale)..., weather, sampled, assumptions;
+                forecast)
             lines = gate_lines(case, trip, sampled)
             lock(() -> open(io -> foreach(line -> println(io, line), lines), path, "a"),
                 file_lock)
@@ -260,8 +264,10 @@ gate_passes(out_dir, reference_dir) =
 
 if abspath(PROGRAM_FILE) == @__FILE__
     directories = filter(!startswith("--"), ARGS)
-    fidelity = "--reference" in ARGS ? (; scale=0.5, settings=WindShipOpt.RouterSettings()) :
-               planner_fidelity()
-    gate_trips(first(directories), gate_cases(), fidelity)
+    scale, forecast = "--forecast" in ARGS ? (1.0, WindShipOpt.ReplannedForecast(nothing)) :
+                      (WindShipOpt.KNOWN_WEATHER_SCALE, nothing)
+    finer = "--reference" in ARGS ? 2 : 1
+    fidelity = (; scale=scale / finer, settings=WindShipOpt.RouterSettings())
+    gate_trips(first(directories), gate_cases(), fidelity; forecast)
     length(directories) > 1 && exit(gate_passes(directories...) ? 0 : 1)
 end
