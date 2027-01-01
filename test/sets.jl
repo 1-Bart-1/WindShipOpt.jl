@@ -7822,7 +7822,8 @@ end
 @testset "a size search routes its first sizes before its ship without a rig is in" begin
     begun = Threads.Atomic{Bool}(false)
     bare = Threads.@spawn timedwait(() -> begun[], 30) == :ok ? [] : error("none routed")
-    search = merge(fake_search(:kite, PaperData.size_grid(500.0, 16000.0), 2000.0), (; bare))
+    grid = PaperData.size_grid(500.0, 16000.0)
+    search = merge(fake_search(:kite, grid, 2000.0), (; bare))
     cost = costed((_, area) -> 1 + log2(area / 1024)^2)
     found = PaperData.search_sizes!([], [], Dict(:kite => search); priced=fuel_price,
         sailed=batch -> (begun[] = true; cost(batch)))

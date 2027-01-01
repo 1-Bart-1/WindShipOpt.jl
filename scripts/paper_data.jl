@@ -1889,12 +1889,12 @@ end
 """
     search_sizes!(cases, trips, searches; sailed, priced)
 
-Search the cheapest area of each [`size_search`](@ref) of `searches`, keyed by anything, each
-on a task of its own ([`searched_areas`](@ref)), so that a search goes on as soon as the
-round trips it reads are in. The cases tried, each tagged with its `round` from 0, and their
-round trips are added to `cases` and `trips` search by search. `sailed(batch)` gives the round
-trips of (case, source) pairs, by default [`sampled_sailed`](@ref), and `priced(case)` the
-[`case_price`](@ref). Returns the cheapest area [m^2] routed by key.
+Search the cheapest area of each [`size_search`](@ref) of `searches`, keyed by anything,
+each on a task of its own ([`searched_areas`](@ref)), so that a search goes on as soon as
+the round trips it reads are in. The cases tried, each tagged with its `round` from 0, and
+their round trips are added to `cases` and `trips` search by search. `sailed(batch)` gives
+the round trips of (case, source) pairs, by default [`sampled_sailed`](@ref), and
+`priced(case)` the [`case_price`](@ref). Returns the cheapest area [m^2] routed by key.
 """
 function search_sizes!(cases, trips, searches; sailed=sampled_sailed, priced=case_price)
     tasks = [key => Threads.@spawn(searched_areas(search, sailed, priced))
@@ -1912,10 +1912,11 @@ end
 """
     searched_areas(search, sailed, priced)
 
-The `cases` a [`size_search`](@ref) tries, their round trips `sailed` gives as `trips`, and the
-cheapest area [m^2] routed as `best`, the smallest of equals. Round by round it sails its
-[`next_sails`](@ref), other sizes on the tracks of its cheapest or a size routed anew, until
-the cheapest is routed; `priced(case)` is the [`case_price`](@ref) that predicts the others.
+The `cases` a [`size_search`](@ref) tries, their round trips `sailed` gives as `trips`, and
+the cheapest area [m^2] routed as `best`, the smallest of equals. Round by round it sails
+its [`next_sails`](@ref), other sizes on the tracks of its cheapest or a size routed anew,
+until the cheapest is routed; `priced(case)` is the [`case_price`](@ref) that predicts the
+others.
 """
 function searched_areas(search, sailed, priced)
     (; grid, start, bare, sized) = search
@@ -1946,7 +1947,7 @@ end
 """
     sampled_sailed(batch)
 
-[`sailed_trips`](@ref) of the sampled departures: the round trips of a size search's `batch`.
+[`sailed_trips`](@ref) of the sampled departures: the round trips of a search's `batch`.
 """
 sampled_sailed(batch) = sailed_trips(batch, sampled_departures())
 
