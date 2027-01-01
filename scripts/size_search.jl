@@ -38,11 +38,11 @@ end
 """
     neighbour_sizes(area, grid)
 
-The area [m^2] of `grid` nearest `area` and its neighbours.
+The area [m^2] of `grid` nearest `area`, then its neighbours.
 """
 function neighbour_sizes(area, grid)
     centre = nearest_step(grid, area)
-    return grid[max(centre - 1, 1):min(centre + 1, length(grid))]
+    return grid[filter(in(eachindex(grid)), [centre, centre - 1, centre + 1])]
 end
 
 """
@@ -71,17 +71,18 @@ passages_between(from, to, share) = WindShipOpt.Passages(
 
 Cost of every area of `grid` from the round trips `tried`, by step of `grid`: what
 `prices[step]` gives for its [`passages_at`](@ref) through the sizes routed and `bare`, the
-(area, passages) known before the search. Exact at a size routed; `Inf` from the smallest
-size that could not be routed, `nothing` in `tried`, upwards.
+(area, passages) known before the search. Exact at a size routed; `Inf` from a size that
+could not be routed, `nothing` in `tried`, up to the next one routed.
 """
 function predicted_costs(tried, bare, grid, prices)
     routed = sort([bare; [(grid[step], trip.passages) for (step, trip) in tried
                           if !isnothing(trip)]]; by=first)
     isempty(routed) && return fill(Inf, length(grid))
-    failed = minimum((step for (step, trip) in tried if isnothing(trip));
-        init=length(grid) + 1)
-    return [step < failed ? prices[step](passages_at(grid[step], routed)) : Inf
-            for step in eachindex(grid)]
+    return map(eachindex(grid)) do step
+        below = maximum(filter(<=(step), keys(tried)); init=0)
+        below > 0 && isnothing(tried[below]) && return Inf
+        return prices[step](passages_at(grid[step], routed))
+    end
 end
 
 """

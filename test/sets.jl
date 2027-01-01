@@ -6034,7 +6034,8 @@ end
 "a service state's passages on fuel `energy` [J] and nothing else"
 fuel_passages(energy) = WindShipOpt.Passages(energy, 0, 0, 0, 0, 0, energy)
 
-@testset "a size search predicts from the sizes routed, and nothing past a failed one" begin
+@testset "a size search predicts from the sizes routed, and nothing from a failed one to \
+           the next routed" begin
     grid = [100.0, 400.0, 900.0, 1600.0, 2500.0]
     trip(energy) = (; passages=[fuel_passages(energy), nothing])
     bare = [(0.0, [fuel_passages(5.0), fuel_passages(5.0)])]
@@ -6043,6 +6044,8 @@ fuel_passages(energy) = WindShipOpt.Passages(energy, 0, 0, 0, 0, 0, energy)
     @test PaperData.predicted_costs(tried, bare, grid, prices) ≈ [5.0, 5.0, 5.5, 6.0, 6.5]
     tried[4] = nothing
     @test PaperData.predicted_costs(tried, bare, grid, prices) ≈ [5.0, 5.0, 5.5, Inf, Inf]
+    tried[5] = trip(2.0)
+    @test PaperData.predicted_costs(tried, bare, grid, prices) ≈ [5.0, 5.0, 5.5, Inf, 7.0]
     @test PaperData.predicted_costs(Dict(3 => nothing), bare, grid, prices) ≈
           [6.0, 7.0, Inf, Inf, Inf]
     @test all(isinf, PaperData.predicted_costs(Dict(3 => nothing), [], grid, prices))
@@ -7679,7 +7682,7 @@ end
     cheap, dear = (ShipClass(; fields..., cargo_value=value) for value in (100.0, 15000.0))
     grid = PaperData.size_grid(500.0, 16000.0)
     best = Dict(cheap => 1024.0, dear => 4096.0)
-    cost(key, area) = 1 + log2(area / best[first(key)])^2 + (area > 7000 ? Inf : 0.0)
+    cost(key, area) = 1 + log2(area / best[first(key)])^2 + (700 < area < 7000 ? 0.0 : Inf)
     searches = Dict((ship, "kite") => fake_search((ship, "kite"), grid, 2000.0)
                     for ship in (cheap, dear))
     cases, trips = [], []
@@ -7687,7 +7690,7 @@ end
         priced=fuel_price)
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
-    @test any(isnothing, trips) == any(case -> case.area > 7000, cases)
+    @test any(isnothing, trips) == any(case -> !(700 < case.area < 7000), cases)
 end
 
 @testset "a smoke run's size search tries only the size nearest its guess" begin
@@ -7695,8 +7698,10 @@ end
     @test fake_search(:kite, grid, 3000.0).grid == grid
     @eval PaperData paper_run = (; fidelity=:smoke)
     smoke = fake_search(:kite, grid, 3000.0)
+    largest = fake_search(:kite, grid, last(grid))
     @eval PaperData paper_run = (; fidelity=:final)
     @test smoke.grid == smoke.starts == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    @test largest.starts == [last(grid)]
     found = PaperData.search_sizes!([], [], Dict(:kite => smoke);
         routed=costed((key, area) -> area), priced=fuel_price)
     @test found[:kite] == only(smoke.grid)
