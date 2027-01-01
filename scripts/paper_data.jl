@@ -1165,11 +1165,21 @@ end
 [`voyage_costs`](@ref) of `case` at its inputs on the routes of `trip`, its ship and rigs
 laid out at the inputs `routed`.
 """
-function case_voyage(case, trip, routed)
-    ship = Ship(case.design, routed; case.route)
-    return WindShipOpt.voyage_costs(ship, WindShipOpt.ship_costs(ship, case.assumptions),
-        WindShipOpt.state_rigs(ship.rig, routed), trip.passages, case.corridors...,
-        case.assumptions)
+case_voyage(case, trip, routed) = passage_pricing(case, routed)(trip.passages)
+
+"""
+    passage_pricing(case, routed)
+
+The [`voyage_costs`](@ref) of `case` at its inputs as a function of the mean
+[`Passages`](@ref WindShipOpt.Passages) of each service state, its ship and rigs laid out at
+the inputs `routed`.
+"""
+function passage_pricing(case, routed)
+    ship = Ship(case.design, routed; case.route, courses=Float64[])
+    costs = WindShipOpt.ship_costs(ship, case.assumptions)
+    rigs = WindShipOpt.state_rigs(ship.rig, routed)
+    return passages -> WindShipOpt.voyage_costs(ship, costs, rigs, passages,
+        case.corridors..., case.assumptions)
 end
 
 """
@@ -1779,11 +1789,11 @@ end
     size_search(grid, starts, bare, sized)
 
 A search of [`search_sizes!`](@ref) over the areas [m^2] of `grid` from `starts`, or in a
-smoke run over the middle one of `starts` alone. The (area, passages) `bare` are known
-before it or the task finding them, and `sized(area, round)` is the case of an area.
+smoke run over the first of `starts` alone. The (area, passages) `bare` are known before it
+or the task finding them, and `sized(area, round)` is the case of an area.
 """
 function size_search(grid, starts, bare, sized)
-    paper_run.fidelity == :smoke && (grid = starts = [starts[(end + 1) ÷ 2]])
+    paper_run.fidelity == :smoke && (grid = starts = [first(starts)])
     return (; grid, starts, bare, sized)
 end
 
@@ -1928,16 +1938,12 @@ end
 
 The cost [USD/tkm] of the round trip of `case` as a function of the mean
 [`Passages`](@ref WindShipOpt.Passages) of each service state, without routing it; `Inf`
-where its ship does not exist or its fuel leaves no cargo.
+where its fuel leaves no cargo.
 """
 function case_price(case)
-    ship = Ship(case.design, case.assumptions; case.route, courses=Float64[])
-    isnothing(ship) && return passages -> Inf
-    costs = WindShipOpt.ship_costs(ship, case.assumptions)
-    rigs = last.(WindShipOpt.service_states(ship.rig, case.assumptions))
+    voyage_at = passage_pricing(case, case.assumptions)
     return function (passages)
-        voyage = WindShipOpt.voyage_costs(ship, costs, rigs, passages, case.corridors...,
-            case.assumptions)
+        voyage = voyage_at(passages)
         return isnothing(voyage) ? Inf : voyage.cheaper
     end
 end
