@@ -5,12 +5,14 @@
 # and compares each rig's cost saving against the same ship without a rig with the saving
 # extrapolated from it and a reference run, by the repository's accuracy-for-speed standard.
 #
-#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference] <out_dir> \
-#       [reference_dir]
+#   julia +1.13 --project=. -t auto scripts/router_gate.jl [--reference] [--forecast] \
+#       <out_dir> [reference_dir]
 #
 # Runs `gate_cases` at the default fidelity into <out_dir>/gate.csv, a line per departure of
 # each finished case, and its CPU time into <out_dir>/times.csv; a rerun routes only the
-# cases missing there. `--reference` routes on a grid twice as fine. Given a reference
+# cases missing there. `--reference` routes on a grid twice as fine. `--forecast` checks the
+# planner on forecasts, re-planning on the true weather, in place of the search on known
+# weather; its reference directory must come from the same planner. Given a reference
 # directory, it prints each rig's saving against the saving extrapolated from the two and
 # exits 1 where the standard fails.
 using Printf, Statistics
@@ -262,9 +264,10 @@ gate_passes(out_dir, reference_dir) =
 
 if abspath(PROGRAM_FILE) == @__FILE__
     directories = filter(!startswith("--"), ARGS)
+    scale, forecast = "--forecast" in ARGS ? (1.0, WindShipOpt.ReplannedForecast(nothing)) :
+                      (WindShipOpt.KNOWN_WEATHER_SCALE, nothing)
     finer = "--reference" in ARGS ? 2 : 1
-    fidelity = (; scale=WindShipOpt.KNOWN_WEATHER_SCALE / finer,
-        settings=WindShipOpt.RouterSettings())
-    gate_trips(first(directories), gate_cases(), fidelity)
+    fidelity = (; scale=scale / finer, settings=WindShipOpt.RouterSettings())
+    gate_trips(first(directories), gate_cases(), fidelity; forecast)
     length(directories) > 1 && exit(gate_passes(directories...) ? 0 : 1)
 end

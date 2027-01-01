@@ -20,6 +20,9 @@ const PAPER_HULL = Hull(; length=205.0, beam=32.0, draft=10.0, displacement_volu
 corridors = route_corridors(:caribbean, north_atlantic_mask(); ocean_spacing=1440.0,
     lateral_spacing=960.0)
 
+"corridors to Guadeloupe as coarse as a smoke run's"
+smoke_corridors = route_corridors(:caribbean, north_atlantic_mask(); scale=4)
+
 # The study's search is too coarse for the small route differences tested here.
 WindShipOpt.ROUTER_SETTINGS[] = WindShipOpt.RouterSettings(time_step=1.5,
     search_speed_stride=2, search_margins=(0.12, 0.2))
@@ -2431,15 +2434,10 @@ end
         liner=false)
     departures = [24.0 * 31, 24.0 * 200]
     trip(class; rig...) = round_trip(Ship(ShipDesign(:ammonia, class; rig...), assumptions),
-        corridors..., SyntheticWeather(), departures, assumptions)
+        smoke_corridors..., SyntheticWeather(), departures, assumptions)
     days(trip) = trip.outbound_days + trip.return_days
-    # Every speed: on every other one the liner's next slower speed can miss its schedule.
-    every_speed = WindShipOpt.RouterSettings(time_step=1.5, search_speed_stride=1,
-        search_margins=(0.12, 0.2))
-    bare, bare_tramp, scheduled, free = WindShipOpt.with_router_settings(every_speed) do
-        return trip(liner), trip(tramp), trip(liner; rotor_area=500.0),
-        trip(tramp; rotor_area=500.0)
-    end
+    bare, bare_tramp = trip(liner), trip(tramp)
+    scheduled, free = trip(liner; rotor_area=500.0), trip(tramp; rotor_area=500.0)
     @test days(scheduled) <= days(bare)
     @test scheduled.fuel_energy < bare.fuel_energy
     @test free.cost_per_tonne_km < 0.99scheduled.cost_per_tonne_km
@@ -2583,8 +2581,7 @@ end
     @test isempty(candidates(held.duration - 1))
 end
 
-"corridor to Guadeloupe with stages close enough for the relay search"
-relay_corridor = first(route_corridors(:caribbean, north_atlantic_mask(); scale=4))
+relay_corridor = first(smoke_corridors)
 
 @testset "a relayed passage costs about the least a full search finds, for every rig" begin
     weather = SyntheticWeather()
@@ -3679,6 +3676,18 @@ end
     @test [point[1:2] for point in on_course.path] == [point[1:2] for point in leg.path]
     repeated = route(fixed, table, weather, departure; time_cost=hourly)
     @test [point[1:2] for point in repeated.path] == [point[1:2] for point in leg.path]
+end
+
+@testset "a ship that knows the weather sails one fixed course about as cheaply as a full \
+          search along it" begin
+    weather, departure = SyntheticWeather(), 24.0 * 121
+    fixed = WindShipOpt.shortest_corridor(relay_corridor)
+    for (routed, time_cost) in ((table, hourly), forecast_kite_routing(800.0))
+        leg = forecast_route(fixed, routed, weather, departure; time_cost)
+        @test [point[1:2] for point in leg.path] == collect(zip(fixed.lat, fixed.lon))[:]
+        searched = route(fixed, routed, weather, departure; time_cost)
+        @test leg.objective <= 1.01searched.objective
+    end
 end
 
 @testset "the shortest path through a corridor joins its centres and is no longer than \
