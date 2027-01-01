@@ -1169,12 +1169,13 @@ function state_passages(routing::StateRouting, outbound, inbound, weather, depar
         forecast; schedule=(Inf, Inf))
     legs = route_round_trip(routing.tables, outbound, inbound, weather, departure,
         routing.turnaround, routing.hourly, forecast; schedule)
-    isnothing(legs) && return nothing
-    out, back = legs
-    return Passages(out.fuel_energy + back.fuel_energy, out.duration, back.duration,
-        out.flight_hours + back.flight_hours, out.launches + back.launches,
-        out.forced_landings + back.forced_landings, max(out.fuel_energy, back.fuel_energy))
+    return isnothing(legs) ? nothing : Passages(legs...)
 end
+
+"`Passages` of the outbound [`Leg`](@ref) `out` and the return `back`"
+Passages(out::Leg, back::Leg) = Passages(out.fuel_energy + back.fuel_energy, out.duration,
+    back.duration, out.flight_hours + back.flight_hours, out.launches + back.launches,
+    out.forced_landings + back.forced_landings, max(out.fuel_energy, back.fuel_energy))
 
 """
     DepartureRouting(ship, outbound, assumptions; held_knots=nothing,
@@ -1213,15 +1214,30 @@ function DepartureRouting(ship::Ship, outbound, assumptions; held_knots=nothing,
 end
 
 """
-    departure_passages(routing, outbound, inbound, weather, departure; forecast=nothing)
+    SailedDeparture
 
-[`Passages`](@ref) of the round trip from `departure` [h] in each service state of the
-[`DepartureRouting`](@ref) `routing`, `nothing` for a state it does not route, keeping its
-liner schedule where it has one; `nothing` if any passage is infeasible. With a
-[`ForecastArchive`](@ref) `forecast` the router re-plans daily on its forecasts.
+The round trip from one departure in each service state of a [`DepartureRouting`](@ref), and
+what sailing its tracks again with another rig takes ([`resailed_departure`](@ref)).
 """
-function departure_passages(routing::DepartureRouting, outbound, inbound, weather,
-        departure; forecast=nothing)
+struct SailedDeparture
+    "passages of each service state, `nothing` for a state not routed"
+    passages::Vector{Union{Nothing, Passages}}
+    "lateral node at each stage of the outbound and return corridor, of each state"
+    tracks::Vector{Union{Nothing, NTuple{2, Vector{Int16}}}}
+    "times out and back the ship arrives by [h], `Inf` without a schedule to keep"
+    schedule::NTuple{2, Float64}
+end
+
+"""
+    sailed_departure(routing, outbound, inbound, weather, departure; forecast=nothing)
+
+[`SailedDeparture`](@ref) of the round trip from `departure` [h] in each service state of
+the [`DepartureRouting`](@ref) `routing`, keeping its liner schedule where it has one;
+`nothing` if any passage is infeasible. With a [`ForecastArchive`](@ref) `forecast` the
+router re-plans daily on its forecasts.
+"""
+function sailed_departure(routing::DepartureRouting, outbound, inbound, weather, departure;
+        forecast=nothing)
     schedule = (Inf, Inf)
     if !isnothing(routing.schedule)
         kept = state_passages(routing.schedule, outbound, inbound, weather, departure,
@@ -1229,15 +1245,67 @@ function departure_passages(routing::DepartureRouting, outbound, inbound, weathe
         isnothing(kept) && return nothing
         schedule = (kept.out_hours, kept.back_hours)
     end
-    passages = Union{Nothing, Passages}[]
-    for state in routing.states
-        isnothing(state) && (push!(passages, nothing); continue)
-        passage = state_passages(state, outbound, inbound, weather, departure, forecast;
-            schedule)
-        isnothing(passage) && return nothing
-        push!(passages, passage)
+    return each_state(routing, schedule, outbound, inbound) do state, _
+        route_round_trip(state.tables, outbound, inbound, weather, departure,
+            state.turnaround, state.hourly, forecast; schedule)
     end
-    return passages
+end
+
+"""
+    resailed_departure(routing, sailed, outbound, inbound, weather, departure)
+
+[`SailedDeparture`](@ref) of the round trip from `departure` [h] by the
+[`DepartureRouting`](@ref) `routing` on the tracks of `sailed`, another rig's from that
+departure, arriving by its times: only speed and kite are chosen anew, on the real weather.
+`nothing` if any passage is infeasible.
+"""
+function resailed_departure(routing::DepartureRouting, sailed::SailedDeparture, outbound,
+        inbound, weather, departure)
+    return each_state(routing, sailed.schedule, outbound, inbound) do state, k
+        legs = map((outbound, inbound), sailed.tracks[k], state.tables, state.hourly,
+            (departure, departure + state.turnaround),
+            sailed.schedule) do corridor, track, table, time_cost, leaves, arrival_by
+            route(path_corridor(corridor, 1, track), table, weather, leaves; time_cost,
+                arrival_by)
+        end
+        any(isnothing, legs) ? nothing : legs
+    end
+end
+
+"""
+    each_state(sail, routing, schedule, outbound, inbound)
+
+[`SailedDeparture`](@ref) keeping `schedule`, from the outbound and return [`Leg`](@ref)
+that `sail(state, k)` gives for each [`StateRouting`](@ref) `state` of `routing`, the
+`k`th; `nothing` once it gives `nothing`.
+"""
+function each_state(sail, routing::DepartureRouting, schedule, outbound, inbound)
+    passages, tracks = [], []
+    for (k, state) in enumerate(routing.states)
+        legs = isnothing(state) ? nothing : sail(state, k)
+        isnothing(legs) && !isnothing(state) && return nothing
+        push!(passages, isnothing(state) ? nothing : Passages(legs...))
+        push!(tracks, isnothing(state) ? nothing :
+                      leg_laterals.(Tuple(legs), (outbound, inbound)))
+    end
+    return SailedDeparture(passages, tracks, schedule)
+end
+
+"lateral node of `corridor` at each stage of the path of `leg` along all of it"
+leg_laterals(leg::Leg, corridor::Corridor) =
+    Int16[nearest_lateral(corridor, stage, lat, lon)
+          for (stage, (lat, lon)) in enumerate(leg.path)]
+
+"""
+    departure_passages(routing, outbound, inbound, weather, departure; forecast=nothing)
+
+[`Passages`](@ref) of each service state of the [`sailed_departure`](@ref), `nothing` for a
+state not routed; `nothing` if any passage is infeasible.
+"""
+function departure_passages(routing::DepartureRouting, outbound, inbound, weather,
+        departure; forecast=nothing)
+    sailed = sailed_departure(routing, outbound, inbound, weather, departure; forecast)
+    return isnothing(sailed) ? nothing : sailed.passages
 end
 
 """

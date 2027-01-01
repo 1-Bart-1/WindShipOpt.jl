@@ -1,0 +1,937 @@
+class,drive,rig,route,area
+"Aframax tanker",ammonia,kite,bilbao,4870.992343051145
+"Aframax tanker",ammonia,kite,caribbean,4870.992343051145
+"Aframax tanker",ammonia,kite,dakar,4870.992343051145
+"Aframax tanker",ammonia,kite,houston,6888.623433758429
+"Aframax tanker",ammonia,kite,new_york,8192.0
+"Aframax tanker",ammonia,kite,tubarao,6888.623433758429
+"Aframax tanker",ammonia,lei,bilbao,861.0779292198037
+"Aframax tanker",ammonia,lei,caribbean,1448.1546878700494
+"Aframax tanker",ammonia,lei,dakar,430.5389646099018
+"Aframax tanker",ammonia,lei,houston,2048.0
+"Aframax tanker",ammonia,lei,new_york,2048.0
+"Aframax tanker",ammonia,lei,tubarao,861.0779292198037
+"Aframax tanker",ammonia,rotors,bilbao,2435.4961715255727
+"Aframax tanker",ammonia,rotors,caribbean,4096.0
+"Aframax tanker",ammonia,rotors,dakar,3444.3117168792146
+"Aframax tanker",ammonia,rotors,houston,3444.3117168792146
+"Aframax tanker",ammonia,rotors,new_york,4096.0
+"Aframax tanker",ammonia,rotors,tubarao,5792.618751480198
+"Aframax tanker",ammonia,suction,bilbao,2048.0
+"Aframax tanker",ammonia,suction,caribbean,4870.992343051145
+"Aframax tanker",ammonia,suction,dakar,4096.0
+"Aframax tanker",ammonia,suction,houston,4870.992343051145
+"Aframax tanker",ammonia,suction,new_york,4096.0
+"Aframax tanker",ammonia,suction,tubarao,6888.623433758429
+"Aframax tanker",ammonia,vtol,bilbao,76.10925536017415
+"Aframax tanker",ammonia,vtol,caribbean,181.01933598375618
+"Aframax tanker",ammonia,vtol,dakar,181.01933598375618
+"Aframax tanker",ammonia,vtol,houston,181.01933598375618
+"Aframax tanker",ammonia,vtol,new_york,256.0
+"Aframax tanker",ammonia,vtol,tubarao,181.01933598375618
+"Aframax tanker",ammonia,wings,bilbao,1024.0
+"Aframax tanker",ammonia,wings,caribbean,6888.623433758429
+"Aframax tanker",ammonia,wings,dakar,6888.623433758429
+"Aframax tanker",ammonia,wings,houston,6888.623433758429
+"Aframax tanker",ammonia,wings,new_york,6888.623433758429
+"Aframax tanker",ammonia,wings,tubarao,6888.623433758429
+"Aframax tanker",vlsfo,kite,bilbao,4870.992343051145
+"Aframax tanker",vlsfo,kite,caribbean,4870.992343051145
+"Aframax tanker",vlsfo,kite,dakar,4870.992343051145
+"Aframax tanker",vlsfo,kite,houston,6888.623433758429
+"Aframax tanker",vlsfo,kite,new_york,6888.623433758429
+"Aframax tanker",vlsfo,kite,tubarao,5792.618751480198
+"Aframax tanker",vlsfo,lei,bilbao,724.0773439350247
+"Aframax tanker",vlsfo,lei,caribbean,1448.1546878700494
+"Aframax tanker",vlsfo,lei,dakar,430.5389646099018
+"Aframax tanker",vlsfo,lei,houston,2048.0
+"Aframax tanker",vlsfo,lei,new_york,2048.0
+"Aframax tanker",vlsfo,lei,tubarao,608.8740428813932
+"Aframax tanker",vlsfo,rotors,bilbao,1448.1546878700494
+"Aframax tanker",vlsfo,rotors,caribbean,3444.3117168792146
+"Aframax tanker",vlsfo,rotors,dakar,2048.0
+"Aframax tanker",vlsfo,rotors,houston,2896.309375740099
+"Aframax tanker",vlsfo,rotors,new_york,2435.4961715255727
+"Aframax tanker",vlsfo,rotors,tubarao,4096.0
+"Aframax tanker",vlsfo,suction,bilbao,512.0
+"Aframax tanker",vlsfo,suction,caribbean,4870.992343051145
+"Aframax tanker",vlsfo,suction,dakar,4096.0
+"Aframax tanker",vlsfo,suction,houston,4096.0
+"Aframax tanker",vlsfo,suction,new_york,4096.0
+"Aframax tanker",vlsfo,suction,tubarao,4096.0
+"Aframax tanker",vlsfo,vtol,bilbao,20.0
+"Aframax tanker",vlsfo,vtol,caribbean,181.01933598375618
+"Aframax tanker",vlsfo,vtol,dakar,152.2185107203483
+"Aframax tanker",vlsfo,vtol,houston,181.01933598375618
+"Aframax tanker",vlsfo,vtol,new_york,256.0
+"Aframax tanker",vlsfo,vtol,tubarao,128.0
+"Aframax tanker",vlsfo,wings,bilbao,152.2185107203483
+"Aframax tanker",vlsfo,wings,caribbean,6888.623433758429
+"Aframax tanker",vlsfo,wings,dakar,256.0
+"Aframax tanker",vlsfo,wings,houston,5792.618751480198
+"Aframax tanker",vlsfo,wings,new_york,5792.618751480198
+"Aframax tanker",vlsfo,wings,tubarao,4096.0
+"Capesize bulk carrier",ammonia,kite,bilbao,5792.618751480198
+"Capesize bulk carrier",ammonia,kite,caribbean,4870.992343051145
+"Capesize bulk carrier",ammonia,kite,dakar,4870.992343051145
+"Capesize bulk carrier",ammonia,kite,houston,6888.623433758429
+"Capesize bulk carrier",ammonia,kite,new_york,6888.623433758429
+"Capesize bulk carrier",ammonia,kite,tubarao,6888.623433758429
+"Capesize bulk carrier",ammonia,lei,bilbao,724.0773439350247
+"Capesize bulk carrier",ammonia,lei,caribbean,1448.1546878700494
+"Capesize bulk carrier",ammonia,lei,dakar,512.0
+"Capesize bulk carrier",ammonia,lei,houston,1448.1546878700494
+"Capesize bulk carrier",ammonia,lei,new_york,1448.1546878700494
+"Capesize bulk carrier",ammonia,lei,tubarao,1722.1558584396073
+"Capesize bulk carrier",ammonia,rotors,bilbao,2435.4961715255727
+"Capesize bulk carrier",ammonia,rotors,caribbean,3444.3117168792146
+"Capesize bulk carrier",ammonia,rotors,dakar,2896.309375740099
+"Capesize bulk carrier",ammonia,rotors,houston,3444.3117168792146
+"Capesize bulk carrier",ammonia,rotors,new_york,3444.3117168792146
+"Capesize bulk carrier",ammonia,rotors,tubarao,6888.623433758429
+"Capesize bulk carrier",ammonia,suction,bilbao,2435.4961715255727
+"Capesize bulk carrier",ammonia,suction,caribbean,5792.618751480198
+"Capesize bulk carrier",ammonia,suction,dakar,4870.992343051145
+"Capesize bulk carrier",ammonia,suction,houston,5792.618751480198
+"Capesize bulk carrier",ammonia,suction,new_york,4870.992343051145
+"Capesize bulk carrier",ammonia,suction,tubarao,6888.623433758429
+"Capesize bulk carrier",ammonia,vtol,bilbao,76.10925536017415
+"Capesize bulk carrier",ammonia,vtol,caribbean,181.01933598375618
+"Capesize bulk carrier",ammonia,vtol,dakar,181.01933598375618
+"Capesize bulk carrier",ammonia,vtol,houston,304.4370214406966
+"Capesize bulk carrier",ammonia,vtol,new_york,256.0
+"Capesize bulk carrier",ammonia,vtol,tubarao,152.2185107203483
+"Capesize bulk carrier",ammonia,wings,bilbao,2435.4961715255727
+"Capesize bulk carrier",ammonia,wings,caribbean,9741.98468610229
+"Capesize bulk carrier",ammonia,wings,dakar,6888.623433758429
+"Capesize bulk carrier",ammonia,wings,houston,8192.0
+"Capesize bulk carrier",ammonia,wings,new_york,8192.0
+"Capesize bulk carrier",ammonia,wings,tubarao,6888.623433758429
+"Capesize bulk carrier",vlsfo,kite,bilbao,4870.992343051145
+"Capesize bulk carrier",vlsfo,kite,caribbean,4870.992343051145
+"Capesize bulk carrier",vlsfo,kite,dakar,4870.992343051145
+"Capesize bulk carrier",vlsfo,kite,houston,6888.623433758429
+"Capesize bulk carrier",vlsfo,kite,new_york,6888.623433758429
+"Capesize bulk carrier",vlsfo,kite,tubarao,4870.992343051145
+"Capesize bulk carrier",vlsfo,lei,bilbao,724.0773439350247
+"Capesize bulk carrier",vlsfo,lei,caribbean,1448.1546878700494
+"Capesize bulk carrier",vlsfo,lei,dakar,512.0
+"Capesize bulk carrier",vlsfo,lei,houston,2048.0
+"Capesize bulk carrier",vlsfo,lei,new_york,1722.1558584396073
+"Capesize bulk carrier",vlsfo,lei,tubarao,1722.1558584396073
+"Capesize bulk carrier",vlsfo,rotors,bilbao,1448.1546878700494
+"Capesize bulk carrier",vlsfo,rotors,caribbean,4096.0
+"Capesize bulk carrier",vlsfo,rotors,dakar,2435.4961715255727
+"Capesize bulk carrier",vlsfo,rotors,houston,3444.3117168792146
+"Capesize bulk carrier",vlsfo,rotors,new_york,2435.4961715255727
+"Capesize bulk carrier",vlsfo,rotors,tubarao,4870.992343051145
+"Capesize bulk carrier",vlsfo,suction,bilbao,304.4370214406966
+"Capesize bulk carrier",vlsfo,suction,caribbean,4870.992343051145
+"Capesize bulk carrier",vlsfo,suction,dakar,2896.309375740099
+"Capesize bulk carrier",vlsfo,suction,houston,4096.0
+"Capesize bulk carrier",vlsfo,suction,new_york,4096.0
+"Capesize bulk carrier",vlsfo,suction,tubarao,4870.992343051145
+"Capesize bulk carrier",vlsfo,vtol,bilbao,26.908685288118864
+"Capesize bulk carrier",vlsfo,vtol,caribbean,181.01933598375618
+"Capesize bulk carrier",vlsfo,vtol,dakar,152.2185107203483
+"Capesize bulk carrier",vlsfo,vtol,houston,181.01933598375618
+"Capesize bulk carrier",vlsfo,vtol,new_york,256.0
+"Capesize bulk carrier",vlsfo,vtol,tubarao,128.0
+"Capesize bulk carrier",vlsfo,wings,bilbao,362.03867196751236
+"Capesize bulk carrier",vlsfo,wings,caribbean,6888.623433758429
+"Capesize bulk carrier",vlsfo,wings,dakar,724.0773439350247
+"Capesize bulk carrier",vlsfo,wings,houston,6888.623433758429
+"Capesize bulk carrier",vlsfo,wings,new_york,6888.623433758429
+"Capesize bulk carrier",vlsfo,wings,tubarao,4870.992343051145
+"Handysize bulk carrier",ammonia,kite,bilbao,2896.309375740099
+"Handysize bulk carrier",ammonia,kite,caribbean,3444.3117168792146
+"Handysize bulk carrier",ammonia,kite,dakar,3444.3117168792146
+"Handysize bulk carrier",ammonia,kite,houston,4870.992343051145
+"Handysize bulk carrier",ammonia,kite,new_york,4870.992343051145
+"Handysize bulk carrier",ammonia,kite,tubarao,3444.3117168792146
+"Handysize bulk carrier",ammonia,lei,bilbao,512.0
+"Handysize bulk carrier",ammonia,lei,caribbean,608.8740428813932
+"Handysize bulk carrier",ammonia,lei,dakar,512.0
+"Handysize bulk carrier",ammonia,lei,houston,861.0779292198037
+"Handysize bulk carrier",ammonia,lei,new_york,861.0779292198037
+"Handysize bulk carrier",ammonia,lei,tubarao,512.0
+"Handysize bulk carrier",ammonia,rotors,bilbao,1024.0
+"Handysize bulk carrier",ammonia,rotors,caribbean,1722.1558584396073
+"Handysize bulk carrier",ammonia,rotors,dakar,1722.1558584396073
+"Handysize bulk carrier",ammonia,rotors,houston,2048.0
+"Handysize bulk carrier",ammonia,rotors,new_york,1722.1558584396073
+"Handysize bulk carrier",ammonia,rotors,tubarao,1722.1558584396073
+"Handysize bulk carrier",ammonia,suction,bilbao,861.0779292198037
+"Handysize bulk carrier",ammonia,suction,caribbean,2435.4961715255727
+"Handysize bulk carrier",ammonia,suction,dakar,2435.4961715255727
+"Handysize bulk carrier",ammonia,suction,houston,2435.4961715255727
+"Handysize bulk carrier",ammonia,suction,new_york,1722.1558584396073
+"Handysize bulk carrier",ammonia,suction,tubarao,2435.4961715255727
+"Handysize bulk carrier",ammonia,vtol,bilbao,64.0
+"Handysize bulk carrier",ammonia,vtol,caribbean,128.0
+"Handysize bulk carrier",ammonia,vtol,dakar,107.63474115247546
+"Handysize bulk carrier",ammonia,vtol,houston,152.2185107203483
+"Handysize bulk carrier",ammonia,vtol,new_york,181.01933598375618
+"Handysize bulk carrier",ammonia,vtol,tubarao,107.63474115247546
+"Handysize bulk carrier",ammonia,wings,bilbao,861.0779292198037
+"Handysize bulk carrier",ammonia,wings,caribbean,4096.0
+"Handysize bulk carrier",ammonia,wings,dakar,2896.309375740099
+"Handysize bulk carrier",ammonia,wings,houston,4096.0
+"Handysize bulk carrier",ammonia,wings,new_york,4096.0
+"Handysize bulk carrier",ammonia,wings,tubarao,4096.0
+"Handysize bulk carrier",vlsfo,kite,bilbao,2896.309375740099
+"Handysize bulk carrier",vlsfo,kite,caribbean,2896.309375740099
+"Handysize bulk carrier",vlsfo,kite,dakar,2896.309375740099
+"Handysize bulk carrier",vlsfo,kite,houston,3444.3117168792146
+"Handysize bulk carrier",vlsfo,kite,new_york,4096.0
+"Handysize bulk carrier",vlsfo,kite,tubarao,2896.309375740099
+"Handysize bulk carrier",vlsfo,lei,bilbao,512.0
+"Handysize bulk carrier",vlsfo,lei,caribbean,861.0779292198037
+"Handysize bulk carrier",vlsfo,lei,dakar,512.0
+"Handysize bulk carrier",vlsfo,lei,houston,1217.7480857627863
+"Handysize bulk carrier",vlsfo,lei,new_york,1024.0
+"Handysize bulk carrier",vlsfo,lei,tubarao,512.0
+"Handysize bulk carrier",vlsfo,rotors,bilbao,608.8740428813932
+"Handysize bulk carrier",vlsfo,rotors,caribbean,1448.1546878700494
+"Handysize bulk carrier",vlsfo,rotors,dakar,1217.7480857627863
+"Handysize bulk carrier",vlsfo,rotors,houston,1448.1546878700494
+"Handysize bulk carrier",vlsfo,rotors,new_york,1448.1546878700494
+"Handysize bulk carrier",vlsfo,rotors,tubarao,2048.0
+"Handysize bulk carrier",vlsfo,suction,bilbao,128.0
+"Handysize bulk carrier",vlsfo,suction,caribbean,2048.0
+"Handysize bulk carrier",vlsfo,suction,dakar,608.8740428813932
+"Handysize bulk carrier",vlsfo,suction,houston,2048.0
+"Handysize bulk carrier",vlsfo,suction,new_york,2048.0
+"Handysize bulk carrier",vlsfo,suction,tubarao,2048.0
+"Handysize bulk carrier",vlsfo,vtol,bilbao,20.0
+"Handysize bulk carrier",vlsfo,vtol,caribbean,76.10925536017415
+"Handysize bulk carrier",vlsfo,vtol,dakar,76.10925536017415
+"Handysize bulk carrier",vlsfo,vtol,houston,152.2185107203483
+"Handysize bulk carrier",vlsfo,vtol,new_york,128.0
+"Handysize bulk carrier",vlsfo,vtol,tubarao,64.0
+"Handysize bulk carrier",vlsfo,wings,bilbao,50.0
+"Handysize bulk carrier",vlsfo,wings,caribbean,3444.3117168792146
+"Handysize bulk carrier",vlsfo,wings,dakar,107.63474115247546
+"Handysize bulk carrier",vlsfo,wings,houston,3444.3117168792146
+"Handysize bulk carrier",vlsfo,wings,new_york,3444.3117168792146
+"Handysize bulk carrier",vlsfo,wings,tubarao,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,kite,bilbao,4870.992343051145
+"Kamsarmax bulk carrier",ammonia,kite,caribbean,4096.0
+"Kamsarmax bulk carrier",ammonia,kite,dakar,4096.0
+"Kamsarmax bulk carrier",ammonia,kite,houston,4870.992343051145
+"Kamsarmax bulk carrier",ammonia,kite,new_york,4870.992343051145
+"Kamsarmax bulk carrier",ammonia,kite,tubarao,2896.309375740099
+"Kamsarmax bulk carrier",ammonia,lei,bilbao,512.0
+"Kamsarmax bulk carrier",ammonia,lei,caribbean,1217.7480857627863
+"Kamsarmax bulk carrier",ammonia,lei,dakar,512.0
+"Kamsarmax bulk carrier",ammonia,lei,houston,1217.7480857627863
+"Kamsarmax bulk carrier",ammonia,lei,new_york,1217.7480857627863
+"Kamsarmax bulk carrier",ammonia,lei,tubarao,512.0
+"Kamsarmax bulk carrier",ammonia,rotors,bilbao,1448.1546878700494
+"Kamsarmax bulk carrier",ammonia,rotors,caribbean,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,rotors,dakar,2048.0
+"Kamsarmax bulk carrier",ammonia,rotors,houston,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,rotors,new_york,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,rotors,tubarao,3444.3117168792146
+"Kamsarmax bulk carrier",ammonia,suction,bilbao,1217.7480857627863
+"Kamsarmax bulk carrier",ammonia,suction,caribbean,3444.3117168792146
+"Kamsarmax bulk carrier",ammonia,suction,dakar,2048.0
+"Kamsarmax bulk carrier",ammonia,suction,houston,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,suction,new_york,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,suction,tubarao,2435.4961715255727
+"Kamsarmax bulk carrier",ammonia,vtol,bilbao,76.10925536017415
+"Kamsarmax bulk carrier",ammonia,vtol,caribbean,181.01933598375618
+"Kamsarmax bulk carrier",ammonia,vtol,dakar,128.0
+"Kamsarmax bulk carrier",ammonia,vtol,houston,152.2185107203483
+"Kamsarmax bulk carrier",ammonia,vtol,new_york,152.2185107203483
+"Kamsarmax bulk carrier",ammonia,vtol,tubarao,128.0
+"Kamsarmax bulk carrier",ammonia,wings,bilbao,861.0779292198037
+"Kamsarmax bulk carrier",ammonia,wings,caribbean,5792.618751480198
+"Kamsarmax bulk carrier",ammonia,wings,dakar,4096.0
+"Kamsarmax bulk carrier",ammonia,wings,houston,5792.618751480198
+"Kamsarmax bulk carrier",ammonia,wings,new_york,5792.618751480198
+"Kamsarmax bulk carrier",ammonia,wings,tubarao,5792.618751480198
+"Kamsarmax bulk carrier",vlsfo,kite,bilbao,3444.3117168792146
+"Kamsarmax bulk carrier",vlsfo,kite,caribbean,3444.3117168792146
+"Kamsarmax bulk carrier",vlsfo,kite,dakar,2896.309375740099
+"Kamsarmax bulk carrier",vlsfo,kite,houston,4870.992343051145
+"Kamsarmax bulk carrier",vlsfo,kite,new_york,4096.0
+"Kamsarmax bulk carrier",vlsfo,kite,tubarao,3444.3117168792146
+"Kamsarmax bulk carrier",vlsfo,lei,bilbao,430.5389646099018
+"Kamsarmax bulk carrier",vlsfo,lei,caribbean,1217.7480857627863
+"Kamsarmax bulk carrier",vlsfo,lei,dakar,512.0
+"Kamsarmax bulk carrier",vlsfo,lei,houston,1217.7480857627863
+"Kamsarmax bulk carrier",vlsfo,lei,new_york,1448.1546878700494
+"Kamsarmax bulk carrier",vlsfo,lei,tubarao,512.0
+"Kamsarmax bulk carrier",vlsfo,rotors,bilbao,861.0779292198037
+"Kamsarmax bulk carrier",vlsfo,rotors,caribbean,2048.0
+"Kamsarmax bulk carrier",vlsfo,rotors,dakar,1448.1546878700494
+"Kamsarmax bulk carrier",vlsfo,rotors,houston,1722.1558584396073
+"Kamsarmax bulk carrier",vlsfo,rotors,new_york,1722.1558584396073
+"Kamsarmax bulk carrier",vlsfo,rotors,tubarao,2048.0
+"Kamsarmax bulk carrier",vlsfo,suction,bilbao,181.01933598375618
+"Kamsarmax bulk carrier",vlsfo,suction,caribbean,2435.4961715255727
+"Kamsarmax bulk carrier",vlsfo,suction,dakar,1024.0
+"Kamsarmax bulk carrier",vlsfo,suction,houston,2435.4961715255727
+"Kamsarmax bulk carrier",vlsfo,suction,new_york,2048.0
+"Kamsarmax bulk carrier",vlsfo,suction,tubarao,2435.4961715255727
+"Kamsarmax bulk carrier",vlsfo,vtol,bilbao,20.0
+"Kamsarmax bulk carrier",vlsfo,vtol,caribbean,128.0
+"Kamsarmax bulk carrier",vlsfo,vtol,dakar,76.10925536017415
+"Kamsarmax bulk carrier",vlsfo,vtol,houston,152.2185107203483
+"Kamsarmax bulk carrier",vlsfo,vtol,new_york,181.01933598375618
+"Kamsarmax bulk carrier",vlsfo,vtol,tubarao,76.10925536017415
+"Kamsarmax bulk carrier",vlsfo,wings,bilbao,50.0
+"Kamsarmax bulk carrier",vlsfo,wings,caribbean,4870.992343051145
+"Kamsarmax bulk carrier",vlsfo,wings,dakar,1448.1546878700494
+"Kamsarmax bulk carrier",vlsfo,wings,houston,4870.992343051145
+"Kamsarmax bulk carrier",vlsfo,wings,new_york,4870.992343051145
+"Kamsarmax bulk carrier",vlsfo,wings,tubarao,4096.0
+"MR product tanker",ammonia,kite,bilbao,4096.0
+"MR product tanker",ammonia,kite,caribbean,4870.992343051145
+"MR product tanker",ammonia,kite,dakar,4096.0
+"MR product tanker",ammonia,kite,houston,4870.992343051145
+"MR product tanker",ammonia,kite,new_york,4870.992343051145
+"MR product tanker",ammonia,kite,tubarao,4870.992343051145
+"MR product tanker",ammonia,lei,bilbao,512.0
+"MR product tanker",ammonia,lei,caribbean,1448.1546878700494
+"MR product tanker",ammonia,lei,dakar,724.0773439350247
+"MR product tanker",ammonia,lei,houston,861.0779292198037
+"MR product tanker",ammonia,lei,new_york,1448.1546878700494
+"MR product tanker",ammonia,lei,tubarao,512.0
+"MR product tanker",ammonia,rotors,bilbao,1217.7480857627863
+"MR product tanker",ammonia,rotors,caribbean,2435.4961715255727
+"MR product tanker",ammonia,rotors,dakar,2048.0
+"MR product tanker",ammonia,rotors,houston,2435.4961715255727
+"MR product tanker",ammonia,rotors,new_york,2048.0
+"MR product tanker",ammonia,rotors,tubarao,2896.309375740099
+"MR product tanker",ammonia,suction,bilbao,1217.7480857627863
+"MR product tanker",ammonia,suction,caribbean,2896.309375740099
+"MR product tanker",ammonia,suction,dakar,2435.4961715255727
+"MR product tanker",ammonia,suction,houston,2896.309375740099
+"MR product tanker",ammonia,suction,new_york,2435.4961715255727
+"MR product tanker",ammonia,suction,tubarao,4096.0
+"MR product tanker",ammonia,vtol,bilbao,76.10925536017415
+"MR product tanker",ammonia,vtol,caribbean,152.2185107203483
+"MR product tanker",ammonia,vtol,dakar,107.63474115247546
+"MR product tanker",ammonia,vtol,houston,181.01933598375618
+"MR product tanker",ammonia,vtol,new_york,181.01933598375618
+"MR product tanker",ammonia,vtol,tubarao,128.0
+"MR product tanker",ammonia,wings,bilbao,1722.1558584396073
+"MR product tanker",ammonia,wings,caribbean,4870.992343051145
+"MR product tanker",ammonia,wings,dakar,3444.3117168792146
+"MR product tanker",ammonia,wings,houston,4870.992343051145
+"MR product tanker",ammonia,wings,new_york,4870.992343051145
+"MR product tanker",ammonia,wings,tubarao,4870.992343051145
+"MR product tanker",vlsfo,kite,bilbao,4096.0
+"MR product tanker",vlsfo,kite,caribbean,4870.992343051145
+"MR product tanker",vlsfo,kite,dakar,4096.0
+"MR product tanker",vlsfo,kite,houston,4870.992343051145
+"MR product tanker",vlsfo,kite,new_york,4096.0
+"MR product tanker",vlsfo,kite,tubarao,4096.0
+"MR product tanker",vlsfo,lei,bilbao,512.0
+"MR product tanker",vlsfo,lei,caribbean,724.0773439350247
+"MR product tanker",vlsfo,lei,dakar,608.8740428813932
+"MR product tanker",vlsfo,lei,houston,861.0779292198037
+"MR product tanker",vlsfo,lei,new_york,1448.1546878700494
+"MR product tanker",vlsfo,lei,tubarao,861.0779292198037
+"MR product tanker",vlsfo,rotors,bilbao,724.0773439350247
+"MR product tanker",vlsfo,rotors,caribbean,2048.0
+"MR product tanker",vlsfo,rotors,dakar,1448.1546878700494
+"MR product tanker",vlsfo,rotors,houston,1722.1558584396073
+"MR product tanker",vlsfo,rotors,new_york,1722.1558584396073
+"MR product tanker",vlsfo,rotors,tubarao,2896.309375740099
+"MR product tanker",vlsfo,suction,bilbao,362.03867196751236
+"MR product tanker",vlsfo,suction,caribbean,2435.4961715255727
+"MR product tanker",vlsfo,suction,dakar,1217.7480857627863
+"MR product tanker",vlsfo,suction,houston,2435.4961715255727
+"MR product tanker",vlsfo,suction,new_york,2048.0
+"MR product tanker",vlsfo,suction,tubarao,2435.4961715255727
+"MR product tanker",vlsfo,vtol,bilbao,20.0
+"MR product tanker",vlsfo,vtol,caribbean,152.2185107203483
+"MR product tanker",vlsfo,vtol,dakar,76.10925536017415
+"MR product tanker",vlsfo,vtol,houston,152.2185107203483
+"MR product tanker",vlsfo,vtol,new_york,181.01933598375618
+"MR product tanker",vlsfo,vtol,tubarao,76.10925536017415
+"MR product tanker",vlsfo,wings,bilbao,64.0
+"MR product tanker",vlsfo,wings,caribbean,3444.3117168792146
+"MR product tanker",vlsfo,wings,dakar,128.0
+"MR product tanker",vlsfo,wings,houston,3444.3117168792146
+"MR product tanker",vlsfo,wings,new_york,3444.3117168792146
+"MR product tanker",vlsfo,wings,tubarao,1722.1558584396073
+"Megamax container ship",ammonia,kite,bilbao,16384.0
+"Megamax container ship",ammonia,kite,caribbean,19483.96937220458
+"Megamax container ship",ammonia,kite,dakar,16384.0
+"Megamax container ship",ammonia,kite,houston,16384.0
+"Megamax container ship",ammonia,kite,new_york,16384.0
+"Megamax container ship",ammonia,kite,tubarao,13777.246867516858
+"Megamax container ship",ammonia,lei,bilbao,256.0
+"Megamax container ship",ammonia,lei,caribbean,430.5389646099018
+"Megamax container ship",ammonia,lei,dakar,2048.0
+"Megamax container ship",ammonia,lei,houston,1722.1558584396073
+"Megamax container ship",ammonia,lei,new_york,1024.0
+"Megamax container ship",ammonia,lei,tubarao,362.03867196751236
+"Megamax container ship",ammonia,rotors,bilbao,4870.992343051145
+"Megamax container ship",ammonia,rotors,caribbean,8192.0
+"Megamax container ship",ammonia,rotors,dakar,8192.0
+"Megamax container ship",ammonia,rotors,houston,6888.623433758429
+"Megamax container ship",ammonia,rotors,new_york,6888.623433758429
+"Megamax container ship",ammonia,rotors,tubarao,8192.0
+"Megamax container ship",ammonia,suction,bilbao,2896.309375740099
+"Megamax container ship",ammonia,suction,caribbean,9741.98468610229
+"Megamax container ship",ammonia,suction,dakar,8192.0
+"Megamax container ship",ammonia,suction,houston,8192.0
+"Megamax container ship",ammonia,suction,new_york,8192.0
+"Megamax container ship",ammonia,suction,tubarao,9741.98468610229
+"Megamax container ship",ammonia,vtol,bilbao,76.10925536017415
+"Megamax container ship",ammonia,vtol,caribbean,302.58
+"Megamax container ship",ammonia,vtol,dakar,76.10925536017415
+"Megamax container ship",ammonia,vtol,houston,302.58
+"Megamax container ship",ammonia,vtol,new_york,302.58
+"Megamax container ship",ammonia,vtol,tubarao,256.0
+"Megamax container ship",ammonia,wings,bilbao,152.2185107203483
+"Megamax container ship",ammonia,wings,caribbean,15839.84375
+"Megamax container ship",ammonia,wings,dakar,9741.98468610229
+"Megamax container ship",ammonia,wings,houston,15839.84375
+"Megamax container ship",ammonia,wings,new_york,15839.84375
+"Megamax container ship",ammonia,wings,tubarao,15839.84375
+"Megamax container ship",vlsfo,kite,bilbao,16384.0
+"Megamax container ship",vlsfo,kite,caribbean,13777.246867516858
+"Megamax container ship",vlsfo,kite,dakar,13777.246867516858
+"Megamax container ship",vlsfo,kite,houston,13777.246867516858
+"Megamax container ship",vlsfo,kite,new_york,19483.96937220458
+"Megamax container ship",vlsfo,kite,tubarao,13777.246867516858
+"Megamax container ship",vlsfo,lei,bilbao,128.0
+"Megamax container ship",vlsfo,lei,caribbean,362.03867196751236
+"Megamax container ship",vlsfo,lei,dakar,1722.1558584396073
+"Megamax container ship",vlsfo,lei,houston,608.8740428813932
+"Megamax container ship",vlsfo,lei,new_york,861.0779292198037
+"Megamax container ship",vlsfo,lei,tubarao,362.03867196751236
+"Megamax container ship",vlsfo,rotors,bilbao,304.4370214406966
+"Megamax container ship",vlsfo,rotors,caribbean,5792.618751480198
+"Megamax container ship",vlsfo,rotors,dakar,3444.3117168792146
+"Megamax container ship",vlsfo,rotors,houston,6888.623433758429
+"Megamax container ship",vlsfo,rotors,new_york,5792.618751480198
+"Megamax container ship",vlsfo,rotors,tubarao,4870.992343051145
+"Megamax container ship",vlsfo,suction,bilbao,256.0
+"Megamax container ship",vlsfo,suction,caribbean,9741.98468610229
+"Megamax container ship",vlsfo,suction,dakar,2896.309375740099
+"Megamax container ship",vlsfo,suction,houston,6888.623433758429
+"Megamax container ship",vlsfo,suction,new_york,8192.0
+"Megamax container ship",vlsfo,suction,tubarao,5792.618751480198
+"Megamax container ship",vlsfo,vtol,bilbao,20.0
+"Megamax container ship",vlsfo,vtol,caribbean,302.58
+"Megamax container ship",vlsfo,vtol,dakar,64.0
+"Megamax container ship",vlsfo,vtol,houston,45.254833995939045
+"Megamax container ship",vlsfo,vtol,new_york,302.58
+"Megamax container ship",vlsfo,vtol,tubarao,20.0
+"Megamax container ship",vlsfo,wings,bilbao,50.0
+"Megamax container ship",vlsfo,wings,caribbean,4870.992343051145
+"Megamax container ship",vlsfo,wings,dakar,50.0
+"Megamax container ship",vlsfo,wings,houston,1448.1546878700494
+"Megamax container ship",vlsfo,wings,new_york,2896.309375740099
+"Megamax container ship",vlsfo,wings,tubarao,50.0
+"Neo-Panamax container ship",ammonia,kite,bilbao,9741.98468610229
+"Neo-Panamax container ship",ammonia,kite,caribbean,13777.246867516858
+"Neo-Panamax container ship",ammonia,kite,dakar,9741.98468610229
+"Neo-Panamax container ship",ammonia,kite,houston,13777.246867516858
+"Neo-Panamax container ship",ammonia,kite,new_york,11585.237502960395
+"Neo-Panamax container ship",ammonia,kite,tubarao,13777.246867516858
+"Neo-Panamax container ship",ammonia,lei,bilbao,512.0
+"Neo-Panamax container ship",ammonia,lei,caribbean,2048.0
+"Neo-Panamax container ship",ammonia,lei,dakar,1024.0
+"Neo-Panamax container ship",ammonia,lei,houston,2048.0
+"Neo-Panamax container ship",ammonia,lei,new_york,2048.0
+"Neo-Panamax container ship",ammonia,lei,tubarao,362.03867196751236
+"Neo-Panamax container ship",ammonia,rotors,bilbao,2896.309375740099
+"Neo-Panamax container ship",ammonia,rotors,caribbean,6888.623433758429
+"Neo-Panamax container ship",ammonia,rotors,dakar,5792.618751480198
+"Neo-Panamax container ship",ammonia,rotors,houston,4870.992343051145
+"Neo-Panamax container ship",ammonia,rotors,new_york,4870.992343051145
+"Neo-Panamax container ship",ammonia,rotors,tubarao,6888.623433758429
+"Neo-Panamax container ship",ammonia,suction,bilbao,2896.309375740099
+"Neo-Panamax container ship",ammonia,suction,caribbean,6888.623433758429
+"Neo-Panamax container ship",ammonia,suction,dakar,5792.618751480198
+"Neo-Panamax container ship",ammonia,suction,houston,6888.623433758429
+"Neo-Panamax container ship",ammonia,suction,new_york,6888.623433758429
+"Neo-Panamax container ship",ammonia,suction,tubarao,6888.623433758429
+"Neo-Panamax container ship",ammonia,vtol,bilbao,76.10925536017415
+"Neo-Panamax container ship",ammonia,vtol,caribbean,206.4512
+"Neo-Panamax container ship",ammonia,vtol,dakar,181.01933598375618
+"Neo-Panamax container ship",ammonia,vtol,houston,206.4512
+"Neo-Panamax container ship",ammonia,vtol,new_york,206.4512
+"Neo-Panamax container ship",ammonia,vtol,tubarao,181.01933598375618
+"Neo-Panamax container ship",ammonia,wings,bilbao,50.0
+"Neo-Panamax container ship",ammonia,wings,caribbean,11464.84375
+"Neo-Panamax container ship",ammonia,wings,dakar,4096.0
+"Neo-Panamax container ship",ammonia,wings,houston,11464.84375
+"Neo-Panamax container ship",ammonia,wings,new_york,11464.84375
+"Neo-Panamax container ship",ammonia,wings,tubarao,11464.84375
+"Neo-Panamax container ship",vlsfo,kite,bilbao,9741.98468610229
+"Neo-Panamax container ship",vlsfo,kite,caribbean,8192.0
+"Neo-Panamax container ship",vlsfo,kite,dakar,9741.98468610229
+"Neo-Panamax container ship",vlsfo,kite,houston,13777.246867516858
+"Neo-Panamax container ship",vlsfo,kite,new_york,9741.98468610229
+"Neo-Panamax container ship",vlsfo,kite,tubarao,11585.237502960395
+"Neo-Panamax container ship",vlsfo,lei,bilbao,430.5389646099018
+"Neo-Panamax container ship",vlsfo,lei,caribbean,2048.0
+"Neo-Panamax container ship",vlsfo,lei,dakar,1024.0
+"Neo-Panamax container ship",vlsfo,lei,houston,1722.1558584396073
+"Neo-Panamax container ship",vlsfo,lei,new_york,2048.0
+"Neo-Panamax container ship",vlsfo,lei,tubarao,304.4370214406966
+"Neo-Panamax container ship",vlsfo,rotors,bilbao,430.5389646099018
+"Neo-Panamax container ship",vlsfo,rotors,caribbean,4096.0
+"Neo-Panamax container ship",vlsfo,rotors,dakar,3444.3117168792146
+"Neo-Panamax container ship",vlsfo,rotors,houston,4870.992343051145
+"Neo-Panamax container ship",vlsfo,rotors,new_york,4096.0
+"Neo-Panamax container ship",vlsfo,rotors,tubarao,4096.0
+"Neo-Panamax container ship",vlsfo,suction,bilbao,215.2694823049509
+"Neo-Panamax container ship",vlsfo,suction,caribbean,5792.618751480198
+"Neo-Panamax container ship",vlsfo,suction,dakar,2435.4961715255727
+"Neo-Panamax container ship",vlsfo,suction,houston,4870.992343051145
+"Neo-Panamax container ship",vlsfo,suction,new_york,5792.618751480198
+"Neo-Panamax container ship",vlsfo,suction,tubarao,4096.0
+"Neo-Panamax container ship",vlsfo,vtol,bilbao,20.0
+"Neo-Panamax container ship",vlsfo,vtol,caribbean,181.01933598375618
+"Neo-Panamax container ship",vlsfo,vtol,dakar,128.0
+"Neo-Panamax container ship",vlsfo,vtol,houston,181.01933598375618
+"Neo-Panamax container ship",vlsfo,vtol,new_york,181.01933598375618
+"Neo-Panamax container ship",vlsfo,vtol,tubarao,20.0
+"Neo-Panamax container ship",vlsfo,wings,bilbao,50.0
+"Neo-Panamax container ship",vlsfo,wings,caribbean,4096.0
+"Neo-Panamax container ship",vlsfo,wings,dakar,64.0
+"Neo-Panamax container ship",vlsfo,wings,houston,50.0
+"Neo-Panamax container ship",vlsfo,wings,new_york,128.0
+"Neo-Panamax container ship",vlsfo,wings,tubarao,430.5389646099018
+"PCTC car carrier",ammonia,kite,bilbao,4870.992343051145
+"PCTC car carrier",ammonia,kite,caribbean,6888.623433758429
+"PCTC car carrier",ammonia,kite,dakar,6888.623433758429
+"PCTC car carrier",ammonia,kite,houston,5792.618751480198
+"PCTC car carrier",ammonia,kite,new_york,6888.623433758429
+"PCTC car carrier",ammonia,kite,tubarao,9741.98468610229
+"PCTC car carrier",ammonia,lei,bilbao,861.0779292198037
+"PCTC car carrier",ammonia,lei,caribbean,1217.7480857627863
+"PCTC car carrier",ammonia,lei,dakar,512.0
+"PCTC car carrier",ammonia,lei,houston,2048.0
+"PCTC car carrier",ammonia,lei,new_york,2048.0
+"PCTC car carrier",ammonia,lei,tubarao,724.0773439350247
+"PCTC car carrier",ammonia,rotors,bilbao,2048.0
+"PCTC car carrier",ammonia,rotors,caribbean,2896.309375740099
+"PCTC car carrier",ammonia,rotors,dakar,2896.309375740099
+"PCTC car carrier",ammonia,rotors,houston,2435.4961715255727
+"PCTC car carrier",ammonia,rotors,new_york,2896.309375740099
+"PCTC car carrier",ammonia,rotors,tubarao,2896.309375740099
+"PCTC car carrier",ammonia,suction,bilbao,2048.0
+"PCTC car carrier",ammonia,suction,caribbean,4870.992343051145
+"PCTC car carrier",ammonia,suction,dakar,4870.992343051145
+"PCTC car carrier",ammonia,suction,houston,4096.0
+"PCTC car carrier",ammonia,suction,new_york,3444.3117168792146
+"PCTC car carrier",ammonia,suction,tubarao,5792.618751480198
+"PCTC car carrier",ammonia,vtol,bilbao,76.10925536017415
+"PCTC car carrier",ammonia,vtol,caribbean,181.01933598375618
+"PCTC car carrier",ammonia,vtol,dakar,181.01933598375618
+"PCTC car carrier",ammonia,vtol,houston,181.01933598375618
+"PCTC car carrier",ammonia,vtol,new_york,181.01933598375618
+"PCTC car carrier",ammonia,vtol,tubarao,181.01933598375618
+"PCTC car carrier",ammonia,wings,bilbao,1448.1546878700494
+"PCTC car carrier",ammonia,wings,caribbean,5792.618751480198
+"PCTC car carrier",ammonia,wings,dakar,5792.618751480198
+"PCTC car carrier",ammonia,wings,houston,4870.992343051145
+"PCTC car carrier",ammonia,wings,new_york,4870.992343051145
+"PCTC car carrier",ammonia,wings,tubarao,5792.618751480198
+"PCTC car carrier",vlsfo,kite,bilbao,4870.992343051145
+"PCTC car carrier",vlsfo,kite,caribbean,6888.623433758429
+"PCTC car carrier",vlsfo,kite,dakar,5792.618751480198
+"PCTC car carrier",vlsfo,kite,houston,6888.623433758429
+"PCTC car carrier",vlsfo,kite,new_york,5792.618751480198
+"PCTC car carrier",vlsfo,kite,tubarao,5792.618751480198
+"PCTC car carrier",vlsfo,lei,bilbao,512.0
+"PCTC car carrier",vlsfo,lei,caribbean,1217.7480857627863
+"PCTC car carrier",vlsfo,lei,dakar,861.0779292198037
+"PCTC car carrier",vlsfo,lei,houston,2048.0
+"PCTC car carrier",vlsfo,lei,new_york,1722.1558584396073
+"PCTC car carrier",vlsfo,lei,tubarao,1217.7480857627863
+"PCTC car carrier",vlsfo,rotors,bilbao,1024.0
+"PCTC car carrier",vlsfo,rotors,caribbean,4096.0
+"PCTC car carrier",vlsfo,rotors,dakar,2435.4961715255727
+"PCTC car carrier",vlsfo,rotors,houston,1448.1546878700494
+"PCTC car carrier",vlsfo,rotors,new_york,1448.1546878700494
+"PCTC car carrier",vlsfo,rotors,tubarao,2896.309375740099
+"PCTC car carrier",vlsfo,suction,bilbao,861.0779292198037
+"PCTC car carrier",vlsfo,suction,caribbean,4870.992343051145
+"PCTC car carrier",vlsfo,suction,dakar,2896.309375740099
+"PCTC car carrier",vlsfo,suction,houston,3444.3117168792146
+"PCTC car carrier",vlsfo,suction,new_york,3444.3117168792146
+"PCTC car carrier",vlsfo,suction,tubarao,3444.3117168792146
+"PCTC car carrier",vlsfo,vtol,bilbao,20.0
+"PCTC car carrier",vlsfo,vtol,caribbean,152.2185107203483
+"PCTC car carrier",vlsfo,vtol,dakar,22.627416997969522
+"PCTC car carrier",vlsfo,vtol,houston,181.01933598375618
+"PCTC car carrier",vlsfo,vtol,new_york,181.01933598375618
+"PCTC car carrier",vlsfo,vtol,tubarao,20.0
+"PCTC car carrier",vlsfo,wings,bilbao,1448.1546878700494
+"PCTC car carrier",vlsfo,wings,caribbean,4870.992343051145
+"PCTC car carrier",vlsfo,wings,dakar,3444.3117168792146
+"PCTC car carrier",vlsfo,wings,houston,4870.992343051145
+"PCTC car carrier",vlsfo,wings,new_york,5792.618751480198
+"PCTC car carrier",vlsfo,wings,tubarao,2896.309375740099
+"Panamax container ship",ammonia,kite,bilbao,4870.992343051145
+"Panamax container ship",ammonia,kite,caribbean,6888.623433758429
+"Panamax container ship",ammonia,kite,dakar,4870.992343051145
+"Panamax container ship",ammonia,kite,houston,6888.623433758429
+"Panamax container ship",ammonia,kite,new_york,4870.992343051145
+"Panamax container ship",ammonia,kite,tubarao,8192.0
+"Panamax container ship",ammonia,lei,bilbao,430.5389646099018
+"Panamax container ship",ammonia,lei,caribbean,1217.7480857627863
+"Panamax container ship",ammonia,lei,dakar,861.0779292198037
+"Panamax container ship",ammonia,lei,houston,2048.0
+"Panamax container ship",ammonia,lei,new_york,1448.1546878700494
+"Panamax container ship",ammonia,lei,tubarao,430.5389646099018
+"Panamax container ship",ammonia,rotors,bilbao,1722.1558584396073
+"Panamax container ship",ammonia,rotors,caribbean,2048.0
+"Panamax container ship",ammonia,rotors,dakar,2435.4961715255727
+"Panamax container ship",ammonia,rotors,houston,2048.0
+"Panamax container ship",ammonia,rotors,new_york,2048.0
+"Panamax container ship",ammonia,rotors,tubarao,2048.0
+"Panamax container ship",ammonia,suction,bilbao,1722.1558584396073
+"Panamax container ship",ammonia,suction,caribbean,2896.309375740099
+"Panamax container ship",ammonia,suction,dakar,2896.309375740099
+"Panamax container ship",ammonia,suction,houston,2896.309375740099
+"Panamax container ship",ammonia,suction,new_york,2435.4961715255727
+"Panamax container ship",ammonia,suction,tubarao,2896.309375740099
+"Panamax container ship",ammonia,vtol,bilbao,38.05462768008707
+"Panamax container ship",ammonia,vtol,caribbean,82.94720000000001
+"Panamax container ship",ammonia,vtol,dakar,82.94720000000001
+"Panamax container ship",ammonia,vtol,houston,82.94720000000001
+"Panamax container ship",ammonia,vtol,new_york,82.94720000000001
+"Panamax container ship",ammonia,vtol,tubarao,82.94720000000001
+"Panamax container ship",ammonia,wings,bilbao,861.0779292198037
+"Panamax container ship",ammonia,wings,caribbean,4096.0
+"Panamax container ship",ammonia,wings,dakar,1722.1558584396073
+"Panamax container ship",ammonia,wings,houston,4096.0
+"Panamax container ship",ammonia,wings,new_york,4096.0
+"Panamax container ship",ammonia,wings,tubarao,1722.1558584396073
+"Panamax container ship",vlsfo,kite,bilbao,4870.992343051145
+"Panamax container ship",vlsfo,kite,caribbean,6888.623433758429
+"Panamax container ship",vlsfo,kite,dakar,4870.992343051145
+"Panamax container ship",vlsfo,kite,houston,5792.618751480198
+"Panamax container ship",vlsfo,kite,new_york,6888.623433758429
+"Panamax container ship",vlsfo,kite,tubarao,6888.623433758429
+"Panamax container ship",vlsfo,lei,bilbao,861.0779292198037
+"Panamax container ship",vlsfo,lei,caribbean,1722.1558584396073
+"Panamax container ship",vlsfo,lei,dakar,1217.7480857627863
+"Panamax container ship",vlsfo,lei,houston,2048.0
+"Panamax container ship",vlsfo,lei,new_york,1722.1558584396073
+"Panamax container ship",vlsfo,lei,tubarao,608.8740428813932
+"Panamax container ship",vlsfo,rotors,bilbao,1024.0
+"Panamax container ship",vlsfo,rotors,caribbean,2048.0
+"Panamax container ship",vlsfo,rotors,dakar,2048.0
+"Panamax container ship",vlsfo,rotors,houston,2048.0
+"Panamax container ship",vlsfo,rotors,new_york,2048.0
+"Panamax container ship",vlsfo,rotors,tubarao,2048.0
+"Panamax container ship",vlsfo,suction,bilbao,861.0779292198037
+"Panamax container ship",vlsfo,suction,caribbean,3444.3117168792146
+"Panamax container ship",vlsfo,suction,dakar,2435.4961715255727
+"Panamax container ship",vlsfo,suction,houston,2896.309375740099
+"Panamax container ship",vlsfo,suction,new_york,2896.309375740099
+"Panamax container ship",vlsfo,suction,tubarao,2896.309375740099
+"Panamax container ship",vlsfo,vtol,bilbao,20.0
+"Panamax container ship",vlsfo,vtol,caribbean,82.94720000000001
+"Panamax container ship",vlsfo,vtol,dakar,82.94720000000001
+"Panamax container ship",vlsfo,vtol,houston,64.0
+"Panamax container ship",vlsfo,vtol,new_york,82.94720000000001
+"Panamax container ship",vlsfo,vtol,tubarao,26.908685288118864
+"Panamax container ship",vlsfo,wings,bilbao,50.0
+"Panamax container ship",vlsfo,wings,caribbean,430.5389646099018
+"Panamax container ship",vlsfo,wings,dakar,50.0
+"Panamax container ship",vlsfo,wings,houston,430.5389646099018
+"Panamax container ship",vlsfo,wings,new_york,1217.7480857627863
+"Panamax container ship",vlsfo,wings,tubarao,152.2185107203483
+"Ultramax bulk carrier",ammonia,kite,bilbao,4870.992343051145
+"Ultramax bulk carrier",ammonia,kite,caribbean,3444.3117168792146
+"Ultramax bulk carrier",ammonia,kite,dakar,2896.309375740099
+"Ultramax bulk carrier",ammonia,kite,houston,3444.3117168792146
+"Ultramax bulk carrier",ammonia,kite,new_york,5792.618751480198
+"Ultramax bulk carrier",ammonia,kite,tubarao,3444.3117168792146
+"Ultramax bulk carrier",ammonia,lei,bilbao,512.0
+"Ultramax bulk carrier",ammonia,lei,caribbean,512.0
+"Ultramax bulk carrier",ammonia,lei,dakar,512.0
+"Ultramax bulk carrier",ammonia,lei,houston,1217.7480857627863
+"Ultramax bulk carrier",ammonia,lei,new_york,1448.1546878700494
+"Ultramax bulk carrier",ammonia,lei,tubarao,512.0
+"Ultramax bulk carrier",ammonia,rotors,bilbao,1217.7480857627863
+"Ultramax bulk carrier",ammonia,rotors,caribbean,2048.0
+"Ultramax bulk carrier",ammonia,rotors,dakar,1722.1558584396073
+"Ultramax bulk carrier",ammonia,rotors,houston,2435.4961715255727
+"Ultramax bulk carrier",ammonia,rotors,new_york,1722.1558584396073
+"Ultramax bulk carrier",ammonia,rotors,tubarao,2896.309375740099
+"Ultramax bulk carrier",ammonia,suction,bilbao,1217.7480857627863
+"Ultramax bulk carrier",ammonia,suction,caribbean,2896.309375740099
+"Ultramax bulk carrier",ammonia,suction,dakar,2435.4961715255727
+"Ultramax bulk carrier",ammonia,suction,houston,2896.309375740099
+"Ultramax bulk carrier",ammonia,suction,new_york,2048.0
+"Ultramax bulk carrier",ammonia,suction,tubarao,2435.4961715255727
+"Ultramax bulk carrier",ammonia,vtol,bilbao,76.10925536017415
+"Ultramax bulk carrier",ammonia,vtol,caribbean,181.01933598375618
+"Ultramax bulk carrier",ammonia,vtol,dakar,107.63474115247546
+"Ultramax bulk carrier",ammonia,vtol,houston,128.0
+"Ultramax bulk carrier",ammonia,vtol,new_york,152.2185107203483
+"Ultramax bulk carrier",ammonia,vtol,tubarao,128.0
+"Ultramax bulk carrier",ammonia,wings,bilbao,1448.1546878700494
+"Ultramax bulk carrier",ammonia,wings,caribbean,4870.992343051145
+"Ultramax bulk carrier",ammonia,wings,dakar,3444.3117168792146
+"Ultramax bulk carrier",ammonia,wings,houston,4870.992343051145
+"Ultramax bulk carrier",ammonia,wings,new_york,4096.0
+"Ultramax bulk carrier",ammonia,wings,tubarao,4870.992343051145
+"Ultramax bulk carrier",vlsfo,kite,bilbao,3444.3117168792146
+"Ultramax bulk carrier",vlsfo,kite,caribbean,3444.3117168792146
+"Ultramax bulk carrier",vlsfo,kite,dakar,2896.309375740099
+"Ultramax bulk carrier",vlsfo,kite,houston,4096.0
+"Ultramax bulk carrier",vlsfo,kite,new_york,4096.0
+"Ultramax bulk carrier",vlsfo,kite,tubarao,3444.3117168792146
+"Ultramax bulk carrier",vlsfo,lei,bilbao,512.0
+"Ultramax bulk carrier",vlsfo,lei,caribbean,861.0779292198037
+"Ultramax bulk carrier",vlsfo,lei,dakar,512.0
+"Ultramax bulk carrier",vlsfo,lei,houston,1024.0
+"Ultramax bulk carrier",vlsfo,lei,new_york,861.0779292198037
+"Ultramax bulk carrier",vlsfo,lei,tubarao,430.5389646099018
+"Ultramax bulk carrier",vlsfo,rotors,bilbao,724.0773439350247
+"Ultramax bulk carrier",vlsfo,rotors,caribbean,1722.1558584396073
+"Ultramax bulk carrier",vlsfo,rotors,dakar,1448.1546878700494
+"Ultramax bulk carrier",vlsfo,rotors,houston,2048.0
+"Ultramax bulk carrier",vlsfo,rotors,new_york,1448.1546878700494
+"Ultramax bulk carrier",vlsfo,rotors,tubarao,2048.0
+"Ultramax bulk carrier",vlsfo,suction,bilbao,181.01933598375618
+"Ultramax bulk carrier",vlsfo,suction,caribbean,2435.4961715255727
+"Ultramax bulk carrier",vlsfo,suction,dakar,1024.0
+"Ultramax bulk carrier",vlsfo,suction,houston,2435.4961715255727
+"Ultramax bulk carrier",vlsfo,suction,new_york,2048.0
+"Ultramax bulk carrier",vlsfo,suction,tubarao,2435.4961715255727
+"Ultramax bulk carrier",vlsfo,vtol,bilbao,20.0
+"Ultramax bulk carrier",vlsfo,vtol,caribbean,128.0
+"Ultramax bulk carrier",vlsfo,vtol,dakar,76.10925536017415
+"Ultramax bulk carrier",vlsfo,vtol,houston,128.0
+"Ultramax bulk carrier",vlsfo,vtol,new_york,128.0
+"Ultramax bulk carrier",vlsfo,vtol,tubarao,76.10925536017415
+"Ultramax bulk carrier",vlsfo,wings,bilbao,50.0
+"Ultramax bulk carrier",vlsfo,wings,caribbean,4096.0
+"Ultramax bulk carrier",vlsfo,wings,dakar,128.0
+"Ultramax bulk carrier",vlsfo,wings,houston,4096.0
+"Ultramax bulk carrier",vlsfo,wings,new_york,4096.0
+"Ultramax bulk carrier",vlsfo,wings,tubarao,4096.0
+VLCC,ammonia,kite,bilbao,9741.98468610229
+VLCC,ammonia,kite,caribbean,9741.98468610229
+VLCC,ammonia,kite,dakar,9741.98468610229
+VLCC,ammonia,kite,houston,11585.237502960395
+VLCC,ammonia,kite,new_york,13777.246867516858
+VLCC,ammonia,kite,tubarao,11585.237502960395
+VLCC,ammonia,lei,bilbao,2048.0
+VLCC,ammonia,lei,caribbean,2048.0
+VLCC,ammonia,lei,dakar,512.0
+VLCC,ammonia,lei,houston,2048.0
+VLCC,ammonia,lei,new_york,2048.0
+VLCC,ammonia,lei,tubarao,724.0773439350247
+VLCC,ammonia,rotors,bilbao,4096.0
+VLCC,ammonia,rotors,caribbean,8192.0
+VLCC,ammonia,rotors,dakar,8192.0
+VLCC,ammonia,rotors,houston,6888.623433758429
+VLCC,ammonia,rotors,new_york,6888.623433758429
+VLCC,ammonia,rotors,tubarao,9741.98468610229
+VLCC,ammonia,suction,bilbao,6888.623433758429
+VLCC,ammonia,suction,caribbean,9741.98468610229
+VLCC,ammonia,suction,dakar,8192.0
+VLCC,ammonia,suction,houston,9741.98468610229
+VLCC,ammonia,suction,new_york,8192.0
+VLCC,ammonia,suction,tubarao,11585.237502960395
+VLCC,ammonia,vtol,bilbao,107.63474115247546
+VLCC,ammonia,vtol,caribbean,304.4370214406966
+VLCC,ammonia,vtol,dakar,304.4370214406966
+VLCC,ammonia,vtol,houston,430.5389646099018
+VLCC,ammonia,vtol,new_york,512.0
+VLCC,ammonia,vtol,tubarao,181.01933598375618
+VLCC,ammonia,wings,bilbao,5792.618751480198
+VLCC,ammonia,wings,caribbean,11585.237502960395
+VLCC,ammonia,wings,dakar,11585.237502960395
+VLCC,ammonia,wings,houston,11585.237502960395
+VLCC,ammonia,wings,new_york,11585.237502960395
+VLCC,ammonia,wings,tubarao,11585.237502960395
+VLCC,vlsfo,kite,bilbao,9741.98468610229
+VLCC,vlsfo,kite,caribbean,9741.98468610229
+VLCC,vlsfo,kite,dakar,8192.0
+VLCC,vlsfo,kite,houston,9741.98468610229
+VLCC,vlsfo,kite,new_york,11585.237502960395
+VLCC,vlsfo,kite,tubarao,9741.98468610229
+VLCC,vlsfo,lei,bilbao,2048.0
+VLCC,vlsfo,lei,caribbean,1722.1558584396073
+VLCC,vlsfo,lei,dakar,861.0779292198037
+VLCC,vlsfo,lei,houston,2048.0
+VLCC,vlsfo,lei,new_york,2048.0
+VLCC,vlsfo,lei,tubarao,1217.7480857627863
+VLCC,vlsfo,rotors,bilbao,2896.309375740099
+VLCC,vlsfo,rotors,caribbean,6888.623433758429
+VLCC,vlsfo,rotors,dakar,6888.623433758429
+VLCC,vlsfo,rotors,houston,6888.623433758429
+VLCC,vlsfo,rotors,new_york,6888.623433758429
+VLCC,vlsfo,rotors,tubarao,6888.623433758429
+VLCC,vlsfo,suction,bilbao,2435.4961715255727
+VLCC,vlsfo,suction,caribbean,8192.0
+VLCC,vlsfo,suction,dakar,6888.623433758429
+VLCC,vlsfo,suction,houston,8192.0
+VLCC,vlsfo,suction,new_york,8192.0
+VLCC,vlsfo,suction,tubarao,9741.98468610229
+VLCC,vlsfo,vtol,bilbao,38.05462768008707
+VLCC,vlsfo,vtol,caribbean,304.4370214406966
+VLCC,vlsfo,vtol,dakar,128.0
+VLCC,vlsfo,vtol,houston,304.4370214406966
+VLCC,vlsfo,vtol,new_york,430.5389646099018
+VLCC,vlsfo,vtol,tubarao,38.05462768008707
+VLCC,vlsfo,wings,bilbao,215.2694823049509
+VLCC,vlsfo,wings,caribbean,11585.237502960395
+VLCC,vlsfo,wings,dakar,4096.0
+VLCC,vlsfo,wings,houston,11585.237502960395
+VLCC,vlsfo,wings,new_york,11585.237502960395
+VLCC,vlsfo,wings,tubarao,11585.237502960395
+"feeder container ship",ammonia,kite,bilbao,2896.309375740099
+"feeder container ship",ammonia,kite,caribbean,3444.3117168792146
+"feeder container ship",ammonia,kite,dakar,2896.309375740099
+"feeder container ship",ammonia,kite,houston,3444.3117168792146
+"feeder container ship",ammonia,kite,new_york,2896.309375740099
+"feeder container ship",ammonia,kite,tubarao,4870.992343051145
+"feeder container ship",ammonia,lei,bilbao,512.0
+"feeder container ship",ammonia,lei,caribbean,512.0
+"feeder container ship",ammonia,lei,dakar,724.0773439350247
+"feeder container ship",ammonia,lei,houston,1217.7480857627863
+"feeder container ship",ammonia,lei,new_york,1217.7480857627863
+"feeder container ship",ammonia,lei,tubarao,861.0779292198037
+"feeder container ship",ammonia,rotors,bilbao,512.0
+"feeder container ship",ammonia,rotors,caribbean,1217.7480857627863
+"feeder container ship",ammonia,rotors,dakar,861.0779292198037
+"feeder container ship",ammonia,rotors,houston,861.0779292198037
+"feeder container ship",ammonia,rotors,new_york,861.0779292198037
+"feeder container ship",ammonia,rotors,tubarao,1024.0
+"feeder container ship",ammonia,suction,bilbao,608.8740428813932
+"feeder container ship",ammonia,suction,caribbean,1722.1558584396073
+"feeder container ship",ammonia,suction,dakar,1024.0
+"feeder container ship",ammonia,suction,houston,1217.7480857627863
+"feeder container ship",ammonia,suction,new_york,1217.7480857627863
+"feeder container ship",ammonia,suction,tubarao,1722.1558584396073
+"feeder container ship",ammonia,vtol,bilbao,52.42880000000001
+"feeder container ship",ammonia,vtol,caribbean,52.42880000000001
+"feeder container ship",ammonia,vtol,dakar,52.42880000000001
+"feeder container ship",ammonia,vtol,houston,52.42880000000001
+"feeder container ship",ammonia,vtol,new_york,52.42880000000001
+"feeder container ship",ammonia,vtol,tubarao,52.42880000000001
+"feeder container ship",ammonia,wings,bilbao,512.0
+"feeder container ship",ammonia,wings,caribbean,861.0779292198037
+"feeder container ship",ammonia,wings,dakar,90.50966799187809
+"feeder container ship",ammonia,wings,houston,861.0779292198037
+"feeder container ship",ammonia,wings,new_york,1722.1558584396073
+"feeder container ship",ammonia,wings,tubarao,76.10925536017415
+"feeder container ship",vlsfo,kite,bilbao,3444.3117168792146
+"feeder container ship",vlsfo,kite,caribbean,4096.0
+"feeder container ship",vlsfo,kite,dakar,3444.3117168792146
+"feeder container ship",vlsfo,kite,houston,3444.3117168792146
+"feeder container ship",vlsfo,kite,new_york,2896.309375740099
+"feeder container ship",vlsfo,kite,tubarao,4096.0
+"feeder container ship",vlsfo,lei,bilbao,512.0
+"feeder container ship",vlsfo,lei,caribbean,1024.0
+"feeder container ship",vlsfo,lei,dakar,724.0773439350247
+"feeder container ship",vlsfo,lei,houston,1217.7480857627863
+"feeder container ship",vlsfo,lei,new_york,1448.1546878700494
+"feeder container ship",vlsfo,lei,tubarao,861.0779292198037
+"feeder container ship",vlsfo,rotors,bilbao,430.5389646099018
+"feeder container ship",vlsfo,rotors,caribbean,861.0779292198037
+"feeder container ship",vlsfo,rotors,dakar,861.0779292198037
+"feeder container ship",vlsfo,rotors,houston,861.0779292198037
+"feeder container ship",vlsfo,rotors,new_york,861.0779292198037
+"feeder container ship",vlsfo,rotors,tubarao,861.0779292198037
+"feeder container ship",vlsfo,suction,bilbao,362.03867196751236
+"feeder container ship",vlsfo,suction,caribbean,1448.1546878700494
+"feeder container ship",vlsfo,suction,dakar,512.0
+"feeder container ship",vlsfo,suction,houston,1024.0
+"feeder container ship",vlsfo,suction,new_york,1024.0
+"feeder container ship",vlsfo,suction,tubarao,861.0779292198037
+"feeder container ship",vlsfo,vtol,bilbao,20.0
+"feeder container ship",vlsfo,vtol,caribbean,52.42880000000001
+"feeder container ship",vlsfo,vtol,dakar,52.42880000000001
+"feeder container ship",vlsfo,vtol,houston,52.42880000000001
+"feeder container ship",vlsfo,vtol,new_york,52.42880000000001
+"feeder container ship",vlsfo,vtol,tubarao,52.42880000000001
+"feeder container ship",vlsfo,wings,bilbao,50.0
+"feeder container ship",vlsfo,wings,caribbean,512.0
+"feeder container ship",vlsfo,wings,dakar,50.0
+"feeder container ship",vlsfo,wings,houston,181.01933598375618
+"feeder container ship",vlsfo,wings,new_york,256.0
+"feeder container ship",vlsfo,wings,tubarao,90.50966799187809
+"general cargo coaster",ammonia,kite,bilbao,1024.0
+"general cargo coaster",ammonia,kite,caribbean,1024.0
+"general cargo coaster",ammonia,kite,dakar,1024.0
+"general cargo coaster",ammonia,kite,houston,1217.7480857627863
+"general cargo coaster",ammonia,kite,new_york,1024.0
+"general cargo coaster",ammonia,kite,tubarao,1217.7480857627863
+"general cargo coaster",ammonia,lei,bilbao,215.2694823049509
+"general cargo coaster",ammonia,lei,caribbean,362.03867196751236
+"general cargo coaster",ammonia,lei,dakar,430.5389646099018
+"general cargo coaster",ammonia,lei,houston,430.5389646099018
+"general cargo coaster",ammonia,lei,new_york,430.5389646099018
+"general cargo coaster",ammonia,lei,tubarao,430.5389646099018
+"general cargo coaster",ammonia,rotors,bilbao,256.0
+"general cargo coaster",ammonia,rotors,caribbean,608.8740428813932
+"general cargo coaster",ammonia,rotors,dakar,430.5389646099018
+"general cargo coaster",ammonia,rotors,houston,430.5389646099018
+"general cargo coaster",ammonia,rotors,new_york,256.0
+"general cargo coaster",ammonia,rotors,tubarao,430.5389646099018
+"general cargo coaster",ammonia,suction,bilbao,181.01933598375618
+"general cargo coaster",ammonia,suction,caribbean,512.0
+"general cargo coaster",ammonia,suction,dakar,430.5389646099018
+"general cargo coaster",ammonia,suction,houston,608.8740428813932
+"general cargo coaster",ammonia,suction,new_york,430.5389646099018
+"general cargo coaster",ammonia,suction,tubarao,512.0
+"general cargo coaster",ammonia,vtol,bilbao,32.0
+"general cargo coaster",ammonia,vtol,caribbean,64.0
+"general cargo coaster",ammonia,vtol,dakar,45.254833995939045
+"general cargo coaster",ammonia,vtol,houston,76.10925536017415
+"general cargo coaster",ammonia,vtol,new_york,64.0
+"general cargo coaster",ammonia,vtol,tubarao,64.0
+"general cargo coaster",ammonia,wings,bilbao,256.0
+"general cargo coaster",ammonia,wings,caribbean,861.0779292198037
+"general cargo coaster",ammonia,wings,dakar,861.0779292198037
+"general cargo coaster",ammonia,wings,houston,861.0779292198037
+"general cargo coaster",ammonia,wings,new_york,861.0779292198037
+"general cargo coaster",ammonia,wings,tubarao,1448.1546878700494
+"general cargo coaster",vlsfo,kite,bilbao,1024.0
+"general cargo coaster",vlsfo,kite,caribbean,861.0779292198037
+"general cargo coaster",vlsfo,kite,dakar,861.0779292198037
+"general cargo coaster",vlsfo,kite,houston,1217.7480857627863
+"general cargo coaster",vlsfo,kite,new_york,1024.0
+"general cargo coaster",vlsfo,kite,tubarao,1024.0
+"general cargo coaster",vlsfo,lei,bilbao,181.01933598375618
+"general cargo coaster",vlsfo,lei,caribbean,362.03867196751236
+"general cargo coaster",vlsfo,lei,dakar,304.4370214406966
+"general cargo coaster",vlsfo,lei,houston,512.0
+"general cargo coaster",vlsfo,lei,new_york,430.5389646099018
+"general cargo coaster",vlsfo,lei,tubarao,64.0
+"general cargo coaster",vlsfo,rotors,bilbao,64.0
+"general cargo coaster",vlsfo,rotors,caribbean,304.4370214406966
+"general cargo coaster",vlsfo,rotors,dakar,215.2694823049509
+"general cargo coaster",vlsfo,rotors,houston,304.4370214406966
+"general cargo coaster",vlsfo,rotors,new_york,304.4370214406966
+"general cargo coaster",vlsfo,rotors,tubarao,256.0
+"general cargo coaster",vlsfo,suction,bilbao,50.0
+"general cargo coaster",vlsfo,suction,caribbean,256.0
+"general cargo coaster",vlsfo,suction,dakar,107.63474115247546
+"general cargo coaster",vlsfo,suction,houston,362.03867196751236
+"general cargo coaster",vlsfo,suction,new_york,362.03867196751236
+"general cargo coaster",vlsfo,suction,tubarao,256.0
+"general cargo coaster",vlsfo,vtol,bilbao,20.0
+"general cargo coaster",vlsfo,vtol,caribbean,64.0
+"general cargo coaster",vlsfo,vtol,dakar,32.0
+"general cargo coaster",vlsfo,vtol,houston,53.81737057623773
+"general cargo coaster",vlsfo,vtol,new_york,64.0
+"general cargo coaster",vlsfo,vtol,tubarao,22.627416997969522
+"general cargo coaster",vlsfo,wings,bilbao,50.0
+"general cargo coaster",vlsfo,wings,caribbean,50.0
+"general cargo coaster",vlsfo,wings,dakar,50.0
+"general cargo coaster",vlsfo,wings,houston,724.0773439350247
+"general cargo coaster",vlsfo,wings,new_york,724.0773439350247
+"general cargo coaster",vlsfo,wings,tubarao,50.0

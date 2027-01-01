@@ -4817,7 +4817,7 @@ end
     @test JobTrips.step_reasons(entry, code) == ["inputs changed: discount_rate"]
 end
 
-@testset "a size search costs a size it cannot route Inf after sizes that all routed" begin
+@testset "a size search that starts on a size it cannot route steps down to ones it can" begin
     store_run(:draft, "code"; runs=JobTrips)
     @eval JobTrips cases_directory = mktempdir()
     trip = round_trip(Ship(ShipDesign(:methanol, 85.0; rotor_area=200.0), assumptions),
@@ -4833,11 +4833,10 @@ end
     cases = Any[sized(first(grid), 0)]
     trips = JobTrips.round_trips(cases, [24.0])
     found = JobTrips.search_sizes!(cases, trips,
-        Dict(:rotors => JobTrips.size_search(grid, JobTrips.neighbour_sizes(200.0, grid),
-            [], sized));
-        routed=batch -> JobTrips.round_trips(batch, [24.0]),
+        Dict(:rotors => JobTrips.size_search(grid, 400.0, [], sized));
+        sailed=batch -> JobTrips.round_trips(first.(batch), [24.0]),
         priced=case -> passages -> case.design)
-    @test any(isnothing, trips) && found[:rotors] <= 200
+    @test any(isnothing, trips) && found[:rotors] == 100
 end
 
 "names of the functions script `file` defines at its top level"
@@ -4902,6 +4901,30 @@ end
     routed = JobTrips.case_trip(case, departures)
     @test all(getfield(resumed.trip, name) == getfield(whole.trip, name) ==
               getfield(routed, name) for name in fieldnames(RoundTrip))
+end
+
+@testset "a case resailing another keeps its tracks and times, its own best on its own" begin
+    store_run(:draft, "code"; runs=JobTrips)
+    @eval JobTrips cases_directory = mktempdir()
+    class = ship_classes()["feeder container ship"]
+    sized(area) = JobTrips.trip_case(ShipDesign(:ammonia, class; rotor_area=area);
+        scale=8.0)
+    departures = JobTrips.departures[1:1]
+    source, other = sized(200.0), sized(800.0)
+    resailed = [JobTrips.resailing(case, source, departures) for case in (source, other)]
+    stored(case) = JobTrips.case_directory(case, departures)
+    @test allunique(stored.([source; other; resailed]))
+    trips = redirect_stdout(devnull) do
+        JobTrips.round_trips([source; other; resailed], departures)
+    end
+    routed, best, own, moved = (trip.cost_per_tonne_km for trip in trips)
+    @test own ≈ routed rtol = 0.01
+    @test moved ≈ best rtol = 0.03
+    sailed(case) = only(JobTrips.departure_entries(case, departures,
+        JobTrips.departure_directory.(stored(case), departures))).trip
+    @test sailed(last(resailed)).tracks == sailed(source).tracks
+    @test sailed(last(resailed)).schedule == sailed(source).schedule != (Inf, Inf)
+    @test !occursin("source", JobTrips.case_labels(last(resailed)))
 end
 
 @testset "a job computing round trips combines each of its cases once all departures are in" begin
@@ -5739,7 +5762,7 @@ end
     @test 2.0^(45 / 4) ∉ grid
 end
 
-@testset "a size search routes its cheapest size, then the untried sizes beside it" begin
+@testset "a size search tries its cheapest size, then the untried sizes beside it" begin
     @test PaperData.next_steps([3.0, 1.0, 2.0, 4.0], [3]) == [2]
     @test PaperData.next_steps([3.0, 1.0, 2.0, 4.0], [2, 3]) == [1]
     @test isempty(PaperData.next_steps([3.0, 1.0, 2.0, 4.0], [1, 2, 3]))
@@ -5751,7 +5774,7 @@ end
 "a service state's passages on fuel `energy` [J] and nothing else"
 fuel_passages(energy) = WindShipOpt.Passages(energy, 0, 0, 0, 0, 0, energy)
 
-@testset "a size search predicts from the sizes routed, and nothing past a failed one" begin
+@testset "a size search predicts from the sizes tried, and nothing past a failed one" begin
     grid = [100.0, 400.0, 900.0, 1600.0, 2500.0]
     trip(energy) = (; passages=[fuel_passages(energy), nothing])
     bare = [(0.0, [fuel_passages(5.0), fuel_passages(5.0)])]
@@ -5763,6 +5786,25 @@ fuel_passages(energy) = WindShipOpt.Passages(energy, 0, 0, 0, 0, 0, energy)
     @test PaperData.predicted_costs(Dict(3 => nothing), bare, grid, prices) ≈
           [6.0, 7.0, Inf, Inf, Inf]
     @test all(isinf, PaperData.predicted_costs(Dict(3 => nothing), [], grid, prices))
+end
+
+@testset "a size search routes the cheapest size on the tracks of its cheapest routed" begin
+    grid = [100.0, 400.0, 900.0, 1600.0, 2500.0]
+    trip(energy) = (; cost_per_tonne_km=energy, passages=[fuel_passages(energy)])
+    prices = fill(passages -> only(passages).energy, length(grid))
+    next(routed, resailed) = PaperData.next_sails(routed, resailed, [], grid, prices)
+    routed = Dict{Int, Any}(3 => trip(4.0), 5 => nothing)
+    @test next(routed, Dict()) == (source=3, steps=2:5)
+    tracks = Dict{Int, Any}(2 => trip(3.5), 3 => trip(3.9), 4 => trip(4.1))
+    @test next(routed, Dict(3 => tracks)) == (source=3, steps=[1])
+    tracks[1] = trip(3.7)
+    @test next(routed, Dict(3 => tracks)) == (source=nothing, steps=[2])
+    for (cost, source) in ((3.6, 2), (4.2, 3))
+        found = merge(routed, Dict{Int, Any}(2 => trip(cost)))
+        sails = next(found, Dict(3 => tracks))
+        @test sails.source === (source == 2 ? 2 : nothing)
+        @test isempty(sails.steps) == (source == 3)
+    end
 end
 
 @testset "the kite's force limit is the one saving most, its range where the saving clearly falls" begin
@@ -7308,10 +7350,10 @@ end
 """
     costed(cost)
 
-Round trips of size-search cases `(; key, area)` at `cost(key, area)` [USD/tkm], all of it
-fuel, none where it is not finite.
+Round trips of a size search's (case, source) pairs, cases `(; key, area)`, at
+`cost(key, area)` [USD/tkm], all of it fuel, none where it is not finite.
 """
-costed(cost) = cases -> map(cases) do case
+costed(cost) = batch -> map(first.(batch)) do case
     value = cost(case.key, case.area)
     return isfinite(value) ?
            (; cost_per_tonne_km=value, passages=[fuel_passages(value)]) : nothing
@@ -7321,8 +7363,18 @@ end
 fuel_price(case) = passages -> only(passages).energy
 
 "size search of `key` over `grid` from `start`, its cases the key and area tried"
-fake_search(key, grid, start) = PaperData.size_search(grid,
-    PaperData.neighbour_sizes(start, grid), [], (area, round) -> (; key, area, round))
+fake_search(key, grid, start) =
+    PaperData.size_search(grid, start, [], (area, round) -> (; key, area, round))
+
+@testset "every rig size search of the class study has a guess it can route" begin
+    guesses = PaperData.size_guesses()
+    searches = [((class.name, drive, rig, route), bounds)
+                for class in values(ship_classes()) for drive in PaperData.study_drives
+                for route in keys(WindShipOpt.COASTAL_PATHS)
+                for (rig, bounds) in PaperData.size_bounds(class)]
+    @test Set(keys(guesses)) == Set(first.(searches))
+    @test all(first(bounds) <= guesses[key] <= last(bounds) for (key, bounds) in searches)
+end
 
 @testset "a size search from a start far off still finds the cheapest size" begin
     grid = PaperData.size_grid(500.0, 64000.0)
@@ -7330,7 +7382,7 @@ fake_search(key, grid, start) = PaperData.size_search(grid,
         cases = []
         found = PaperData.search_sizes!(cases, [],
             Dict(:rig => fake_search(:rig, grid, start)); priced=fuel_price,
-            routed=costed((_, area) -> 1 + log(area / best)^2))
+            sailed=costed((_, area) -> 1 + log(area / best)^2))
         @test found[:rig] == grid[PaperData.nearest_step(grid, best)]
         @test allunique(case.area for case in cases)
     end
@@ -7342,7 +7394,7 @@ end
     step(area) = PaperData.nearest_step(grid, area)
     prices = [PaperData.case_price(PaperData.class_case(class, :ammonia, "wings", area,
                   :caribbean; paths=corridors)) for area in grid]
-    bests, routed = Int[], 0
+    bests, routed = Int[], Int[]
     for (share, scale) in ((0.1, 2000.0), (0.2, 2000.0), (0.3, 8000.0), (0.4, 8000.0),
         (0.5, 8000.0))
 
@@ -7351,21 +7403,32 @@ end
             return fill(WindShipOpt.Passages(4e13fuel, 260, 260, 0, 0, 0, 2.2e13fuel), 2)
         end
         cost = [price(sailed(area)) for (price, area) in zip(prices, grid)]
-        search = (; grid, starts=PaperData.start_sizes(grid), bare=[(0.0, sailed(0.0))],
-            sized=(area, round) -> (; area, round))
-        cases = []
-        found = PaperData.search_sizes!(cases, [], Dict(:wings => search);
-            routed=batch -> [(; cost_per_tonne_km=cost[step(case.area)],
-                                 passages=sailed(case.area)) for case in batch],
-            priced=case -> prices[step(case.area)])
-        @test cost[step(found[:wings])] ≤ 1.001minimum(cost)
-        routed += length(cases)
+        # fuel a size loses on another's tracks, as measured for wing sails on this ship; it
+        # lets a routed size look up to 0.25 % better than the cheapest
+        loss(area, source) = 1 + 0.0001(step(area) - step(source))^2
+        function sail((case, source))
+            detour = isnothing(source) ? 1.0 : loss(case.area, source.area)
+            passages = map(sailed(case.area)) do passage
+                WindShipOpt.Passages(detour * passage.energy, passage.out_hours,
+                    passage.back_hours, 0, 0, 0, detour * passage.largest_leg)
+            end
+            return (; cost_per_tonne_km=prices[step(case.area)](passages), passages)
+        end
+        for guess in grid
+            search = (; grid, start=step(guess), bare=[(0.0, sailed(0.0))],
+                sized=(area, round) -> (; area, round))
+            cases = []
+            found = PaperData.search_sizes!(cases, [], Dict(:wings => search);
+                sailed=batch -> sail.(batch), priced=case -> prices[step(case.area)])
+            @test cost[step(found[:wings])] ≤ 1.003minimum(cost)
+            push!(routed, length(cases))
+        end
         push!(bests, argmin(cost))
         @test count(k -> cost[k] < min(get(cost, k - 1, Inf), get(cost, k + 1, Inf)),
             eachindex(cost)) > 1
     end
     @test minimum(bests) < length(grid) / 2 < maximum(bests)
-    @test routed ≤ 7 * length(bests)
+    @test sum(routed) ≤ 3 * length(routed)
 end
 
 @testset "a size search keeps apart classes of one name with cargo of different value" begin
@@ -7378,22 +7441,22 @@ end
     searches = Dict((ship, "kite") => fake_search((ship, "kite"), grid, 2000.0)
                     for ship in (cheap, dear))
     cases, trips = [], []
-    found = PaperData.search_sizes!(cases, trips, searches; routed=costed(cost),
+    found = PaperData.search_sizes!(cases, trips, searches; sailed=costed(cost),
         priced=fuel_price)
     @test found[(cheap, "kite")] == 1024.0 && found[(dear, "kite")] == 4096.0
     @test length(cases) == length(trips) && first(cases).round == 0
     @test any(isnothing, trips) == any(case -> case.area > 7000, cases)
 end
 
-@testset "a smoke run's size search tries only the middle size it starts from" begin
+@testset "a smoke run's size search tries only the size it starts from" begin
     grid = PaperData.size_grid(500.0, 64000.0)
     @test fake_search(:kite, grid, 3000.0).grid == grid
     @eval PaperData paper_run = (; fidelity=:smoke)
     smoke = fake_search(:kite, grid, 3000.0)
     @eval PaperData paper_run = (; fidelity=:final)
-    @test smoke.grid == smoke.starts == [grid[PaperData.nearest_step(grid, 3000.0)]]
+    @test smoke.grid == [grid[PaperData.nearest_step(grid, 3000.0)]] && smoke.start == 1
     found = PaperData.search_sizes!([], [], Dict(:kite => smoke);
-        routed=costed((key, area) -> area), priced=fuel_price)
+        sailed=costed((key, area) -> area), priced=fuel_price)
     @test found[:kite] == only(smoke.grid)
 end
 
@@ -7419,7 +7482,7 @@ end
                             for (key, start) in sizes)
             pair(key, area) = Base.setindex(sizes[key], area, varied)
             return PaperData.search_sizes!([], [], searches;
-                routed=costed((key, area) -> cost(pair(key, area))), priced=fuel_price)
+                sailed=costed((key, area) -> cost(pair(key, area))), priced=fuel_price)
         end
         found = PaperData.alternated_sizes(search, Dict(:ship => (512.0, 512.0)))[:ship]
         steps = [PaperData.nearest_step(grid, area) for area in found]
