@@ -1005,28 +1005,37 @@ function refined(scanned::TrimChoice, near::TrimChoice)
     all(abs.(near.position .- position) .<= 1) || return refined(scanned, nothing)
     output = trim(near.position)
     isfinite(output) && output <= scanned.output || return refined(scanned, nothing)
-    return jointly_refined(settled(TrimChoice(trim, near.position, output), NEAR_STEP))
+    choice = settled(TrimChoice(trim, near.position, output), NEAR_STEP)
+    return held_by_limit(choice) ? refined(choice, nothing) : choice
 end
 
 refined(scanned::TrimChoice{<:Any, 1}, ::Nothing) = settled(scanned, 0.5)
-refined(scanned::TrimChoice{<:Any, 2}, ::Nothing) = jointly_refined(scanned)
 
-"""
-[`TrimChoice`](@ref) `choice` on a pair of ranges refined over both at once by the
-Nelder-Mead method; one on a single range as it is.
-"""
-jointly_refined(choice::TrimChoice{<:Any, 1}) = choice
-
-function jointly_refined(choice::TrimChoice{<:Any, 2})
-    (; trim, position, output) = choice
-    isfinite(output) || return choice
+function refined(scanned::TrimChoice{<:Any, 2}, ::Nothing)
+    (; trim, position, output) = scanned
+    isfinite(output) || return scanned
     steps = [start_step(trim, position, i) for i in eachindex(position)]
     result = Optim.optimize(trim, collect(position),
         Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
         Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
-    Optim.minimum(result) < output || return choice
+    Optim.minimum(result) < output || return scanned
     return TrimChoice(trim, Tuple{Float64, Float64}(Optim.minimizer(result)),
         Optim.minimum(result))
+end
+
+"""
+    held_by_limit(choice)
+
+Whether the heel, leeway or rudder limit lies within `NEAR_STEP` of `choice` along one of
+its pair of ranges, where a search of one range at a time can stop short; false on one range.
+"""
+held_by_limit(::TrimChoice{<:Any, 1}) = false
+
+function held_by_limit((; trim, position)::TrimChoice{<:Any, 2})
+    return any(Iterators.product(eachindex(position), (-NEAR_STEP, NEAR_STEP))) do (i, step)
+        beside = shifted(position, step, i)
+        on_range(trim.settings[i].trim_range, beside[i]) && !isfinite(trim(beside))
+    end
 end
 
 "first step [spacings] of a [`settled`](@ref) search from the trim at another resistance"
