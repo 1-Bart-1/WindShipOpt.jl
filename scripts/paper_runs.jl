@@ -777,14 +777,12 @@ end
     case_directory(case, departures)
 
 Directory in the case store of the round trips of `case` over `departures`, named by a hash
-of the inputs of the trip other than its assumptions and the code, the tracks it sails where
-it is [`resailing`](@ref) another's among them.
+of the inputs of the trip other than its assumptions and the code.
 """
 case_directory(case, departures) = joinpath(cases_directory,
     # :none stood for the whole model, and keeps the names of the stored cases
     content_hash((case.design, case.route, case.scale, case.course, case.forecast,
-        case.held_knots, :none, departures, weather_name,
-        (hasproperty(case, :resails) ? (case.resails,) : ())...)))
+        case.held_knots, :none, departures, weather_name)))
 
 """
     departure_directory(directory, departure)
@@ -1003,12 +1001,10 @@ end
     case_labels(case)
 
 Each label of `case` with its value, as `label=value` separated by spaces: the fields of its
-[`trip_case`](@ref) but the design, assumptions, corridor scale and corridors, and the store
-of the case it sails the tracks of, where it does ([`resailing`](@ref)).
+[`trip_case`](@ref) but the design, assumptions, corridor scale and corridors.
 """
 case_labels(case) = join([string(label, "=", value) for (label, value) in pairs(case)
-                          if label ∉ (:design, :assumptions, :scale, :corridors, :source)],
-    " ")
+                          if !(label in (:design, :assumptions, :scale, :corridors))], " ")
 
 """
     commit_label(commit, dirty)
