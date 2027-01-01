@@ -111,15 +111,15 @@ end
 expected_forecast() = ExpectedForecast(forecast_archive, forecast_error())
 
 """
-    round_trips(cases, departures)
+    round_trips(cases, departures=sampled_departures())
 
-Round trips of all `cases`, taking those the case store holds for the run in use
-([`stored_entry`](@ref)) and combining the others from their departures, which the jobs of
-`case_jobs` route where [`handed_out`](@ref) says so, else this process
-([`compute_trips`](@ref)); the stores they come from are noted in the run first
-([`note_stores`](@ref)).
+Round trips of all `cases` over `departures`, `nothing` for one that could not be routed,
+taking those the case store holds for the run in use ([`stored_entry`](@ref)) and
+combining the others from their departures, which the jobs of `case_jobs` route where
+[`handed_out`](@ref) says so, else this process ([`compute_trips`](@ref)); the stores they
+come from are noted in the run first ([`note_stores`](@ref)).
 """
-function round_trips(cases, departures)
+function round_trips(cases, departures=sampled_departures())
     directories = [case_directory(case, departures) for case in cases]
     note_stores(paper_run, directories)
     entries = Any[stored_entry(directory, case)
@@ -1718,17 +1718,29 @@ end
     searched_sizes(ships; paired=())
 
 Cases and round trips of each (class, drive, route) of `ships` without a rig, of the search
-for the cheapest size of each rig ([`searched_rigs!`](@ref)) and, on each route of the
-(class name, drive name) pairs of `paired` among them, of the search for the cheapest kite
-over rotors ([`searched_pairs!`](@ref)) from the cheapest kite and rotors alone.
+for the cheapest size of each rig of [`size_bounds`](@ref) ([`rig_search`](@ref)) and, on
+each route of the (class name, drive name) pairs of `paired` among them, of the search for
+the cheapest kite over rotors ([`searched_pair`](@ref)). Every search runs on a task of its
+own and waits only for the round trips it reads.
 """
 function searched_sizes(ships; paired=())
     cases = Any[class_case(class, drive, "none", 0.0, route; round=0)
                 for (class, drive, route) in ships]
-    trips = round_trips(cases, sampled_departures())
-    found = searched_rigs!(cases, trips, Dict(zip(ships, trips)))
-    searched_pairs!(cases, trips, [(class, drive, route) for (class, drive, route) in ships
-                                   if (class.name, string(drive)) in paired], found)
+    bare = [Threads.@spawn only(round_trips([case])) for case in cases]
+    guesses = size_guesses()
+    rigs = [key => Threads.@spawn searched_areas(rig_search(key, bounds, routing,
+                guessed_size(guesses, key...)), round_trips, case_price)
+            for ((class, drive, route), routing) in zip(ships, bare)
+            for (rig, bounds) in size_bounds(class)
+            for key in ((class, drive, rig, route),)]
+    alone = Dict(rigs)
+    pairs = [Threads.@spawn searched_pair(ship, alone)
+             for ship in ships if (first(ship).name, string(ship[2])) in paired]
+    trips = Any[fetch(routing) for routing in bare]
+    for search in fetch.([last.(rigs); pairs])
+        append!(cases, search.cases)
+        append!(trips, search.trips)
+    end
     return cases, trips
 end
 
@@ -1774,29 +1786,13 @@ guessed_size(guesses, class, drive, rig, route) =
     get(() -> sqrt(prod(size_bounds(class)[rig])), guesses, (class.name, drive, rig, route))
 
 """
-    searched_rigs!(cases, trips, bare)
-
-Search with [`search_sizes!`](@ref) the cheapest size of each rig of
-[`size_bounds`](@ref) on each (class, drive, route) of `bare`, the round trips of these ships
-without a rig, from its [`size_guesses`](@ref). Returns that cheapest area [m^2] by
-(class, drive, rig, route).
-"""
-function searched_rigs!(cases, trips, bare)
-    guesses = size_guesses()
-    searches = Dict(key => rig_search(key, bounds, trip, guessed_size(guesses, key...))
-                    for ((class, drive, route), trip) in bare
-                    for (rig, bounds) in size_bounds(class)
-                    for key in ((class, drive, rig, route),))
-    return search_sizes!(cases, trips, searches)
-end
-
-"""
     rig_search(key, bounds, bare, guess)
 
 [`size_search`](@ref) for the rig of `key`, a (class, drive, rig, route), between the
 smallest and largest area [m^2] of `bounds`, from the [`start_sizes`](@ref) for `guess`
-[m^2] and the round trip `bare` of the ship without a rig. The cost of a deck rig has
-several minima among containers on deck, where its supports and cameras step with its units.
+[m^2] and the round trip of the ship without a rig that the task `bare` routes. The cost of
+a deck rig has several minima among containers on deck, where its supports and cameras step
+with its units.
 """
 function rig_search((class, drive, rig, route), bounds, bare, guess)
     sized(area, round) = class_case(class, drive, rig, area, route; round)
@@ -1810,7 +1806,8 @@ end
     size_search(grid, starts, bare, sized)
 
 A search of [`search_sizes!`](@ref) over the areas [m^2] of `grid` from `starts`, or in a
-smoke run over the first of `starts` alone.
+smoke run over the first of `starts` alone. The (area, passages) `bare` are known before it
+or the task finding them, and `sized(area, round)` is the case of an area.
 """
 function size_search(grid, starts, bare, sized)
     paper_run.fidelity == :smoke && (grid = starts = [first(starts)])
@@ -1818,13 +1815,16 @@ function size_search(grid, starts, bare, sized)
 end
 
 """
-    bare_passages(trip)
+    bare_passages(bare)
 
-The round trip `trip` of a ship without a rig as the (area, passages) of a rig of no area,
-which sails alike whether it works or has a unit down; none where it could not be routed.
+Task giving the round trip of a ship without a rig that the task `bare` routes as the
+(area, passages) of a rig of no area, which sails alike whether it works or has a unit down;
+none where it could not be routed.
 """
-bare_passages(trip) =
+bare_passages(bare) = Threads.@spawn begin
+    trip = fetch(bare)
     isnothing(trip) ? [] : [(0.0, fill(only(trip.passages), 2))]
+end
 
 """
     pair_rotor_bounds(hull)
@@ -1836,23 +1836,24 @@ pair_rotor_bounds(hull) = (smallest_deck_rig_area, largest_area("rotors", hull;
     forward_reserve=WindShipOpt.launch_mast_reserve(hull, assumptions)))
 
 """
-    searched_pairs!(cases, trips, ships, found)
+    searched_pair(ship, alone)
 
-Search the cheapest kite over rotors on each (class, drive, route) of `ships` by
-[`alternated_sizes`](@ref) from the cheapest kite and rotors alone in `found` of
-[`searched_rigs!`](@ref), the rotors held to their [`pair_rotor_bounds`](@ref), each area
-by [`search_sizes!`](@ref), adding the cases tried and their round trips to `cases` and
-`trips`. Returns the cheapest (kite area, rotor area) [m^2] by (class, drive, route).
+Cases tried and their round trips of the search for the cheapest kite over rotors on `ship`,
+a (class, drive, route), by [`alternated_sizes`](@ref) from the cheapest kite and rotors
+alone that the tasks `alone` ([`searched_areas`](@ref)) of its (class, drive, rig, route)
+find, the rotors held to their [`pair_rotor_bounds`](@ref).
 """
-function searched_pairs!(cases, trips, ships, found)
-    start = Dict((class, drive, route) => (found[(class, drive, "kite", route)],
-                     clamp(found[(class, drive, "rotors", route)],
-                         pair_rotor_bounds(Hull(class, assumptions))...))
-                 for (class, drive, route) in ships)
-    return alternated_sizes(start) do sizes, varied
+function searched_pair(ship, alone)
+    class, drive, route = ship
+    kite, rotors = (fetch(alone[(class, drive, rig, route)]).best
+                    for rig in ("kite", "rotors"))
+    start = (kite, clamp(rotors, pair_rotor_bounds(Hull(class, assumptions))...))
+    cases, trips = Any[], Any[]
+    alternated_sizes(Dict(ship => start)) do sizes, varied
         search_sizes!(cases, trips,
-            Dict(ship => pair_search(ship, held, varied) for (ship, held) in sizes))
+            Dict(key => pair_search(key, held, varied) for (key, held) in sizes))
     end
+    return (; cases, trips)
 end
 
 """
@@ -1900,43 +1901,53 @@ end
 """
     search_sizes!(cases, trips, searches; routed, priced)
 
-Search the cheapest area of each of `searches`, keyed by anything, each a
-[`size_search`](@ref): a `grid` of areas [m^2] from [`size_grid`](@ref), the areas `starts`
-of it routed first, the (area, passages) `bare` known before, and `sized(area, round)` the
-case of an area. Each then routes in rounds its [`next_steps`](@ref) by the
-[`predicted_costs`](@ref) until its cheapest is confirmed, each case tagged with the `round`
-that added it, 0 for the starting sizes. The cases tried and their round trips,
-`routed(cases)`, by default over the [`sampled_departures`](@ref), are added to `cases` and
-`trips`; `priced(case)` is the [`case_price`](@ref). Returns the cheapest area [m^2] routed
-by key, the smallest of equals.
+Search the cheapest area of each [`size_search`](@ref) of `searches`, keyed by anything,
+each on a task of its own ([`searched_areas`](@ref)), so that a search goes on as soon as
+the round trips it reads are in. The cases tried and their round trips, `routed(cases)`, by
+default over the [`sampled_departures`](@ref), are added to `cases` and `trips` search by
+search; `priced(case)` is the [`case_price`](@ref). Returns the cheapest area [m^2] routed
+by key.
 """
-function search_sizes!(cases, trips, searches;
-        routed=batch -> round_trips(batch, sampled_departures()), priced=case_price)
-    building = Dict(key => Threads.@spawn([priced(search.sized(area, 0))
-                                           for area in search.grid])
-                    for (key, search) in searches)
-    prices = Dict(key => fetch(task) for (key, task) in building)
-    tried = Dict(key => Dict{Int, Any}() for key in keys(searches))
-    steps = Dict(key => nearest_step.(Ref(search.grid), search.starts)
-                 for (key, search) in searches)
-    round = 0
-    while any(!isempty, values(steps))
-        batch = [(key, step, searches[key].sized(searches[key].grid[step], round))
-                 for (key, chosen) in steps for step in chosen]
-        found = routed(last.(batch))
-        append!(trips, found)
-        append!(cases, last.(batch))
-        for ((key, step, _), trip) in zip(batch, found)
-            tried[key][step] = trip
-        end
-        round += 1
-        steps = Dict(key => next_steps(predicted_costs(tried[key], search.bare, search.grid,
-                                           prices[key]), keys(tried[key]))
-                     for (key, search) in searches)
+function search_sizes!(cases, trips, searches; routed=round_trips, priced=case_price)
+    tasks = [key => Threads.@spawn(searched_areas(search, routed, priced))
+             for (key, search) in searches]
+    best = Dict()
+    for (key, task) in tasks
+        searched = fetch(task)
+        append!(cases, searched.cases)
+        append!(trips, searched.trips)
+        best[key] = searched.best
     end
-    cost(trip) = isnothing(trip) ? Inf : trip.cost_per_tonne_km
-    return Dict(key => search.grid[argmin(step -> cost(tried[key][step]),
-                    sort(collect(keys(tried[key]))))] for (key, search) in searches)
+    return best
+end
+
+"""
+    searched_areas(search, routed, priced)
+
+The `cases` a [`size_search`](@ref) tries, their round trips `routed(cases)` as `trips`, and
+the cheapest area [m^2] routed as `best`, the smallest of equals. It routes its `starts`,
+then in rounds its [`next_steps`](@ref) by the [`predicted_costs`](@ref) until its cheapest
+is confirmed, each case tagged with the `round` that added it, 0 for the starting sizes;
+`priced(case)` is the [`case_price`](@ref).
+"""
+function searched_areas(search, routed, priced)
+    (; grid, starts, bare, sized) = search
+    pricing = Threads.@spawn [priced(sized(area, 0)) for area in grid]
+    cases, trips = Any[], Any[]
+    tried = Dict{Int, Any}()
+    steps, round = nearest_step.(Ref(grid), starts), 0
+    while !isempty(steps)
+        batch = [sized(grid[step], round) for step in steps]
+        found = routed(batch)
+        append!(cases, batch)
+        append!(trips, found)
+        merge!(tried, Dict(zip(steps, found)))
+        round += 1
+        steps = next_steps(predicted_costs(tried, fetch(bare), grid, fetch(pricing)),
+            keys(tried))
+    end
+    cost(step) = isnothing(tried[step]) ? Inf : tried[step].cost_per_tonne_km
+    return (; cases, trips, best=grid[argmin(cost, sort(collect(keys(tried))))])
 end
 
 """
@@ -2322,7 +2333,7 @@ function force_limit_data()
     departures = sampled_departures(paper_run.fidelity == :smoke ? :smoke : :draft)
     cases = Any[trip_case(bare; route, ship, limit=0.0, area=0.0, round=0)
                 for (ship, bare, route) in ships]
-    trips = round_trips(cases, departures)
+    bare_trips = [Threads.@spawn only(round_trips([case], departures)) for case in cases]
     grid = size_grid(kite_size_bounds...)
     known, classes = size_guesses(), ship_classes()
     guesses = Dict(ship => ship == "140 m" ? Dict(reference_rigs)["kite"] :
@@ -2330,11 +2341,14 @@ function force_limit_data()
                    for (ship, bare, route) in ships)
     searches = Dict((ship, limit) => size_search(grid,
                         start_sizes(grid, guesses[ship]; several_minima=false),
-                        bare_passages(trip), (area, round) -> force_limit_case(bare, limit,
-                            area; route, ship, limit, area, round))
-                    for ((ship, bare, route), trip) in zip(ships, trips)
+                        bare_passages(routing), (area, round) -> force_limit_case(bare,
+                            limit, area; route, ship, limit, area, round))
+                    for ((ship, bare, route), routing) in zip(ships, bare_trips)
                     for limit in smoke_cut(force_limits()))
-    search_sizes!(cases, trips, searches; routed=batch -> round_trips(batch, departures))
+    kites, kite_trips = Any[], Any[]
+    search_sizes!(kites, kite_trips, searches;
+        routed=batch -> round_trips(batch, departures))
+    cases, trips = [cases; kites], [fetch.(bare_trips); kite_trips]
     write_trips("force_limit.csv", cases, trips, :ship, :limit, :area)
     write_departures("force_limit_departures.csv", cases, trips, :ship, :limit, :area)
 end
