@@ -2692,8 +2692,8 @@ end
     forecast_numbers()
 
 Name and text of the forecast result re-planned live: per rig the share of its cost saving
-kept [%] with its error by [`kept_cell`](@ref); and the
-[`forecast_lead_cell`](@ref) live and with perfect foresight.
+kept [%] with its error by [`kept_cell`](@ref); the departures on which every rig found a
+passage; and the [`forecast_lead_cell`](@ref) live and with perfect foresight.
 """
 function forecast_numbers()
     kept = read_table(data_file("forecast_result_kept.csv"))
@@ -2701,6 +2701,8 @@ function forecast_numbers()
     rigs = last.(study_rigs(result))
     return [["ForecastKept" * macro_word(rig) => kept_cell(kept, rig, "live")
              for rig in rigs];
+            "ForecastDepartures" =>
+                string(length(forecast_departures(result, rigs...)));
             "ForecastLeadLive" => forecast_lead_cell(result, "live");
             "ForecastLeadPerfect" => forecast_lead_cell(result, "false")]
 end
@@ -3712,27 +3714,42 @@ sea_effect_rows(table, ship, route, rig, sea) =
                  table["rig"][i] == rig && table["sea"][i] == sea, eachindex(table["ship"]))
 
 """
-    recosting_numbers_file()
+    recosting_numbers(table)
 
-Write to paper/sections/recosting_numbers.tex, from the recosting bias step, the largest
-mean points of cost saving routing anew gained a rig over recosting at the measured end of
-a recosted input, the largest spread of that gain over the departures as a standard
-deviation, the departures, and the kite's error scaled to the shortest canopy life of the
-missed-goal sweep on the 140 m ship.
+Name and text from the recosting_bias.csv `table`: the largest mean points of cost saving
+routing anew gained a rig over recosting at the measured end of a recosted input, the
+largest spread of that gain over the departures as a standard deviation, and the
+departures; the highest canopy price [USD/m^2] and the kite's mean cost saving [%] there,
+routed anew and recosted; and the shortest canopy life [h] of the missed-goal sweep with the
+kite's error there, that of the canopy price that costs as much per flight hour.
 """
-function recosting_numbers_file()
-    table = read_table(data_file("recosting_bias.csv"))
+function recosting_numbers(table)
     gaps = [recosting_gap(table, change, rig)
             for change in setdiff(unique(table["change"]), ["base"])
             for rig in setdiff(unique(table["rig"]), ["none"])]
     filter!(!isempty, gaps)
-    shortest = first(canopy_lives) / assumptions[:canopy_life] - 1
-    numbers = ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
+    shortest = first(canopy_lives)
+    hourly_rise = assumptions[:canopy_life] / shortest - 1
+    price_saving(kind) = typeset_minus(whole_number(mean(
+        recosting_savings(table, "canopy_price", "kite", kind))), "\$-\$")
+    return ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
         "RecostingSpread" =>
             one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
         "RecostingDepartures" => string(length(unique(table["departure"]))),
+        "RecostingPrice" => two_digits(maximum(canopy_prices())),
+        "RecostingPriceRerouted" => price_saving("rerouted"),
+        "RecostingPriceRecosted" => price_saving("recosted"),
+        "RecostingShortestLife" => @sprintf("%.0f", shortest),
         "RecostingCanopyLife" =>
-            one_decimal(recosting_error(table, "canopy_life", shortest, "kite")),
-        "RecostingShortestLife" => @sprintf("%.0f", first(canopy_lives))]
-    write_numbers("recosting_numbers.tex", numbers, paper_run.fidelity != :final)
+            one_decimal(recosting_error(table, "canopy_price", hourly_rise, "kite"))]
 end
+
+"""
+    recosting_numbers_file()
+
+Write the [`recosting_numbers`](@ref) of the recosting bias step as `\\Num...` macros to
+paper/sections/recosting_numbers.tex.
+"""
+recosting_numbers_file() = write_numbers("recosting_numbers.tex",
+    recosting_numbers(read_table(data_file("recosting_bias.csv"))),
+    paper_run.fidelity != :final)
