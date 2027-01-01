@@ -28,7 +28,7 @@ export ShipDesign, Ship, Fuel, fuel_power
 export PerformanceTable, RouteTable
 export LandMask, GridMask, north_atlantic_mask, SyntheticWeather, ERA5Weather, wind, waves
 export Corridor, route_corridors, centre_index, Leg, route
-export SearchRecord, kept_states, through_node
+export SearchRound
 export ForecastArchive, ArchivedForecast, ForecastError, ExpectedForecast
 export ReplannedForecast
 export forecast_route

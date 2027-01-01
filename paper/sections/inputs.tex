@@ -13,7 +13,7 @@
 \InputIfFileExists{sections/input_tables}{}{\tbd{Input tables pending: run the input\_tables step.}}
 
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{4.8cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
-\caption{Grids, solver settings and constants. Corridor spacings are those of the results, which the draft run shares on a sixth of the departures.}
+\caption{Grids, solver settings and constants. The draft run uses the same on a sixth of the departures.}
 \label{tab:numerics}\\
 \toprule
 Setting & Value & Use \\
@@ -43,21 +43,32 @@ Wind reference elevation & \SI{25}{\degree} on the tether & height of the appare
 Lowest angle of attack & angle where $C_L$ reaches 0.05 & lower bound of the search \\
 Points per pattern & 48 & time average of the tether force \\
 Pattern search & Nelder--Mead, 200 iterations, three starts and the best pattern of the next stronger wind speed, or the three best of a grid of \num{3360} patterns where none of those flies & kite patterns \\
-\multicolumn{3}{@{}l}{\textit{Corridors and routing}}\\
-Ocean stage spacing & \stale{router_search}{\SI{45}{nmi}}, at least ten stages over a route's open stretches & corridor stages \\
+\multicolumn{3}{@{}l}{\textit{Routing}}\\
 Coastal stage spacing & \SI{30}{nmi} & fixed paths from Rotterdam to Ushant, through the Florida Strait and into each port, no lateral freedom \\
-Lateral node spacing & \stale{router_search}{\SI{11.25}{nmi}} & nodes on rows square to the great circle of each open stretch \\
-Corridor half width & \SI{2400}{nmi} & reach of the nodes to either side of the track, within \ang{60} of latitude \\
-Lateral step & up to 5 rows per stage, \SI{51}{\degree} off the corridor's line & edges between stages \\
-Planning grid & every stage and row for \SI{240}{nmi} ahead of the ship; beyond, every fourth row to \SI{480}{nmi} and half as many again each time the distance ahead doubles, on stages far enough apart for an edge to reach the next row kept, weather every \SI{6}{h} & each plan \\
+Half width of the grid & \SI{2400}{nmi} & reach of the nodes to either side of the track, within \ang{60} of latitude \\
+Lateral step & up to 5 rows per stage, \SI{51}{\degree} off the route's line & edges between stages \\
 Land check along edges & every \SI{20}{nmi} & removes edges over land \\
 Coastal clearance & \SI{45}{nmi}, half a wind cell, on rings at 22.5 and \SI{45}{nmi} of 16 bearings & no open-sea node nearer land \\
 Port approach & \SI{90}{nmi}, one wind cell, from a port or the end of a coastal path & open-sea nodes kept near land \\
 Island disks & island radius plus about \SI{20}{nmi} & land mask \\
+Longest passage & 50 days & all searches \\
+\multicolumn{3}{@{}l}{\textit{Routing on known weather}}\\
+Grid & stages \SI{11.25}{nmi} and rows \SI{2.8}{nmi} apart & all but the first search from a guess \\
+First search & every second stage and every fifth row, over the whole width & first track of each guess \\
+Later searches & rows within \SI{34}{nmi} of the last track, shifting at most 2 rows per stage more or less than it & next track \\
+Guesses of an hour's worth & 9, from 1/4 to 4 times the ship's cost of an hour, each 1.4 times the last; 5.7 and 8 times where a storm stops a search & start of the searches \\
+Speeds & 16 from \SI{4}{kn} to the ship's maximum, and the highest held where that falls between two & edge choices \\
+Measured worth of an hour & change of the cost of the rest of the track from \SI{8}{h} earlier to \SI{8}{h} later, never below zero with the ship's own cost of an hour included & next search \\
+Sailing the track & all table speeds; the cheapest arrival in each of 7 hours around the track's own, kite up and down & cost of a track \\
+End of the searches & 2 in a row that find nothing cheaper, at most 12 & each guess \\
+Wait in port in a storm & \SI{6}{h} at a time up to \SI{72}{h}, then up to the first that gets through; the departure chosen searched again from 10 guesses halfway between the others & departure \\
+\multicolumn{3}{@{}l}{\textit{Routing on forecasts}}\\
+Ocean stage spacing & \SI{45}{nmi}, at least ten stages over a route's open stretches & route grid \\
+Lateral node spacing & \SI{11.25}{nmi} & route grid \\
+Planning grid & every stage and row for \SI{240}{nmi} ahead of the ship; beyond, every fourth row to \SI{480}{nmi} and half as many again each time the distance ahead doubles, on stages far enough apart for an edge to reach the next row kept, weather every \SI{6}{h} & each plan \\
 Time bin & \SI{3}{h} & state of the dynamic programme \\
 Weather along an edge & at most every \SI{3}{h}, \SI{6}{h} beyond the first \SI{240}{nmi} of a plan & fuel and speed of an edge \\
 States searched & within 3\,\% of a backward estimate of the cost to go at \SI{24}{h} knots, then 6\,\%, then all, if a pass ends above its limit or finds no path; costs at most 0.01 points of cost saving against searching all states, 0.35 for the kite & dynamic programme \\
-Longest passage & 50 days & time bins \\
 Speeds & every eighth table speed, 7 from \SI{4}{kn} to the ship's maximum, every sixteenth in the backward estimate, and on a long edge those between that bring its arrivals within one time bin of each other & edge choices \\
 Final pass & all table speeds, \SI{0.25}{h} bins, \SI{1}{h} on the forecast plan weighing the wind error, within \SI{6}{h} of the path found & passage reported \\
 Live sailing & speed and kite chosen every \SI{1}{h} over every fourth table speed and the plan's, on the forecast result & planner on forecasts \\

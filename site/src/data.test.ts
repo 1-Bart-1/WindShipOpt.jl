@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { explorerPath, gridsPath, passagesDirectory } from "../data";
+import { explorerPath, passagesDirectory } from "../data";
 
 let runs: string;
 beforeEach(() => { runs = mkdtempSync(join(tmpdir(), "runs-")); vi.stubEnv("RUN_DIRECTORY", ""); });
@@ -20,11 +20,10 @@ function addRun(name: string, fidelity: string, files: string[]) {
 
 test("every file comes from the newest run with passages, a final one before a draft, and what it lacks is missing", () => {
   addRun("1", "final", ["passages.json", "explorer.json"]);
-  addRun("2", "final", ["passages.json", "grids.json"]);
+  addRun("2", "final", ["passages.json"]);
   addRun("3", "final", ["explorer.json"]);
-  addRun("4", "draft", ["passages.json", "explorer.json", "grids.json"]);
+  addRun("4", "draft", ["passages.json", "explorer.json"]);
   expect(passagesDirectory(runs)).toBe(join(runs, "2"));
-  expect(gridsPath(runs)).toBe(join(runs, "2", "grids.json"));
   expect(explorerPath(runs)).toBeUndefined();
 });
 
@@ -35,9 +34,9 @@ test("a draft run is shown until there is a final one, and a smoke run never", (
 });
 
 test("the run directory asked for is shown whatever it holds", () => {
-  addRun("1", "final", ["passages.json", "grids.json"]);
-  addRun("2", "smoke", ["grids.json"]);
+  addRun("1", "final", ["passages.json"]);
+  addRun("2", "smoke", ["explorer.json"]);
   vi.stubEnv("RUN_DIRECTORY", join(runs, "2"));
   expect(passagesDirectory(runs)).toBeUndefined();
-  expect(gridsPath(runs)).toBe(join(runs, "2", "grids.json"));
+  expect(explorerPath(runs)).toBe(join(runs, "2", "explorer.json"));
 });

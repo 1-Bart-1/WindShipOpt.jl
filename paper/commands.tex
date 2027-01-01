@@ -8,7 +8,7 @@
 % \inpaper{text}: a pointer into the full paper, such as a section number in a figure; the extended abstract drops it.
 \newcommand{\inpaper}[1]{#1}
 % \savingerror: the error of a cost saving, for the caption of every table of them.
-\newcommand{\savingerror}{\stale{classes,router_grid_study}{Cost savings carry an error of 0.4 to 1.0 points from the departures sampled, and the router's grid understates them by up to 2 points, the kite's most}\inpaper{ (\cref{sec:res_robustness})}.}
+\newcommand{\savingerror}{\stale{classes}{Cost savings carry an error of 0.4 to 1.0 points from the departures sampled, and the router understates them by \studyresult{router_optimum}{up to 1 point and the kite's by up to 1.4}}\inpaper{ (\cref{sec:res_robustness})}.}
 % \stale{studies}{text}: text stale until the comma-separated studies rerun.
 \makeatletter
 \newcommand{\stale@left}{}
@@ -24,7 +24,7 @@
   \PackageWarningNoLine{stale}{Studies to rerun for stale text:\stale@left}\fi}
 \makeatother
 % \studyresult{studies}{text}: text whose numbers come from the recorded runs (\studyrun) of
-% finished method studies, whose code is gone; shown as is.
+% finished method studies; shown as is.
 \NewDocumentCommand{\studyresult}{m +m}{#2}
 % \given{text}: an input, literature value or method constant typed in result text; shown as is.
 \newcommand{\given}[1]{#1}

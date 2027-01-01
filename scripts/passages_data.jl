@@ -25,108 +25,89 @@ pattern_samples = 16
 "spacing of the exported wind field [deg] and its time step [h]"
 wind_field = (spacing=5.0, hours=12.0)
 
-"wind the site draws at the router's nodes: every `spacing` [nmi] across the corridor,
-within `reach` [nmi] of the passage at each stage"
-node_wind = (spacing=45.0, reach=270.0)
+"""
+wind the site draws near a passage: at points `spacing` [nmi] apart along it and square to
+it, up to `reach` [nmi] to either side
+"""
+near_wind = (spacing=90.0, reach=270.0)
+
+"stages between two points of a track the site draws, the hop of the router's first search"
+track_stride = WindShipOpt.WIDE_HOP
 
 """
-    node_excess(record)
+    sailed_searches(rounds, leg, departure)
 
-Least objective of a passage through each node of the search of `record`, as it estimated
-it, in percent above the objective of the path it found, stage × lateral; `NaN` where no
-state was reached or none has an estimate onward.
+The [`SearchRound`](@ref)s of `rounds` that searched from the hour `leg`, planned from
+`departure` [h], left port, and the cheapest of them, whose passage it is.
 """
-function node_excess(record)
-    through = through_node(record)
-    excess = 100 .* (through ./ record.found.objective .- 1)
-    excess[.!isfinite.(through)] .= NaN
-    return excess
-end
-
-"limit of a search in percent above the objective of the path it found"
-limit_excess(record) = 100 * (record.limit / record.found.objective - 1)
-
-"""
-    node_map(record)
-
-Whether the states of `record` at each node held none (0), only states the search pruned
-(1) or a state it searched on (2), stage × lateral.
-"""
-function node_map(record)
-    dims = (2, 3)
-    kept = any(kept_states(record); dims)
-    reached = any(isfinite.(record.cost); dims)
-    return permutedims(dropdims(reached .+ kept; dims))
-end
-
-"digits of the two-character codes of [`search_code`](@ref)"
-search_digits = ['A':'Z'; 'a':'z'; '0':'9'; '-'; '_']
-
-"""
-    search_code(level, excess)
-
-Two [`search_digits`](@ref) of a number from 0 to 4095 telling a node's search: 0 not
-reached, 1 pruned, 2 kept with no estimate onward, and from 3 kept with its
-[`node_excess`](@ref) `excess` [%] in tenths of a percent above -20 %, the last code
-standing for that or more.
-"""
-function search_code(level, excess)
-    code = level < 2 ? level : isnan(excess) ? 2 :
-           3 + clamp(round(Int, 10excess) + 200, 0, length(search_digits)^2 - 4)
-    return string(search_digits[code ÷ 64 + 1], search_digits[code % 64 + 1])
-end
-
-"the nodes (stage, lateral) where `water` holds, stage after stage, lateral after lateral"
-water_nodes(water) = [CartesianIndex(stage, lateral)
-                      for stage in axes(water, 1) for lateral in axes(water, 2)
-                      if water[stage, lateral]]
-
-"""
-    leg_search(record, corridor, leg, weather, departure, outbound)
-
-What the router's search in `record` saw on `corridor`, routing `leg` in `weather` from
-`departure` [h]: the [`search_code`](@ref) of each water node of the `outbound` corridor,
-whose stages `corridor` holds in this or the reverse order, stage after stage and lateral
-after lateral; the [`limit_excess`](@ref) [%] of the search, `nothing` for a search over all
-states; and the [`node_winds`](@ref) the passage met.
-"""
-function leg_search(record, corridor, leg, weather, departure, outbound)
-    oriented(matrix) = corridor === outbound ? matrix : reverse(matrix; dims=1)
-    level, excess = oriented(node_map(record)), oriented(node_excess(record))
-    limit = limit_excess(record)
-    return (; search=join(search_code(level[node], excess[node])
-                          for node in water_nodes(outbound.water)),
-        limit_excess=isfinite(limit) ? round(limit; digits=1) : nothing,
-        wind=node_winds(corridor, leg, weather, departure, outbound))
+function sailed_searches(rounds, leg, departure)
+    searches = filter(round -> round.departure == departure + first(leg.held), rounds)
+    return searches, argmin(round -> round.objective, searches)
 end
 
 """
-    node_winds(corridor, leg, weather, departure, outbound)
+    leg_search(rounds, corridor, leg, weather, departure)
 
-The 10 m wind [0.1 m/s] of `weather` that `leg`, routed on `corridor` from `departure`
-[h], met at the nodes of [`node_wind`](@ref), each stage at the hour the passage reached
-it: the `rows` between two nodes, and for each stage of the `outbound` corridor the first
-lateral counted from 0 and the east and north wind at it and every `rows` laterals onward.
+How the router found `leg` on `corridor` in `weather` from `departure` [h] by its `rounds`:
+the `search`, with the track of the `first` search from each guess that found one and those
+of the `later` searches from the guess that `won`, both by [`searched_track`](@ref), and the
+edges `band` of the sea the search of the passage covered; and the [`near_winds`](@ref) the
+passage met. Empty for a leg the router did not find by such rounds.
 """
-function node_winds(corridor, leg, weather, departure, outbound)
-    stage_count, lateral_count = size(corridor.lat)
-    length(leg.path) == stage_count || error("the passage does not stop at every stage")
-    rows = max(1, round(Int, node_wind.spacing * NAUTICAL_MILE / corridor.lateral_spacing))
-    band = round(Int, node_wind.reach * NAUTICAL_MILE / corridor.lateral_spacing)
-    from, east, north = Int[], Vector{Int}[], Vector{Int}[]
-    for outbound_stage in 1:stage_count
-        stage = corridor === outbound ? outbound_stage : stage_count - outbound_stage + 1
-        lat, lon, hour = leg.path[stage]
-        centre = WindShipOpt.nearest_lateral(corridor, stage, lat, lon)
-        laterals = (rows * cld(max(centre - band, 1) - 1, rows) + 1):rows:min(
-            centre + band, lateral_count)
-        winds = [wind(weather, corridor.lat[stage, lateral], corridor.lon[stage, lateral],
-                     departure + hour) for lateral in laterals]
-        push!(from, first(laterals) - 1)
-        push!(east, round.(Int, 10 .* first.(winds)))
-        push!(north, round.(Int, 10 .* last.(winds)))
-    end
-    return (; rows, from, east, north)
+function leg_search(rounds, corridor, leg, weather, departure)
+    isempty(rounds) && return (;)
+    searches, won = sailed_searches(rounds, leg, departure)
+    track(round) = searched_track(corridor, round, won.objective)
+    return (; search=(; won=won.guess,
+            first=[track(round) for round in searches if round.round == 0],
+            later=[track(round) for round in searches
+                   if round.guess == won.guess && round.round > 0],
+            band=[track_places(corridor, edge.(won.searched)) for edge in (first, last)]),
+        wind=near_winds(corridor, won.track.rows, leg, weather, departure))
+end
+
+"""
+The `guess`, the places and the cost above `least` [%] of the track a [`SearchRound`](@ref)
+found on `corridor`, `nothing` for one that cannot be sailed.
+"""
+searched_track(corridor, round, least) = (; round.guess,
+    track_places(corridor, round.track.rows)...,
+    excess=isfinite(round.objective) ?
+           Base.round(100 * (round.objective / least - 1); digits=1) : nothing)
+
+"""
+Latitudes and longitudes [deg ×100] of `rows` of `corridor`, one per stage, at every
+[`track_stride`](@ref)-th stage and the last.
+"""
+function track_places(corridor, rows)
+    stages = union(1:track_stride:length(rows), length(rows))
+    places(degrees) = [round(Int, 100 * degrees[stage, rows[stage]]) for stage in stages]
+    return (; lat=places(corridor.lat), lon=places(corridor.lon))
+end
+
+"""
+    near_winds(corridor, rows, leg, weather, departure)
+
+The 10 m wind [0.1 m/s] of `weather` that `leg`, on `rows` of `corridor`, one per stage, met
+from `departure` [h] at the water nodes a [`near_wind`](@ref) spacing apart around it, each
+at the hour the passage reached its stage: their `lat` and `lon` [deg ×100] and the wind's
+`east` and `north`.
+"""
+function near_winds(corridor, rows, leg, weather, departure)
+    apart(spacing) = max(round(Int, near_wind.spacing / spacing), 1)
+    stage_step = apart(median(diff(corridor.along_centre)) / NAUTICAL_MILE)
+    row_step = apart(corridor.lateral_spacing / NAUTICAL_MILE)
+    sides = round(Int, near_wind.reach / near_wind.spacing)
+    nodes = [(stage, rows[stage] + side * row_step)
+             for stage in 1:stage_step:length(rows) for side in (-sides):sides]
+    filter!(((stage, row),) -> checkbounds(Bool, corridor.water, stage, row) &&
+                               corridor.water[stage, row], nodes)
+    winds = [wind(weather, corridor.lat[node...], corridor.lon[node...],
+                 departure + leg.path[first(node)][3]) for node in nodes]
+    whole(values, scale) = round.(Int, scale .* values)
+    return (; lat=whole([corridor.lat[node...] for node in nodes], 100),
+        lon=whole([corridor.lon[node...] for node in nodes], 100),
+        east=whole(first.(winds), 10), north=whole(last.(winds), 10))
 end
 
 """
