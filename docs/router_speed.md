@@ -31,6 +31,34 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both agai
 
 On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
 
+## How far its passages are from the optimum
+
+The planner was judged against the best passage known for each of 216 legs of the 140 m e-ammonia ship with no rig, a 3,200 m² kite and 800 m² of rotors (29 December 2026, planner of `61144367`): out to Guadeloupe and back on 12 departures, and out to Houston and back on 24. Twelve departures to each were drawn at random from those no setting was chosen on. The other 12 to Houston are those of the full check above. Each leg was searched three times. Two searches start from plans on ocean grids about twice as fine, one of them also from the planner at twice its fidelity throughout. The third, run twice on the departures drawn at random, starts from the planner on several grids of about its own fineness, from the search of #833, which carries the cheapest passage to each point forward from departure on its own clock rather than on fixed hours, and, to Guadeloupe, from a value function over the whole ocean. Every search then improves its tracks in small random steps of place, time and speed. All tracks, the planner's own included, are costed by one simulation with twice as many speeds and weather samples, and the cheapest is the reference. None crosses land. How much more the planner's passages cost, in per cent, the means with their standard error over the departures:
+
+| 140 m ship to | rig | mean per leg | median | largest | legs over 3 % |
+|---|---|---:|---:|---:|---:|
+| Guadeloupe | none | 0.7 ± 0.1 | 0.6 | 1.6 | 0 of 24 |
+| Guadeloupe | kite | 2.1 ± 0.4 | 1.7 | 10.3 | 2 of 24 |
+| Guadeloupe | rotors | 1.5 ± 0.4 | 1.0 | 8.4 | 2 of 24 |
+| Houston | none | 0.6 ± 0.1 | 0.5 | 2.6 | 0 of 48 |
+| Houston | kite | 3.9 ± 0.4 | 3.1 | 12.4 | 25 of 48 |
+| Houston | rotors | 1.6 ± 0.2 | 1.2 | 8.2 | 5 of 48 |
+
+A rig's passages miss by more than the bare ship's, so the savings come out too low, by these points of cost per tonne-kilometre:
+
+| 140 m ship to | kite | rotors | kite's gap to rotors |
+|---|---:|---:|---:|
+| Guadeloupe | 1.0 ± 0.3 | 0.4 ± 0.3 | 0.5 ± 0.1 |
+| Houston, all 24 departures | 2.3 ± 0.3 | 0.6 ± 0.1 | 1.7 ± 0.3 |
+| Houston, the 12 drawn at random | 1.8 ± 0.4 | 0.7 ± 0.2 | 1.1 ± 0.3 |
+| Houston, the 12 of the full check | 2.9 ± 0.4 | 0.6 ± 0.2 | 2.3 ± 0.4 |
+
+Against these references the planner meets the standard of 3 points on a saving and 1 on a gap to Guadeloupe. To Houston it breaks the standard on the gap, where the kite stands about 1.7 points too low against the rotors. The full check gives 5.0 and 4.5 points for the kite and the gap to Houston because it extrapolates: on its 12 departures a plan at twice the fidelity moves them by 2.5 and 2.2, and the full check doubles that. The searches find about what that finer plan finds and nothing near the doubled figure, but cannot rule it out.
+
+Most of the kite's miss is a different passage rather than a badly tuned one, since improving the planner's own track in small steps gains only 0.5 to 1.3 %. Of the 27 kite passages that cost over 3 % more, the best one known arrives earlier on 22, by 30 h in the median over all 27.
+
+These are least misses, since a cheaper passage may exist. One search alone gives the kite a mean miss 0.3 to 0.6 % smaller than all three, and the third adds 0.1 to 0.2 %, so more searches of this kind would add little. The value function also estimates the optimum on its own, with a kite's launches free. On the two legs of one departure to Guadeloupe, on its finest grid, it lies 0.3 % below the reference with the kite and 0.2 to 0.5 % above it with rotors and no rig. It still fell by up to 1.2 % at the last refinement, so the optimum may lie a per cent or so below the reference. It is no proven bound, and to Houston its grid was too coarse for the straits and gave nothing. In a steady wind from astern along the equator, where the optimum is known, the planner's passages of 720, 900 and 1,800 nmi with rotors cost 1.0, 1.3 and 1.2 % more. The test suite holds the longest within 1 % of tacking at the best angle along the equator itself, 0.4 % above the optimum, which gains from the shorter degrees of longitude to either side.
+
 The rest of this page is about the search of `route`, which `forecast_route` still re-plans with daily on forecasts, and falls back on where the planner finds no passage.
 
 ## Skipping states by the cost to go
