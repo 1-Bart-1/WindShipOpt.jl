@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# The search for the cheapest size of a rig: which sizes to try first from a guess, and
-# which next from the costs of the sizes tried so far, until the cheapest is confirmed.
+# The search for the cheapest size of a rig: which sizes to route first, what the ship would
+# do with the sizes not routed, and which to route next, until the cheapest is confirmed.
 # Included by paper.jl.
 
 """
@@ -25,62 +25,77 @@ Index of the area of `grid` nearest `area` [m^2] on a log scale.
 nearest_step(grid, area) = argmin(abs.(log.(grid ./ area)))
 
 """
-    start_sizes(guess, grid)
+    start_sizes(grid, guess; several_minima)
 
-Areas [m^2] of `grid` a size search tries first: the one nearest `guess` and its
-neighbours.
+Areas [m^2] of `grid` a size search routes first: the one nearest `guess` and, where the
+cost over area can have `several_minima`, the largest.
 """
-function start_sizes(guess, grid)
-    centre = nearest_step(grid, guess)
-    return grid[max(centre - 1, 1):min(centre + 1, length(grid))]
+function start_sizes(grid, guess; several_minima)
+    nearest = grid[nearest_step(grid, guess)]
+    return several_minima ? unique([nearest, last(grid)]) : [nearest]
 end
 
 """
-    next_size(points, grid)
+    neighbour_sizes(area, grid)
 
-Next area [m^2] of `grid` to try in the search for the cheapest rig size, from the
-(area, cost) `points` tried so far, or `nothing` once the cheapest is confirmed: each of
-its neighbours on `grid` is tried and dearer, or it has none. Past the cheapest at an end
-of the points tried the search widens by the golden ratio; between its neighbours it takes
-the vertex of the parabola through the three, or a golden-section step into the wider
-side. Infeasible points cost `Inf`, and a search where every point is gives up.
+The area [m^2] of `grid` nearest `area`, then its neighbours.
 """
-function next_size(points, grid)
-    tried = sort([(nearest_step(grid, area), cost) for (area, cost) in points])
-    steps, cost = first.(tried), last.(tried)
-    k = argmin(cost)
-    isfinite(cost[k]) || return nothing
-    step = steps[k]
-    open_below = step > 1 && (k == 1 || steps[k - 1] < step - 1)
-    open_above = step < length(grid) && (k == length(steps) || steps[k + 1] > step + 1)
-    open_below || open_above || return nothing
-    x = log.(grid[steps])
-    target = if k == 1 && open_below && length(x) > 1
-        x[1] - 1.618(x[2] - x[1])
-    elseif k == length(x) && open_above && length(x) > 1
-        x[k] + 1.618(x[k] - x[k - 1])
-    elseif 1 < k < length(x)
-        inner_target(x, cost, k)
+function neighbour_sizes(area, grid)
+    centre = nearest_step(grid, area)
+    return grid[filter(in(eachindex(grid)), [centre, centre - 1, centre + 1])]
+end
+
+"""
+    passages_at(area, routed)
+
+[`Passages`](@ref WindShipOpt.Passages) of each service state with a rig of `area` [m^2],
+linear in the square root of area through the (area, passages) `routed`, in order of area,
+and on past their ends, no quantity below zero.
+"""
+function passages_at(area, routed)
+    length(routed) == 1 && return last(only(routed))
+    k = clamp(searchsortedfirst(first.(routed), area), 2, length(routed))
+    (lower, from), (upper, to) = routed[k - 1], routed[k]
+    share = (sqrt(area) - sqrt(lower)) / (sqrt(upper) - sqrt(lower))
+    return [isnothing(a) || isnothing(b) ? nothing : passages_between(a, b, share)
+            for (a, b) in zip(from, to)]
+end
+
+"`Passages` the `share` of the way from `from` to `to`, no quantity below zero"
+passages_between(from, to, share) = WindShipOpt.Passages(
+    (max((1 - share) * getfield(from, name) + share * getfield(to, name), 0.0)
+     for name in fieldnames(WindShipOpt.Passages))...)
+
+"""
+    predicted_costs(tried, bare, grid, prices)
+
+Cost of every area of `grid` from the round trips `tried`, by step of `grid`: what
+`prices[step]` gives for its [`passages_at`](@ref) through the sizes routed and `bare`, the
+(area, passages) known before the search. Exact at a size routed; `Inf` from a size that
+could not be routed, `nothing` in `tried`, up to the next one routed.
+"""
+function predicted_costs(tried, bare, grid, prices)
+    routed = sort([bare; [(grid[step], trip.passages) for (step, trip) in tried
+                          if !isnothing(trip)]]; by=first)
+    isempty(routed) && return fill(Inf, length(grid))
+    return map(eachindex(grid)) do step
+        below = maximum(filter(<=(step), keys(tried)); init=0)
+        below > 0 && isnothing(tried[below]) && return Inf
+        return prices[step](passages_at(grid[step], routed))
     end
-    next = isnothing(target) ? step : nearest_step(grid, exp(target))
-    next in steps && (next = open_above ? step + 1 : step - 1)
-    return grid[next]
 end
 
 """
-    inner_target(x, cost, k)
+    next_steps(cost, tried)
 
-Log area to try between the neighbours of the cheapest point `k` of the log areas `x` and
-their `cost`: the vertex of the parabola through the three, or a golden-section step into
-the wider side where that vertex is no new point or a neighbour is infeasible.
+Steps to route next, from the `cost` of every step ([`predicted_costs`](@ref)) and the steps
+`tried`: the cheapest, or where it is tried those of its neighbours that are not. None once
+the cheapest is confirmed between its neighbours, or where no step has a finite cost.
 """
-function inner_target(x, cost, k)
-    left, right = x[k] - x[k - 1], x[k + 1] - x[k]
-    rise_left, rise_right = cost[k - 1] - cost[k], cost[k + 1] - cost[k]
-    golden = right > left ? x[k] + 0.382right : x[k] - 0.382left
-    isfinite(rise_left + rise_right) || return golden
-    vertex = x[k] + (right^2 * rise_left - left^2 * rise_right) /
-                    (2(left * rise_right + right * rise_left))
-    close = minimum(abs.(x .- vertex)) < 0.05(left + right)
-    return close || !(x[k - 1] < vertex < x[k + 1]) ? golden : vertex
+function next_steps(cost, tried)
+    best = argmin(cost)
+    isfinite(cost[best]) || return Int[]
+    best in tried || return [best]
+    return [step for step in (best - 1, best + 1)
+            if step in eachindex(cost) && step ∉ tried]
 end
