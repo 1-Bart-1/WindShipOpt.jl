@@ -53,17 +53,6 @@ function coastlines(colour: string): THREE.LineSegments {
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: colour }));
 }
 
-/** A white disc on a clear square, the shape of a corridor's nodes. */
-function discTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 32;
-  const context = canvas.getContext("2d")!;
-  context.fillStyle = "#ffffff";
-  context.arc(16, 16, 15, 0, 2 * Math.PI);
-  context.fill();
-  return new THREE.CanvasTexture(canvas);
-}
-
 /** A globe with the wind field, the routed tracks of a passage and the ship on them. */
 export class GlobeScene extends OrbitScene {
   private track?: Line2;
@@ -77,7 +66,7 @@ export class GlobeScene extends OrbitScene {
   private dummy = new THREE.Object3D();
   /** Where the camera stands before the viewer turns the globe. */
   private home = new THREE.Vector3(0, 0, 4.2);
-  private corridor?: THREE.Points;
+  private searched: Line2[] = [];
   private window: Line2;
   private windowMaterial: LineMaterial;
 
@@ -115,21 +104,22 @@ export class GlobeScene extends OrbitScene {
     this.material.resolution.set(clientWidth, clientHeight);
     this.referenceMaterial.resolution.set(clientWidth, clientHeight);
     this.windowMaterial.resolution.set(clientWidth, clientHeight);
+    for (const { material } of this.searched) material.resolution.set(clientWidth, clientHeight);
   }
 
-  /** Draw the nodes of a corridor at `points`, each `size` across on the unit sphere, in their colours; none where undefined. */
-  showCorridor(points: { lat: number; lon: number; colour: string }[] | undefined, size: number) {
-    if (this.corridor) {
-      this.scene.remove(this.corridor);
-      disposeTree(this.corridor);
+  /** Draw the router's `tracks`, each through its places, longitude and latitude [deg], in its colour. */
+  showSearch(tracks: { places: [number, number][]; colour: string }[]) {
+    for (const old of this.searched) {
+      this.scene.remove(old);
+      old.geometry.dispose();
+      old.material.dispose();
     }
-    this.corridor = undefined;
-    if (!points) return;
-    const geometry = new THREE.BufferGeometry().setFromPoints(points.map(({ lat, lon }) => surfacePoint(lat, lon, 1.001)));
-    const colour = new THREE.Color();
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(points.flatMap((point) => colour.set(point.colour).toArray()), 3));
-    this.corridor = new THREE.Points(geometry, new THREE.PointsMaterial({ size, vertexColors: true, map: discTexture(), alphaTest: 0.5 }));
-    this.scene.add(this.corridor);
+    const { clientWidth, clientHeight } = this.host;
+    this.searched = tracks.map(({ places, colour }) => {
+      const material = new LineMaterial({ color: new THREE.Color(colour), linewidth: 1.5, resolution: new THREE.Vector2(clientWidth, clientHeight) });
+      return new Line2(this.surfaceLine(places, 1.0018), material);
+    });
+    if (this.searched.length) this.scene.add(...this.searched);
   }
 
   /** Draw the frame of the router's window through `outline`, longitude and latitude [deg]; none where undefined. */
@@ -137,17 +127,20 @@ export class GlobeScene extends OrbitScene {
     this.window.visible = Boolean(outline);
     if (!outline) return;
     this.window.geometry.dispose();
+    this.window.geometry = this.surfaceLine(outline, 1.003);
+  }
+
+  /** A line through `places`, longitude and latitude [deg], at `radius`. */
+  private surfaceLine(places: [number, number][], radius: number): LineGeometry {
     const geometry = new LineGeometry();
-    geometry.setPositions(outline.flatMap(([lon, lat]) => surfacePoint(lat, lon, 1.003).toArray()));
-    this.window.geometry = geometry;
+    geometry.setPositions(places.flatMap(([lon, lat]) => surfacePoint(lat, lon, radius).toArray()));
+    return geometry;
   }
 
   private polyline(leg: Leg, material: LineMaterial): Line2 {
     const columns = leg.columns;
-    const points = columns.lat.flatMap((lat, i) => surfacePoint(lat / 100, columns.lon[i] / 100, 1.002).toArray());
-    const geometry = new LineGeometry();
-    geometry.setPositions(points);
-    return new Line2(geometry, material).computeLineDistances();
+    const places = columns.lat.map((lat, i): [number, number] => [columns.lon[i] / 100, lat / 100]);
+    return new Line2(this.surfaceLine(places, 1.002), material).computeLineDistances();
   }
 
   showLeg(leg: Leg, reference: Leg | undefined, trackColour: string) {

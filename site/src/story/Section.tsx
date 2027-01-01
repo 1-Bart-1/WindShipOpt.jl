@@ -13,7 +13,7 @@ export function Section({ id, step, title, caption, scrolls, grows, last, late, 
   caption?: ReactNode;
   /** whether what carries it may run longer than the screen, to be read by scrolling inside it */
   scrolls?: boolean;
-  /** whether it may run longer than a phone's screen, the page growing to hold it; it fits a wider screen */
+  /** whether it may run longer than the screen, the page growing to hold it */
   grows?: boolean;
   /** whether it ends the story: it runs as long as it needs, read by scrolling the page, with no cue to a next page */
   last?: boolean;
@@ -27,7 +27,7 @@ export function Section({ id, step, title, caption, scrolls, grows, last, late, 
   useEffect(() => { if (inView) setBuilt(true); }, [inView]);
   return (
     <section ref={page} id={id} aria-labelledby={`${id}-title`}
-      className={`story-section flex ${last ? "min-h-svh" : grows ? "min-h-svh md:h-svh" : "h-svh"} flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10`}>
+      className={`story-section flex ${last || grows ? "min-h-svh" : "h-svh"} flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10`}>
       <header className="max-w-5xl space-y-2 md:pr-24">
         <span className="label">{step}</span>
         <h2 id={`${id}-title`} className="text-[1.7rem] leading-[0.95] md:text-[2.6rem]">{title}</h2>

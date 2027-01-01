@@ -35,7 +35,6 @@ sections = mkpath(joinpath(root, "paper", "sections"))
 
 include("explorer_data.jl")
 include("passages_data.jl")
-include("grids_data.jl")
 include("cargo_groups.jl")
 include("hull_drawing.jl")
 include("paper_figures.jl")
@@ -83,7 +82,7 @@ study_tables = Dict(:routing_value => [:routing_value_numbers => routing_value_n
 study_table_steps() = unique(reduce(vcat, values(study_tables)))
 
 "steps packing the run's results into the companion website's data, after the others"
-site_steps = [:explorer => explorer_data, :grids => grids_data]
+site_steps = [:explorer => explorer_data]
 
 "figure and table steps, each reading the data files and writing one output"
 output_steps = [:kite => kite_figure, :wind_load => wind_load_figure,

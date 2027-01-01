@@ -31,7 +31,7 @@ Spread of a draft result about the final run's on the 140 m e-ammonia ship to Gu
 one standard deviation [percentage points]: of the kite's and the rotors' cost savings and
 of the kite's lead over the rotors
 """
-DRAFT_SPREAD = (kite=4.9, rotors=3.7, gap=2.8)
+DRAFT_SPREAD = (kite=5.5, rotors=3.9, gap=2.4)
 
 "text of the paper's draft marker: what a draft run leaves out and how far it may lie off"
 function draft_marker()

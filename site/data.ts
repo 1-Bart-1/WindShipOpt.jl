@@ -35,6 +35,3 @@ export const explorerPath = (runs = stored) => runFile("explorer.json", runs);
 
 /** Directory of the routed passages the site shows, if its run holds them. */
 export const passagesDirectory = (runs = stored) => (runFile("passages.json", runs) ? runDirectory(runs) : undefined);
-
-/** Path of the router grids the passage page shows, if its run holds them. */
-export const gridsPath = (runs = stored) => runFile("grids.json", runs);
