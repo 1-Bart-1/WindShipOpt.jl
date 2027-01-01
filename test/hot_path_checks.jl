@@ -193,15 +193,17 @@ function plan_rate_allocations(table, weather)
 end
 
 """
-    value_allocations(table, weather, corridor, time_step)
+    value_allocations(table, weather, corridor, time_step, samples)
 
 [`allocations`](@ref) of the values of a passage planned through `corridor` on the
-[`RouteTable`](@ref) `table` with knots `time_step` [h] apart.
+[`RouteTable`](@ref) `table` with knots `time_step` [h] apart and `samples` of the weather
+along each edge.
 """
-function value_allocations(table, weather, corridor, time_step)
+function value_allocations(table, weather, corridor, time_step, samples)
     settings = WindShipOpt.PlannerSettings(ocean_time_step=time_step)
     problem = WindShipOpt.PlanProblem(table, weather, 24.0, 100.0, Inf)
     grid, travelled = WindShipOpt.ocean_grid(corridor, settings)
+    grid = WindShipOpt.with_changed(grid; samples)
     clock = WindShipOpt.ocean_clock(travelled, table, problem.prices, Inf, settings)
     choice = WindShipOpt.SpeedChoice(table, 4, size(grid.lat, 2))
     return allocations(() -> WindShipOpt.backward_values(grid, clock, choice, problem))
@@ -318,7 +320,9 @@ end
 end
 
 @testset "a planned passage makes the same few allocations at any time step" begin
-    counts = [value_allocations(rig_tables.kite, gridded, coarse_corridor, time_step)
-              for time_step in (6.0, 3.0)]
-    @test first(counts) == last(counts) <= 40
+    for samples in (0, 2)
+        counts = [value_allocations(rig_tables.kite, gridded, coarse_corridor, time_step,
+                      samples) for time_step in (6.0, 3.0)]
+        @test first(counts) == last(counts) <= 40
+    end
 end

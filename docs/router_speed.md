@@ -8,19 +8,36 @@ The router needs the fuel power of the ship models millions of times, so `Perfor
 
 ## The planner of known weather
 
-With perfect foresight, which is every result but the forecast result, `planned_passage` in `src/planner.jl` finds a passage. It runs the same kind of backward programme three times over: once over the whole ocean on a coarse grid, then in two bands around the path found, each narrower and finer than the one before, and then along the last path alone at every speed. Each path is sailed and costed by the same simulation as every other leg, so its cost never rests on the plan's shortcuts, and the cheapest one sailed is returned. A band is planned up to three times, each time around its own result, while that saves over 0.3 % or while the ship sails the path for over 2 % more than planned. What makes it fast:
+With perfect foresight, which is every result but the forecast result, `planned_passage` in `src/planner.jl` finds a passage. It runs the same kind of backward programme three times over: once over the whole ocean on a coarse grid, then in two bands around the path found, each narrower than the one before, and then along the last path alone at every speed. Each path is sailed and costed by the same simulation as every other leg, so its cost never rests on the plan's shortcuts, and the cheapest one sailed is returned. A band is planned up to three times, each time around its own result, while that saves over 0.3 % or while the ship sails the path for over 2 % more than planned. What makes it fast:
 
-- **Rates at the nodes.** The cost per hour of each course and speed is read once at each node and hour, and an edge costs the mean of its two ends. The search below samples the weather along each edge again for every speed and time it leaves at, and there spends nearly all its time.
+- **Rates at fixed points.** The cost per hour of each course and speed is read once at each node and hour, and once at each of two points along the 90 nmi legs of the first band. A leg costs the mean of its rates, the two ends counting half, each read between the hours for when the ship passes. The kite can be launched or landed at every point. The search below samples the weather along each edge again for every speed and time it leaves at, and there spends nearly all its time.
 - **Fuel from a table of engine output.** `EngineOutputs` holds what the engines must make at each speed, stored so that all the speeds at one place and hour are read together. It interpolates the output instead of the thrust.
 - **A backward programme.** Values are kept on fixed hours and read between them, so there are no states to store, sort or prune.
 
-An edge read only at its ends can miss a patch of storm in the middle that no speed gets through: the ship then holds there, and pays for it. With stages 120 nmi apart over the ocean and 45 nmi in the second band, the 140 m e-ammonia ship with a 3,200 m² kite held on 3 of 24 legs between Rotterdam and New York, and its passages cost 7.6 % more on average than the best found by any setting. With 60 and 22.5 nmi, those in use, it held on none and they cost 1.6 % more, for 40 % more computing time.
+A leg read only at its ends can miss a patch of storm in the middle that no speed gets through: the ship then holds there, and pays for it. With only the ends read and stages 120 nmi apart over the ocean and 45 nmi in the second band, the 140 m e-ammonia ship with a 3,200 m² kite held on 3 of 24 legs between Rotterdam and New York, and its passages cost 7.6 % more on average than the best found by any setting. With 60 and 22.5 nmi it held on none and they cost 1.6 % more, for 40 % more computing time.
+
+Reading the weather along the legs lets the first band plan on longer legs, which turns the ship by finer angles between its rows. Against legs of 60 nmi read at their ends, out from Rotterdam and back, 96 passages per rig to Guadeloupe and to Houston and 144 to New York (29 December 2026, ± the standard error):
+
+| Change in the cost of a passage [%] | no rig | rotors | kite |
+|---|---|---|---|
+| Guadeloupe, mean | −0.29 ± 0.03 | −0.48 ± 0.24 | −0.23 ± 0.17 |
+| Guadeloupe, median | −0.26 | −0.22 | −0.12 |
+| Houston, mean | −0.19 ± 0.04 | −0.03 ± 0.25 | +0.21 ± 0.36 |
+| Houston, median | −0.16 | −0.20 | −0.07 |
+| New York, mean | −0.27 ± 0.06 | −0.38 ± 0.25 | −0.06 ± 0.32 |
+| New York, median | −0.24 | −0.22 | −0.15 |
+
+It takes 6 to 25 % more processor time a passage. Single winter passages with a rig move by up to 32 % either way, because a small change of plan decides whether the ship meets a gale it must hold in.
+
+Legs of 120 nmi with three points gain another 0.1 % without a rig to Guadeloupe and Houston, but to New York they cost the kite 0.52 ± 0.22 % more than legs of 90 nmi with two, so they would tilt the comparison between rigs. Legs of 90 nmi without points along them cost up to 66 % more on single passages to Houston. The other plans read their legs at the ends only. On 24 legs per rig and route, one point along the legs of the ocean plan changes the cost to Guadeloupe by 0.00 ± 0.00 % without a rig, −0.13 ± 0.11 % with rotors and +1.05 ± 0.60 % with the kite, and to New York by −0.14 ± 0.09, +1.89 ± 1.81 and −0.25 ± 0.30 %, for 29 to 45 % more processor time. One along those of the second band changes it by at most 0.13 % either way, except the kite's to New York by +0.28 ± 0.31 %, for about 13 % more. The ocean plan only has to find the track the first band then searches around.
+
+Before a path is sailed, each of its nodes gets the cost from there on with the kite up and with it down, from which the ship decides when to launch. An edge the weather stops at the planned hour counts there as the longest hold at sea. Were it infinite, every node before it would read infinite, and the ship would fly its kite regardless of the plan: a kite ship to Houston never launched for a gale ten days ahead, fell 18 h behind and was caught in another. The search below does count it as infinite, but adopts only plans the ship can sail on the weather they were made on: of 653 plans it adopted on 36 legs to Guadeloupe, none had such an edge.
 
 A coarse plan can also be right about the track and days wrong about the time, since it sails too slowly or meets weather it did not see. The first band therefore reaches 24 h either side of the path's own times. With 9 h, the kite ship's 24 legs between Rotterdam and New York cost 5.8 % more than a plan at twice the fidelity, against 1.8 % with 24 h and up to six repeats.
 
-On 36 legs of the development case (no rig, kite and rotors, 27 December 2026) the planner takes 0.52 s of processor time a leg and the search 6.3 s, 12 times as much, with the tables built beforehand. Three settings that would save more time were left out, since they cost mostly the kite and would tilt the comparison between rigs. On 144 other legs to Guadeloupe and Houston, against a plan at twice the fidelity, the kite ship's passages cost 1.8 % more with the settings in use. Weighing half as many speeds over the ocean raises that by about 1 %, and leaving out of the ocean plan the hours only a fast ship reaches by 0.7 to 4.9 %, since a kite ship in a good wind sails at up to twice its cheapest speed in calm water. Trying fewer speeds along the last path makes single passages up to 25 % more expensive.
+On 36 legs of the development case (no rig, kite and rotors, 29 December 2026) the planner takes 0.58 s of processor time a leg and the search 6.6 s, 11 times as much, with the tables built beforehand. Three settings that would save more time were left out, since they cost mostly the kite and would tilt the comparison between rigs. Before the first band read points along its legs, the kite ship's passages on 144 other legs to Guadeloupe and Houston cost 1.8 % more than a plan at twice the fidelity. Weighing half as many speeds over the ocean raises that by about 1 %, and leaving out of the ocean plan the hours only a fast ship reaches by 0.7 to 4.9 %, since a kite ship in a good wind sails at up to twice its cheapest speed in calm water. Trying fewer speeds along the last path makes single passages up to 25 % more expensive.
 
-The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both against the savings extrapolated to a converged plan from the planner and the planner at twice the fidelity. Neither meets the standard of 3 points on a saving and 1 on a gap, and the planner is the closer of the two except on the way to Houston, where a kite's outbound passages can cost up to 14 % more than at twice the fidelity, on much the same track but at other times. The shortfall in points of saving, and in the gap between kite and rotors:
+The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured the search and the planner before it read points along its legs against the savings extrapolated to a converged plan from the planner and the planner at twice the fidelity. Neither meets the standard of 3 points on a saving and 1 on a gap, and the planner is the closer of the two except on the way to Houston, where a kite's outbound passages can cost up to 14 % more than at twice the fidelity, on much the same track but at other times. The shortfall in points of saving, and in the gap between kite and rotors:
 
 | 140 m ship to, or bulk carrier | kite, planner | kite, search | rotors, planner | rotors, search | gap, planner | gap, search |
 |---|---|---|---|---|---|---|
@@ -29,7 +46,16 @@ The full check (all gate cases, `a4ab05a9`, 27 December 2026) measured both agai
 | New York | 2.1 | 2.6 | 0.7 | 1.3 | 1.4 | 1.3 |
 | Kamsarmax to Tubarao | 0.6 | 2.2 | 0.3 | 1.2 | 0.3 | 1.0 |
 
-On twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
+With the points along the legs, the same check (`scripts/router_gate.jl`, against its `--reference` run, both at `ca701623`, 29 December 2026) gives the shortfall against one common reference: the planner at twice the fidelity, points included, not extrapolated. Every case is completed. The points bring the gap between kite and rotors closer to the reference to Houston, but move it further away in the other three cases, most of all to New York. On all three routes of the 140 m ship in the table it is over the standard's 1 point. Extrapolating to a converged plan, as the check itself does, doubles every shortfall with the points:
+
+| 140 m ship to, or bulk carrier | kite, ends only | kite, points | rotors, ends only | rotors, points | gap, ends only | gap, points |
+|---|---|---|---|---|---|---|
+| Guadeloupe | 1.1 ± 0.3 | 1.4 ± 0.4 | 0.6 ± 0.2 | 0.4 ± 0.2 | 0.4 | 1.0 |
+| Houston | 1.9 ± 0.5 | 1.5 ± 0.3 | 0.4 ± 0.2 | 0.4 ± 0.2 | 1.5 | 1.1 |
+| New York | 1.6 ± 1.5 | 2.6 ± 1.9 | 0.5 ± 0.4 | 0.5 ± 0.4 | 1.1 | 2.2 |
+| Kamsarmax to Tubarao | 0.4 ± 0.1 | 0.4 ± 0.1 | 0.3 ± 0.1 | 0.2 ± 0.1 | 0.1 | 0.2 |
+
+One winter departure, 23 points short with the points and 13 without, carries most of the kite's shortfall to New York; over all 72 departures its passages there cost the same with the points as without, within the error. Before the points, on twelve departures no setting was chosen on, against twice the fidelity without extrapolation, the planner's savings are at most 1.5 points short and the gap between kite and rotors moves at most 0.9. Ocean stages and rows of 30 nmi instead of 60 made the two worst Houston passages 8 % cheaper, for about half as much processor time again on them.
 
 ## How far its passages are from the optimum
 
