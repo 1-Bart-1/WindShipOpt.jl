@@ -238,8 +238,8 @@ in `track_rows`, or up to its reach where that is more, with hops that shift up 
 """
 function narrow_lanes(corridor::Corridor, track_rows)
     (; reach, lateral_spacing) = corridor
-    band = max(round(Int, BAND_WIDTH / lateral_spacing), reach)
     row_count = size(corridor.lat, 2)
+    band = max(round(Int, min(BAND_WIDTH / lateral_spacing, row_count)), reach)
     rows = [max(row - band, 1):1:min(row + band, row_count)
             for row in track_rows]
     shifts = [max(shift - NARROW_FAN, -reach):1:min(shift + NARROW_FAN, reach)
@@ -931,42 +931,27 @@ than the other rigs; stages closer together still gain nothing.
 const KNOWN_WEATHER_SCALE = 0.25
 
 """
-widest spacing of a corridor's stages that [`known_route`](@ref) relays on [m]: a relay
-reads the weather at the ends of an edge alone, and beyond this it changes between them
-"""
-const WIDEST_RELAY_STAGES = 200 * NAUTICAL_MILE
-
-"""
     known_route(corridor, table, weather, departure; time_cost, arrival_by=Inf,
                 rounds=nothing)
 
-The [`Leg`](@ref) of [`relay_route`](@ref), or of the full search of [`route`](@ref) on a
-corridor of stages over `WIDEST_RELAY_STAGES` apart. While the weather stops a search, the
-ship may also wait in port, kite down on its hotel load, `FORECAST_INTERVAL` at a time up to
-`LONGEST_HOLD`, and the best of these departures is relayed again from `CLOSER_GUESSES` and
-sailed. Where none gets through it waits on for the first that does, `nothing` where none
-leaves within `MAX_LEG_HOURS`. A vector `rounds` receives the [`SearchRound`](@ref)s of the
-relays.
+The [`Leg`](@ref) of [`relay_route`](@ref). While the weather stops a search, the ship may
+also wait in port, kite down on its hotel load, `FORECAST_INTERVAL` at a time up to
+`LONGEST_HOLD`, and the best of these departures is relayed again from `CLOSER_GUESSES`.
+Where none gets through it waits on for the first that does, `nothing` where none leaves
+within `MAX_LEG_HOURS`. A vector `rounds` receives the [`SearchRound`](@ref)s of the relays.
 """
 function known_route(corridor::Corridor, table::RouteTable, weather, departure; time_cost,
         arrival_by=Inf, rounds=nothing)
-    relayed = maximum(diff(corridor.along_centre)) <= WIDEST_RELAY_STAGES
     best, storm = nothing, false
     for held in 0.0:FORECAST_INTERVAL:MAX_LEG_HOURS
         held > LONGEST_HOLD && !isnothing(best) && break
-        start, due = departure + held, arrival_by - held
-        if relayed
-            leg, stopped = relay_route(corridor, table, weather, start; time_cost,
-                arrival_by=due, rounds)
-        else
-            leg = route(corridor, table, weather, start; time_cost, arrival_by=due)
-            stopped = isnothing(leg)
-        end
+        leg, stopped = relay_route(corridor, table, weather, departure + held; time_cost,
+            arrival_by=arrival_by - held, rounds)
         best = better_departure(best, leg, held, table, arrival_by, time_cost)
         stopped || break
         storm = true
     end
-    storm && relayed && !isnothing(best) || return best
+    storm && !isnothing(best) || return best
     held = first(best.held)
     leg, _ = relay_route(corridor, table, weather, departure + held; time_cost,
         arrival_by=arrival_by - held, rounds, guesses=CLOSER_GUESSES, if_stopped=())
@@ -974,8 +959,8 @@ function known_route(corridor::Corridor, table::RouteTable, weather, departure; 
 end
 
 """
-The [`punctual`](@ref) one of the passages `best` and `leg` after `held` hours in port, either
-of them `nothing` where there is none.
+The [`punctual`](@ref) one of the passages `best` and `leg` after `held` hours in port,
+either of them `nothing` where there is none.
 """
 better_departure(best, ::Nothing, held, table, arrival_by, time_cost) = best
 function better_departure(best, leg::Leg, held, table, arrival_by, time_cost)

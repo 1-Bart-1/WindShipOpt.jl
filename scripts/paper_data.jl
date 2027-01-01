@@ -3341,7 +3341,7 @@ beluga.csv.
 """
 function beluga_crossing_data()
     (; month, areas, length, knots) = beluga_crossing
-    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean))
+    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean, corridor_scale(false)))
     sailed = filter(departure -> Dates.month(weather.origin + Hour(departure)) == month,
         departures)
     open(run_file("beluga.csv"), "w") do io
@@ -3383,7 +3383,7 @@ function measured_savings_data()
     cases = []
     for (source, name, ship, rig, area, route) in measured_ships
         knots = operating_speed(ship)
-        paths = WindShipOpt.shortest_corridor.(corridors(route))
+        paths = WindShipOpt.shortest_corridor.(corridors(route, corridor_scale(false)))
         for (case_rig, case_area) in (("none", 0.0), (rig, area))
             design = ShipDesign(:vlsfo, study_hull(ship); rig_size(case_rig, case_area)...)
             push!(cases, trip_case(design; route, paths,
@@ -3424,7 +3424,8 @@ function router_decision_case(ship, drive, rig, area, route)
     hourly = WindShipOpt.leg_time_costs(first(WindShipOpt.ship_costs(rigged, assumptions)),
         assumptions)
     return (; ship, rig, area, route, tables=RouteTable.(leg_tables(rigged)), hourly,
-        corridors=corridors(route), bare=RouteTable.(leg_tables(bare)))
+        corridors=corridors(route, corridor_scale(false)),
+        bare=RouteTable.(leg_tables(bare)))
 end
 
 "`table` with the kite's launches and landings free"

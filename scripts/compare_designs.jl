@@ -6,7 +6,7 @@
 using Printf
 include("setup.jl")
 
-outbound, inbound = corridors(:caribbean, 8)
+outbound, inbound = corridors(:caribbean, 4)
 
 lengths = [60.0, 85.0, 110.0]
 designs = ShipDesign[]
