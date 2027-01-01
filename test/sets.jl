@@ -3910,6 +3910,7 @@ root = pkgdir(Main.WindShipOpt)
 include(joinpath(root, "scripts", "paper_runs.jl"))
 include(joinpath(root, "scripts", "run_estimate.jl"))
 include(joinpath(root, "scripts", "run_releases.jl"))
+include(joinpath(root, "scripts", "github_releases.jl"))
 runs_directory = mktempdir()
 end
 
@@ -4635,6 +4636,20 @@ end
     @test contains(said(), "push it with `bin/runs push 2026-01-01T0000`")
     elsewhere = mktempdir()
     @test contains(said(elsewhere), "with `bin/runs push 2026-01-01T0000 $elsewhere`")
+end
+
+@testset "a machine without the release token lists the kept runs but writes none" begin
+    directory = mktempdir()
+    @eval PaperRuns release_token_path = joinpath($directory, "release_token")
+    gh = joinpath(directory, "gh")
+    write(gh, "#!/bin/sh\nprintf 'run-c\\tdraft.tar.gz\\tlabel\\n'\n")
+    chmod(gh, 0o755)
+    releases = PaperRuns.GitHubReleases("owner/name")
+    withenv("PATH" => "$directory:$(ENV["PATH"])") do
+        @test PaperRuns.run_assets(releases) ==
+              [PaperRuns.RunAsset("run-c", "draft.tar.gz", "label")]
+        @test_throws "no token" PaperRuns.delete_asset(releases, "1")
+    end
 end
 
 @testset "a run is pushed once its steps end, by an error too" begin
@@ -6059,6 +6074,28 @@ end
     @test PaperData.recosting_error(table, "x", 0.5, "kite") ≈ gain
     @test PaperData.recosting_error(table, "x", -1.0, "kite") ≈ 4gain
     @test PaperData.recosting_error(table, "y", 1.0, "kite") == 0.0
+end
+
+@testset "the reference kite wears the same per flight hour at half its canopy life as at \
+          twice its canopy price" begin
+    kite = WindShipOpt.KiteRig(3200.0, assumptions[:kite_aspect_ratio],
+        Hull(140.0, assumptions), assumptions; courses=Float64[])
+    shorter = with_value(assumptions, :canopy_life, assumptions[:canopy_life] / 2)
+    pricier = PaperData.at_canopy_price(2PaperData.reference_canopy_price(assumptions))
+    @test WindShipOpt.wear_cost(kite, shorter) ≈ WindShipOpt.wear_cost(kite, pricier)
+    @test WindShipOpt.wear_cost(kite, shorter) > WindShipOpt.wear_cost(kite, assumptions)
+end
+
+@testset "the kite's recosting error at a short canopy life grows with the square of what \
+          its canopy costs per hour" begin
+    table = Dict("change" => fill("canopy_price", 2), "relative" => fill(1.0, 2),
+        "rig" => ["none", "kite"], "departure" => [0, 0],
+        "cost_recosted" => [10.0, 10.5], "cost_rerouted" => [10.0, 10.4])
+    numbers = Dict(PaperData.recosting_numbers(table))
+    rise = assumptions[:canopy_life] / first(PaperData.canopy_lives) - 1
+    @test numbers["RecostingCanopyLife"] == PaperData.one_decimal(rise^2)
+    @test numbers["RecostingPriceRerouted"] == "\$-\$4"
+    @test numbers["RecostingPriceRecosted"] == "\$-\$5"
 end
 
 @testset "routing anew that costs more than recosting on average is router scatter and \

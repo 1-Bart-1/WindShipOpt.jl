@@ -2289,7 +2289,7 @@ function speed_choice_figure()
         median(table[column][rows(table, "drive" => drive, "rig" => rig)])
     group = length(rigs) + 1
     row(k, i) = (k - 1) * group + i
-    figure = Figure(size=(column_width, 170))
+    figure = Figure(size=(column_width, 230))
     axis = Axis(figure[1, 1]; xlabel="speed [kn]", yreversed=true, ygridvisible=false,
         yticks=([row(k, i) for k in eachindex(drive_labels) for i in eachindex(rigs)],
             repeat(rig_label.(last.(rigs)), length(drive_labels))))
@@ -3173,7 +3173,7 @@ function development_panel!(axis, table, bias, ships, levers, rig, column)
 end
 
 "height [figure units] of the row of one input in the sensitivity figure"
-input_row_height = pt(12)
+input_row_height = pt(9.5)
 
 """
     sensitivity_figure()
@@ -3195,8 +3195,8 @@ function sensitivity_figure()
                   development_inputs)
               for rig in rigs]
     for (levers, rig) in zip(panels, rigs)
-        sort!(levers; by=entry -> maximum(ship -> abs(-(bound_changes(table, ship, rig,
-            string(entry.input))...)), ships))
+        sort!(levers; by=entry -> maximum(filter(isfinite, [abs(-(bound_changes(table, ship,
+            rig, string(entry.input))...)) for ship in ships])))
     end
     figure = Figure(size=(page_width, page_width))
     columns = [("cost", "change of cost saving [points]", 2),
@@ -3219,6 +3219,7 @@ function sensitivity_figure()
                 yticksvisible=column == 1, yticklabelsvisible=column == 1,
                 xlabel=row == length(rigs) ? label : "",
                 xticks=step * (ceil(low / step):floor(high / step)),
+                xticklabelsvisible=row == length(rigs),
                 limits=((low - margin, high + margin), (0.4, length(levers) + 0.6)))
             development_panel!(axis, table, bias, ships, levers, rig, name)
             rowsize!(figure.layout, row, Fixed(length(levers) * input_row_height))
