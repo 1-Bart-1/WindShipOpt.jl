@@ -39,7 +39,7 @@ describe("the router's search of a passage", () => {
     const index: PassageIndex = JSON.parse(readFileSync(join(directory!, "passages.json"), "utf8"));
     for (const route of index.routes) {
       const passages: RoutePassages = JSON.parse(readFileSync(join(directory!, `passages-${route.name}.json`), "utf8"));
-      for (const { search: found } of passages.legs) {
+      for (const { searches: found } of passages.legs) {
         if (!found) continue;
         const costs = [...found.first, ...found.later].flatMap(({ excess }) => (excess === null ? [] : [excess]));
         expect(Math.min(...costs)).toBe(0);

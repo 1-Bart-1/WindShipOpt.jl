@@ -87,9 +87,9 @@ export interface Leg {
   fuel_energy?: number;
   columns: LegColumns;
   /** how the router found it; missing in runs before its searches were recorded */
-  search?: LegSearch;
-  /** the 10 m wind the passage met around it */
-  wind?: MetWinds;
+  searches?: LegSearch;
+  /** the 10 m wind the passage met around it; missing where `searches` is */
+  met_wind?: MetWinds;
 }
 
 export interface RoutePassages {

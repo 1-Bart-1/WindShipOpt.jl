@@ -74,7 +74,7 @@ export function RouterWindow({ leg, search, extent, timeline, onAspect }: Router
         )}
       </div>
       <figcaption className="grid gap-1 text-[11px] leading-tight">
-        <WindowLegend guess={search.won} winds={Boolean(leg.wind)} />
+        <WindowLegend guess={search.won} winds={Boolean(leg.met_wind)} />
         <p>{searchWords(search)}</p>
       </figcaption>
     </figure>
@@ -110,7 +110,7 @@ function WindowMap({ leg, search, projection, scale, width, height, hours, landS
       <rect width={width} height={height} fill="#ffffff" />
       <path d={`${pathThrough(projection, bandOutline(search.band))}Z`} fill={colours.accent} fillOpacity={BAND_OPACITY} />
       {landShape && <path d={geoPath(projection)(landShape) ?? ""} fill="var(--brand-paper-deep)" stroke="var(--brand-ink)" strokeOpacity={0.4} strokeWidth={sizes.rule * PX} />}
-      {leg.wind && <WindArrows wind={leg.wind} projection={projection} length={(WIND_SPACING * scale) / router.arrow_wind} inside={inside} />}
+      {leg.met_wind && <WindArrows wind={leg.met_wind} projection={projection} length={(WIND_SPACING * scale) / router.arrow_wind} inside={inside} />}
       <g fill="none" stroke={colour} strokeLinejoin="round">
         {search.later.map((track, k) => <path key={k} d={pathThrough(projection, placesOf(track))} strokeWidth={sizes.dimension * PX} />)}
         {first && <path d={pathThrough(projection, placesOf(first))} strokeWidth={2 * sizes.line * PX} />}

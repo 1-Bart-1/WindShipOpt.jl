@@ -7453,22 +7453,22 @@ end
     corridor, weather, departure = relay_corridor, SyntheticWeather(), 24.0 * 31
     rounds = SearchRound[]
     leg = forecast_route(corridor, routing, weather, departure; time_cost=300.0, rounds)
-    (; search, wind) = PaperData.leg_search(rounds, corridor, leg, weather, departure)
+    (; searches, met_wind) = PaperData.leg_search(rounds, corridor, leg, weather, departure)
     degrees(node) = round.(Int, 100 .* (corridor.lat[node...], corridor.lon[node...]))
-    guesses = [track.guess for track in search.first]
-    @test allunique(guesses) && search.won in guesses
-    @test all(track.guess == search.won for track in search.later)
-    tracks = [search.first; search.later]
+    guesses = [track.guess for track in searches.first]
+    @test allunique(guesses) && searches.won in guesses
+    @test all(track.guess == searches.won for track in searches.later)
+    tracks = [searches.first; searches.later]
     @test minimum(track.excess for track in tracks if !isnothing(track.excess)) == 0
     ends = degrees.(((1, centre_index(corridor)),
         (size(corridor.lat, 1), centre_index(corridor))))
     @test all((first(track.lat), first(track.lon)) == ends[1] &&
               (last(track.lat), last(track.lon)) == ends[2] for track in tracks)
-    @test allequal(length(places.lat) for places in [tracks; search.band])
-    @test length(wind.lat) == length(wind.lon) == length(wind.east) == length(wind.north)
+    @test allequal(length(places.lat) for places in [tracks; searches.band])
+    @test allequal(length.(values(met_wind)))
     nodes = Dict(degrees((stage, row)) => stage for stage in axes(corridor.lat, 1)
                  for row in axes(corridor.lat, 2))
-    for (lat, lon, east, north) in zip(wind...)
+    for (lat, lon, east, north) in zip(met_wind...)
         met = departure + leg.path[nodes[(lat, lon)]][3]
         there = WindShipOpt.wind(weather, lat / 100, lon / 100, met)
         @test all(isapprox.((east, north), 10 .* there; atol=0.6))

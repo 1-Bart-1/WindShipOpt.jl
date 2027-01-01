@@ -31,17 +31,17 @@ export interface PassageFigureProps {
 /** A routed passage: the router's map around the ship, the globe, the ship and its rig, and the passage's speed panels, on one time cursor. */
 export function PassageFigure({ leg, baseline, design, field, timeline, wide, recording, cameras }: PassageFigureProps) {
   const [aspect, setAspect] = useState(1);
-  const { search } = leg;
+  const { searches: search } = leg;
   const extent = useMemo(() => windowExtent(leg, aspect), [leg, aspect]);
   return (
-    <div className={`grid gap-3 ${wide ? "shrink-0 grow grid-cols-2" : "shrink-0"}`}>
-      <SceneFrame title="The router near the ship" aspect={wide ? "h-full min-h-[400px]" : "h-[50svh]"} shown>
-        {search ? (
+    <div className={`grid gap-3 ${wide ? `shrink-0 grow ${search ? "grid-cols-2" : "grid-rows-[auto_1fr]"}` : "shrink-0"}`}>
+      {search ? (
+        <SceneFrame title="The router near the ship" aspect={wide ? "h-full min-h-[400px]" : "h-[50svh]"} shown>
           <div className="h-full px-3 pb-2 pt-9">
             <RouterWindow leg={leg} search={search} extent={extent} timeline={timeline} onAspect={setAspect} />
           </div>
-        ) : <div className="px-3 pt-9"><Missing>This run did not record how the router found the passage.</Missing></div>}
-      </SceneFrame>
+        </SceneFrame>
+      ) : <Missing>This run did not record how the router found the passage.</Missing>}
       <div className="flex min-h-0 flex-col gap-3">
         <div className={`grid gap-3 ${wide ? "min-h-[230px] flex-1 grid-cols-2" : ""}`}>
           <SceneFrame title="The passage" aspect={wide ? "h-full" : "h-[55svh]"} shown>

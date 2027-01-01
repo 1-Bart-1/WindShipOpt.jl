@@ -49,21 +49,22 @@ end
     leg_search(rounds, corridor, leg, weather, departure)
 
 How the router found `leg` on `corridor` in `weather` from `departure` [h] by its `rounds`:
-the `search`, with the track of the `first` search from each guess that found one and those
-of the `later` searches from the guess that `won`, both by [`searched_track`](@ref), and the
-edges `band` of the sea the search of the passage covered; and the [`near_winds`](@ref) the
-passage met. Empty for a leg the router did not find by such rounds.
+the `searches`, with the track of the `first` search from each guess that found one and
+those of the `later` searches from the guess that `won`, both by [`searched_track`](@ref),
+and the edges `band` of the sea the search of the passage covered; and `met_wind`, the
+[`near_winds`](@ref) the passage met. Empty for a leg the router did not find by such
+rounds.
 """
 function leg_search(rounds, corridor, leg, weather, departure)
     isempty(rounds) && return (;)
-    searches, won = sailed_searches(rounds, leg, departure)
+    sailed, won = sailed_searches(rounds, leg, departure)
     track(round) = searched_track(corridor, round, won.objective)
-    return (; search=(; won=won.guess,
-            first=[track(round) for round in searches if round.round == 0],
-            later=[track(round) for round in searches
+    return (; searches=(; won=won.guess,
+            first=[track(round) for round in sailed if round.round == 0],
+            later=[track(round) for round in sailed
                    if round.guess == won.guess && round.round > 0],
             band=[track_places(corridor, edge.(won.searched)) for edge in (first, last)]),
-        wind=near_winds(corridor, won.track.rows, leg, weather, departure))
+        met_wind=near_winds(corridor, won.track.rows, leg, weather, departure))
 end
 
 """
