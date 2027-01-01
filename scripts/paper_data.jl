@@ -13,15 +13,17 @@ study_drives = (:vlsfo, :ammonia)
 design_aspect_ratio = assumptions[:kite_aspect_ratio]
 
 """
-    corridor_scale()
+    corridor_scale(forecast=true)
 
-Scale of the corridors the run in use routes its passages on: four times coarser in a
-smoke run, which tries code rather than computing results.
+Scale of the corridors the run in use routes its passages on: `KNOWN_WEATHER_SCALE` where
+`forecast` is false, else 1, and 4 in a smoke run, which tries code rather than computing
+results.
 """
-corridor_scale() = paper_run.fidelity == :smoke ? 4.0 : 1.0
+corridor_scale(forecast=true) = paper_run.fidelity == :smoke ? 4.0 :
+                                forecast === false ? WindShipOpt.KNOWN_WEATHER_SCALE : 1.0
 
 """
-    trip_case(design; assumptions, route, scale, forecast, held_knots, labels...)
+    trip_case(design; assumptions, route, forecast, scale, held_knots, labels...)
 
 One round trip to compute: `design` under `assumptions` on the corridors of `route` at
 corridor `scale` ([`corridor_scale`](@ref)), with perfect foresight where `forecast` is
@@ -31,7 +33,7 @@ for the output. With `paths`, the outbound and return corridors of the shortest 
 in place of those of `route`.
 """
 function trip_case(design; assumptions=assumptions, route=:caribbean,
-        scale=corridor_scale(), forecast=false, held_knots=nothing, paths=nothing,
+        forecast=false, scale=corridor_scale(forecast), held_knots=nothing, paths=nothing,
         labels...)
     course = isnothing(paths) ? :routed : :shortest
     return (; labels..., design, assumptions, route, scale, course,
@@ -108,12 +110,14 @@ end
 """
     forecast_source(plan)
 
-What a case plans on: nothing where `plan` is false (perfect foresight), and where it is
-`:live` the control forecast weighing its wind error, re-planned daily and sailed live,
-choosing speed and kite hour by hour on the weather met.
+What a case plans on: nothing where `plan` is false (perfect foresight), the weather it
+meets, re-planned daily as a forecast is, where it is `:foresight`, and where it is `:live`
+the control forecast weighing its wind error, re-planned daily and sailed live, choosing
+speed and kite hour by hour on the weather met.
 """
 function forecast_source(plan)
     plan === false && return nothing
+    plan === :foresight && return ReplannedForecast(nothing)
     plan === :live || throw(ArgumentError("no forecast plan $plan"))
     return ReplannedForecast(expected_forecast(); live=true)
 end
@@ -1991,9 +1995,12 @@ function forecast_error()
     return ForecastError(first(leads), table["wind_blend"])
 end
 
-"plans of the paper's forecast result: perfect foresight, and the plan the results use,
-sailed live"
-forecast_result_plans = (false, :live)
+"""
+plans of the paper's forecast result, by their names in forecast_result.csv: perfect
+foresight and the forecast sailed live, both by the planner that re-plans daily, so that
+their difference is the forecast's alone
+"""
+forecast_result_plans = (("false", :foresight), ("live", :live))
 
 """
     forecast_result_data()
@@ -2009,8 +2016,8 @@ function forecast_result_data()
     cases, trips = [], []
     for departure in smoke_cut(paper_departures)
         step_cases = vec([trip_case(ShipDesign(:ammonia, 140.0; rig_size(rig, area)...);
-                              forecast=plan, rig, plan=string(plan), departure)
-                          for (rig, area) in rigs, plan in forecast_result_plans])
+                              forecast=plan, rig, plan=name, departure)
+                          for (rig, area) in rigs, (name, plan) in forecast_result_plans])
         append!(cases, step_cases)
         append!(trips, round_trips(step_cases, [departure]))
     end
@@ -2030,7 +2037,7 @@ function write_kept_shares(name, cases, trips)
         println(io, "rig,plan,kept,kept_error")
         for (rig, _) in reference_rigs
             all_saved = [plan_savings(cases, trips, rig, plan, smoke_cut(paper_departures))
-                         for plan in (:live, false)]
+                         for plan in (:live, :foresight)]
             usable = complete_departures(all_saved)
             saved, perfect = [saved[usable] for saved in all_saved]
             n = length(usable)
@@ -2994,7 +3001,7 @@ The legs `out` and `back` [`route_round_trip`](@ref) finds on the outbound and r
 [`LegTrace`](@ref) of each leg; `nothing` if either leg fails.
 """
 function traced_round_trip(tables, name, departure, hourly)
-    outbound, inbound = corridors(name, corridor_scale())
+    outbound, inbound = corridors(name, corridor_scale(false))
     route_tables = RouteTable.(tables)
     hours = turnaround(first(route_tables), outbound)
     trip = WindShipOpt.route_round_trip(route_tables, outbound, inbound, weather,
@@ -3377,7 +3384,7 @@ beluga.csv.
 """
 function beluga_crossing_data()
     (; month, areas, length, knots) = beluga_crossing
-    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean))
+    paths = WindShipOpt.shortest_corridor.(corridors(:caribbean, corridor_scale(false)))
     sailed = filter(departure -> Dates.month(weather.origin + Hour(departure)) == month,
         departures)
     open(run_file("beluga.csv"), "w") do io
@@ -3419,7 +3426,7 @@ function measured_savings_data()
     cases = []
     for (source, name, ship, rig, area, route) in measured_ships
         knots = operating_speed(ship)
-        paths = WindShipOpt.shortest_corridor.(corridors(route))
+        paths = WindShipOpt.shortest_corridor.(corridors(route, corridor_scale(false)))
         for (case_rig, case_area) in (("none", 0.0), (rig, area))
             design = ShipDesign(:vlsfo, study_hull(ship); rig_size(case_rig, case_area)...)
             push!(cases, trip_case(design; route, paths,
@@ -3460,7 +3467,8 @@ function router_decision_case(ship, drive, rig, area, route)
     hourly = WindShipOpt.leg_time_costs(first(WindShipOpt.ship_costs(rigged, assumptions)),
         assumptions)
     return (; ship, rig, area, route, tables=RouteTable.(leg_tables(rigged)), hourly,
-        corridors=corridors(route), bare=RouteTable.(leg_tables(bare)))
+        corridors=corridors(route, corridor_scale(false)),
+        bare=RouteTable.(leg_tables(bare)))
 end
 
 "`table` with the kite's launches and landings free"

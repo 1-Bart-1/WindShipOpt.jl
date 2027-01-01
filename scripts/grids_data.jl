@@ -42,8 +42,8 @@ end
 """
     grids_data()
 
-Write grids.json: the [`grid_data`](@ref) of the outbound corridor of every route as the
-run in use routes it.
+Write grids.json: the [`grid_data`](@ref) of the outbound corridor of every route at the
+[`corridor_scale`](@ref) of the run in use.
 """
 function grids_data()
     grids = Dict(string(name) => grid_data(first(corridors(name, corridor_scale())))
