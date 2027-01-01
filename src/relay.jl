@@ -959,6 +959,34 @@ function known_route(corridor::Corridor, table::RouteTable, weather, departure; 
 end
 
 """
+    resailed_leg(leg, corridor, table, weather, departure; time_cost, arrival_by=Inf)
+
+The [`Leg`](@ref) of the [`settled_passage`](@ref) that starts from the track of `leg`,
+another ship's through `corridor` from `departure` [h], after the same wait in port;
+`nothing` where none reaches port.
+"""
+function resailed_leg(leg::Leg, corridor::Corridor, table::RouteTable, weather, departure;
+        time_cost, arrival_by=Inf)
+    held = first(leg.held)
+    race = RelayRace(corridor, table, weather, departure + held, time_cost)
+    passage = settled_passage(race, leg_track(leg, corridor, held),
+        evenly_priced(race, 1.0))
+    isfinite(passage_cost(passage)) || return nothing
+    sailed = isinf(arrival_by) ? passage.leg :
+             on_schedule(race, passage, arrival_by - held)
+    return after_hold(sailed, held, table, time_cost)
+end
+
+"the [`Track`](@ref) of `leg` along all of `corridor`, which waited `held` hours in port"
+function leg_track(leg::Leg, corridor::Corridor, held)
+    rows = [nearest_lateral(corridor, stage, point[1], point[2])
+            for (stage, point) in enumerate(leg.path)]
+    track = sailed_track(leg, (; rows))
+    track.hours[2:end] .-= held
+    return track
+end
+
+"""
 The [`punctual`](@ref) one of the passages `best` and `leg` after `held` hours in port,
 either of them `nothing` where there is none.
 """

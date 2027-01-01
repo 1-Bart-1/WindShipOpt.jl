@@ -1217,13 +1217,13 @@ end
     SailedDeparture
 
 The round trip from one departure in each service state of a [`DepartureRouting`](@ref), and
-what sailing its tracks again with another rig takes ([`resailed_departure`](@ref)).
+the legs another rig sails again ([`resailed_departure`](@ref)).
 """
 struct SailedDeparture
     "passages of each service state, `nothing` for a state not routed"
     passages::Vector{Union{Nothing, Passages}}
-    "lateral node at each stage of the outbound and return corridor, of each state"
-    tracks::Vector{Union{Nothing, NTuple{2, Vector{Int16}}}}
+    "outbound and return [`Leg`](@ref) of each service state, `nothing` for one not routed"
+    legs::Vector{Union{Nothing, NTuple{2, Leg}}}
     "times out and back the ship arrives by [h], `Inf` without a schedule to keep"
     schedule::NTuple{2, Float64}
 end
@@ -1245,7 +1245,7 @@ function sailed_departure(routing::DepartureRouting, outbound, inbound, weather,
         isnothing(kept) && return nothing
         schedule = (kept.out_hours, kept.back_hours)
     end
-    return each_state(routing, schedule, outbound, inbound) do state, _
+    return each_state(routing, schedule) do state, _
         route_round_trip(state.tables, outbound, inbound, weather, departure,
             state.turnaround, state.hourly, forecast; schedule)
     end
@@ -1255,46 +1255,39 @@ end
     resailed_departure(routing, sailed, outbound, inbound, weather, departure)
 
 [`SailedDeparture`](@ref) of the round trip from `departure` [h] by the
-[`DepartureRouting`](@ref) `routing` on the tracks of `sailed`, another rig's from that
-departure, arriving by its times: only speed and kite are chosen anew, on the real weather.
-`nothing` if any passage is infeasible.
+[`DepartureRouting`](@ref) `routing`, each leg a [`resailed_leg`](@ref) of that of
+`sailed`, another rig's from that departure, arriving by its times. `nothing` if any
+passage is infeasible.
 """
 function resailed_departure(routing::DepartureRouting, sailed::SailedDeparture, outbound,
         inbound, weather, departure)
-    return each_state(routing, sailed.schedule, outbound, inbound) do state, k
-        legs = map((outbound, inbound), sailed.tracks[k], state.tables, state.hourly,
+    return each_state(routing, sailed.schedule) do state, k
+        legs = map(sailed.legs[k], (outbound, inbound), state.tables, state.hourly,
             (departure, departure + state.turnaround),
-            sailed.schedule) do corridor, track, table, time_cost, leaves, arrival_by
-            route(path_corridor(corridor, 1, track), table, weather, leaves; time_cost,
-                arrival_by)
+            sailed.schedule) do leg, corridor, table, time_cost, leaves, arrival_by
+            resailed_leg(leg, corridor, table, weather, leaves; time_cost, arrival_by)
         end
         any(isnothing, legs) ? nothing : legs
     end
 end
 
 """
-    each_state(sail, routing, schedule, outbound, inbound)
+    each_state(sail, routing, schedule)
 
 [`SailedDeparture`](@ref) keeping `schedule`, from the outbound and return [`Leg`](@ref)
 that `sail(state, k)` gives for each [`StateRouting`](@ref) `state` of `routing`, the
 `k`th; `nothing` once it gives `nothing`.
 """
-function each_state(sail, routing::DepartureRouting, schedule, outbound, inbound)
-    passages, tracks = [], []
+function each_state(sail, routing::DepartureRouting, schedule)
+    passages, sailed = [], []
     for (k, state) in enumerate(routing.states)
         legs = isnothing(state) ? nothing : sail(state, k)
         isnothing(legs) && !isnothing(state) && return nothing
         push!(passages, isnothing(state) ? nothing : Passages(legs...))
-        push!(tracks, isnothing(state) ? nothing :
-                      leg_laterals.(Tuple(legs), (outbound, inbound)))
+        push!(sailed, legs)
     end
-    return SailedDeparture(passages, tracks, schedule)
+    return SailedDeparture(passages, sailed, schedule)
 end
-
-"lateral node of `corridor` at each stage of the path of `leg` along all of it"
-leg_laterals(leg::Leg, corridor::Corridor) =
-    Int16[nearest_lateral(corridor, stage, lat, lon)
-          for (stage, (lat, lon)) in enumerate(leg.path)]
 
 """
     departure_passages(routing, outbound, inbound, weather, departure; forecast=nothing)

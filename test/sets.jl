@@ -5179,7 +5179,7 @@ end
               getfield(routed, name) for name in fieldnames(RoundTrip))
 end
 
-@testset "a case resailing another keeps its tracks and times, its own best on its own" begin
+@testset "a case resailing another keeps its times and costs what routing it would" begin
     store_run(:draft, "code"; runs=JobTrips)
     @eval JobTrips cases_directory = mktempdir()
     class = ship_classes()["feeder container ship"]
@@ -5198,7 +5198,6 @@ end
     @test moved ≈ best rtol = 0.03
     sailed(case) = only(JobTrips.departure_entries(case, departures,
         JobTrips.departure_directory.(stored(case), departures))).trip
-    @test sailed(last(resailed)).tracks == sailed(source).tracks
     @test sailed(last(resailed)).schedule == sailed(source).schedule != (Inf, Inf)
     @test !occursin("source", JobTrips.case_labels(last(resailed)))
 end
