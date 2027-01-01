@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   run:
@@ -41,8 +41,8 @@ jobs:
           url="https://github.com/${{ github.repository }}/releases/download/run-$commit/$fidelity.tar.gz"
           status=$(curl -sSIL -o /dev/null -w '%{http_code}' "$url")
           if [ "$status" = 404 ]; then
-            echo "::notice::Site not deployed: the $fidelity run at $commit has no release yet."
-            echo "The site was not deployed: the $fidelity run at commit $commit," \
+            echo "::notice::Site not built: the $fidelity run at $commit has no release yet."
+            echo "The site was neither built nor deployed: the $fidelity run at commit $commit," \
               "which the paper's results name, has no release yet (\`bin/runs push\`)." \
               >> "$GITHUB_STEP_SUMMARY"
           elif [ "$status" = 200 ]; then

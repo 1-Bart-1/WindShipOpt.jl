@@ -14,6 +14,7 @@ const search: LegSearch = {
   first: [track(1, 5), track(2, 3.4)],
   later: [track(2, 7.3), track(2, 0)],
   band: [{ lat: [0, 100], lon: [-50, -50] }, { lat: [0, 100], lon: [50, 50] }],
+  met_wind: { lat: [50], lon: [0], east: [80], north: [0] },
 };
 
 describe("the router's search of a passage", () => {
@@ -35,15 +36,16 @@ describe("the router's search of a passage", () => {
   });
 
   const directory = passagesDirectory();
-  it.runIf(directory)("ends, in every exported passage that records it, at the cheapest track", () => {
+  it.runIf(directory)("ends, in every exported passage that records it, at the cheapest track", ({ skip }) => {
     const index: PassageIndex = JSON.parse(readFileSync(join(directory!, "passages.json"), "utf8"));
-    for (const route of index.routes) {
+    const recorded = index.routes.flatMap((route) => {
       const passages: RoutePassages = JSON.parse(readFileSync(join(directory!, `passages-${route.name}.json`), "utf8"));
-      for (const { searches: found } of passages.legs) {
-        if (!found) continue;
-        const costs = [...found.first, ...found.later].flatMap(({ excess }) => (excess === null ? [] : [excess]));
-        expect(Math.min(...costs)).toBe(0);
-      }
+      return passages.legs.flatMap(({ searches }) => searches ?? []);
+    });
+    skip(recorded.length === 0, "the run recorded no searches");
+    for (const { first, later } of recorded) {
+      const costs = [...first, ...later].flatMap(({ excess }) => (excess === null ? [] : [excess]));
+      expect(Math.min(...costs)).toBe(0);
     }
   });
 });

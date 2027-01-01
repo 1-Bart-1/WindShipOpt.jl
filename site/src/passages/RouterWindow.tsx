@@ -74,7 +74,7 @@ export function RouterWindow({ leg, search, extent, timeline, onAspect }: Router
         )}
       </div>
       <figcaption className="grid gap-1 text-[11px] leading-tight">
-        <WindowLegend guess={search.won} winds={Boolean(leg.met_wind)} />
+        <WindowLegend guess={search.won} />
         <p>{searchWords(search)}</p>
       </figcaption>
     </figure>
@@ -110,7 +110,7 @@ function WindowMap({ leg, search, projection, scale, width, height, hours, landS
       <rect width={width} height={height} fill="#ffffff" />
       <path d={`${pathThrough(projection, bandOutline(search.band))}Z`} fill={colours.accent} fillOpacity={BAND_OPACITY} />
       {landShape && <path d={geoPath(projection)(landShape) ?? ""} fill="var(--brand-paper-deep)" stroke="var(--brand-ink)" strokeOpacity={0.4} strokeWidth={sizes.rule * PX} />}
-      {leg.met_wind && <WindArrows wind={leg.met_wind} projection={projection} length={(WIND_SPACING * scale) / router.arrow_wind} inside={inside} />}
+      <WindArrows wind={search.met_wind} projection={projection} length={(WIND_SPACING * scale) / router.arrow_wind} inside={inside} />
       <g fill="none" stroke={colour} strokeLinejoin="round">
         {search.later.map((track, k) => <path key={k} d={pathThrough(projection, placesOf(track))} strokeWidth={sizes.dimension * PX} />)}
         {first && <path d={pathThrough(projection, placesOf(first))} strokeWidth={2 * sizes.line * PX} />}
@@ -170,19 +170,19 @@ function Swatch({ kind, colour }: { kind: "line" | "wide" | "thin" | "arrow"; co
 }
 
 /** What the map draws, each with its mark, the tracks in the colour of `guess`. */
-function WindowLegend({ guess, winds }: { guess: number; winds: boolean }) {
+function WindowLegend({ guess }: { guess: number }) {
   const colour = guessColour(guess);
-  const entries: [string, React.ReactNode, boolean][] = [
-    [labels.first_track, <Swatch kind="wide" colour={colour} />, true],
-    ["tracks of the later searches", <Swatch kind="thin" colour={colour} />, true],
-    ["sea the last search covered", <span className="mr-1 inline-block h-2.5 w-4 align-middle" style={{ background: colours.accent, opacity: BAND_OPACITY }} />, true],
-    [labels.passage, <Swatch kind="line" colour="#000000" />, true],
-    [labels.flying, <Swatch kind="wide" colour={colours.kite} />, true],
-    [labels.met_wind, <Swatch kind="arrow" colour={colours.wind} />, winds],
+  const entries: [string, React.ReactNode][] = [
+    [labels.first_track, <Swatch kind="wide" colour={colour} />],
+    ["tracks of the later searches", <Swatch kind="thin" colour={colour} />],
+    ["sea the last search covered", <span className="mr-1 inline-block h-2.5 w-4 align-middle" style={{ background: colours.accent, opacity: BAND_OPACITY }} />],
+    [labels.passage, <Swatch kind="line" colour="#000000" />],
+    [labels.flying, <Swatch kind="wide" colour={colours.kite} />],
+    [labels.met_wind, <Swatch kind="arrow" colour={colours.wind} />],
   ];
   return (
     <p className="flex flex-wrap gap-x-3 gap-y-0.5">
-      {entries.filter(([, , shown]) => shown).map(([label, swatch]) => <span key={label} className="whitespace-nowrap">{swatch}{label}</span>)}
+      {entries.map(([label, swatch]) => <span key={label} className="whitespace-nowrap">{swatch}{label}</span>)}
     </p>
   );
 }

@@ -26,6 +26,8 @@ export interface LegSearch {
   later: SearchTrack[];
   /** the two edges of the sea that the search that found the passage covered */
   band: [Places, Places];
+  /** the 10 m wind the passage met around it */
+  met_wind: MetWinds;
 }
 
 /** The 10 m wind [0.1 m/s] the passage met at places around it. */

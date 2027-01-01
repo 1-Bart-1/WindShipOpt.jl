@@ -31,14 +31,14 @@ export interface PassageFigureProps {
 /** A routed passage: the router's map around the ship, the globe, the ship and its rig, and the passage's speed panels, on one time cursor. */
 export function PassageFigure({ leg, baseline, design, field, timeline, wide, recording, cameras }: PassageFigureProps) {
   const [aspect, setAspect] = useState(1);
-  const { searches: search } = leg;
+  const { searches } = leg;
   const extent = useMemo(() => windowExtent(leg, aspect), [leg, aspect]);
   return (
-    <div className={`grid gap-3 ${wide ? `shrink-0 grow ${search ? "grid-cols-2" : "grid-rows-[auto_1fr]"}` : "shrink-0"}`}>
-      {search ? (
+    <div className={`grid gap-3 ${wide ? `shrink-0 grow ${searches ? "grid-cols-2" : "grid-rows-[auto_1fr]"}` : "shrink-0"}`}>
+      {searches ? (
         <SceneFrame title="The router near the ship" aspect={wide ? "h-full min-h-[400px]" : "h-[50svh]"} shown>
           <div className="h-full px-3 pb-2 pt-9">
-            <RouterWindow leg={leg} search={search} extent={extent} timeline={timeline} onAspect={setAspect} />
+            <RouterWindow leg={leg} search={searches} extent={extent} timeline={timeline} onAspect={setAspect} />
           </div>
         </SceneFrame>
       ) : <Missing>This run did not record how the router found the passage.</Missing>}
@@ -46,9 +46,9 @@ export function PassageFigure({ leg, baseline, design, field, timeline, wide, re
         <div className={`grid gap-3 ${wide ? "min-h-[230px] flex-1 grid-cols-2" : ""}`}>
           <SceneFrame title="The passage" aspect={wide ? "h-full" : "h-[55svh]"} shown>
             <GlobeCanvas leg={leg} baseline={baseline} rig={design.rig} field={field} timeline={timeline}
-              router={search && { search, extent }} recording={recording} cameras={cameras} />
+              router={searches && { search: searches, extent }} recording={recording} cameras={cameras} />
             <Clock timeline={timeline} />
-            <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(field)} router={Boolean(search)} />
+            <TrackLegend design={design} baseline={baseline !== undefined} winds={Boolean(field)} router={Boolean(searches)} />
           </SceneFrame>
           <SceneFrame title="Ship and rig" aspect={wide ? "h-full" : "h-[40svh]"} shown>
             <ShipViews design={design} stateOf={(hours) => stateAt(leg, hours)} firstPattern={firstPattern(leg)} timeline={timeline}
@@ -57,7 +57,7 @@ export function PassageFigure({ leg, baseline, design, field, timeline, wide, re
         </div>
         <div className="panel py-2">
           <Panels leg={leg} baseline={baseline} colour={rigColour(design.rig)} timeline={timeline} panelHeight={wide ? 44 : 80}
-            windowHours={search && WINDOW_HOURS} />
+            windowHours={searches && WINDOW_HOURS} />
         </div>
       </div>
     </div>
