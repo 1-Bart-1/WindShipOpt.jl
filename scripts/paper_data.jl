@@ -3620,20 +3620,29 @@ function recosting_bias_data()
 end
 
 """
-    recosting_gap(table, change, rig; column="cost")
+    recosting_savings(table, change, rig, kind; column="cost")
 
-Points of saving of `column` (`"cost"` or `"carbon"`) per tonne-km that routing anew gains
-`rig` over recosting at `change` in the recosting_bias.csv `table`, on each departure the
+Saving [%] of `column` (`"cost"` or `"carbon"`) per tonne-km of `rig` at `change` in the
+recosting_bias.csv `table`, `"recosted"` or `"rerouted"` by `kind`, on each departure the
 table holds both for `rig` and the ship without a rig, in its order.
 """
-function recosting_gap(table, change, rig; column="cost")
+function recosting_savings(table, change, rig, kind; column="cost")
     days(name) = rows(table, "change" => change, "rig" => name)
-    bare = Dict(table["departure"][row] => row for row in days("none"))
-    saving(row, kind) = percent_saving(table["$(column)_$kind"][row],
-        table["$(column)_$kind"][bare[table["departure"][row]]])
-    return [saving(row, "rerouted") - saving(row, "recosted")
+    values = table["$(column)_$kind"]
+    bare = Dict(table["departure"][row] => values[row] for row in days("none"))
+    return [percent_saving(values[row], bare[table["departure"][row]])
             for row in days(rig) if haskey(bare, table["departure"][row])]
 end
+
+"""
+    recosting_gap(table, change, rig; column="cost")
+
+Points of saving of `column` that routing anew gains `rig` over recosting at `change`, per
+departure of its [`recosting_savings`](@ref).
+"""
+recosting_gap(table, change, rig; column="cost") =
+    recosting_savings(table, change, rig, "rerouted"; column) .-
+    recosting_savings(table, change, rig, "recosted"; column)
 
 """
     recosting_error(table, change, relative, rig; column="cost")
