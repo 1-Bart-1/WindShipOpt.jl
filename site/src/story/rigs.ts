@@ -30,15 +30,15 @@ export const angleBin = (angle: number) => Math.min(Math.round(Math.abs(angle) /
 const hasNetForce = (passages: RoutePassages) =>
   passages.legs.every(({ columns }) => columns.net_thrust && columns.deck_wind && columns.deck_angle);
 
-/** Every sample of `legs` at which `design`'s rig pulls with the wind on deck within `DECK_WIND`, by angle bin on deck. */
+/** Every sample of `legs`, for a kite those it flies at, with the wind on deck within `DECK_WIND`, by angle bin on deck. */
 function binnedSamples(legs: Leg[], design: PassageDesign): Sample[][] {
   const bins: Sample[][] = ANGLES.map(() => []);
   for (const leg of legs) {
-    const { thrust, net_thrust, deck_wind, deck_angle, flying } = leg.columns;
-    thrust.forEach((tenths, sample) => {
+    const { net_thrust, deck_wind, deck_angle, flying } = leg.columns;
+    net_thrust!.forEach((tenths, sample) => {
       const wind = deck_wind![sample] / 10;
-      if (tenths <= 0 || Math.abs(wind - DECK_WIND.centre) > DECK_WIND.band || (design.rig === "kite" && !flying[sample])) return;
-      bins[angleBin(deck_angle![sample])].push({ leg, sample, force: net_thrust![sample] / 10, wind });
+      if (Math.abs(wind - DECK_WIND.centre) > DECK_WIND.band || (design.rig === "kite" && !flying[sample])) return;
+      bins[angleBin(deck_angle![sample])].push({ leg, sample, force: tenths / 10, wind });
     });
   }
   return bins;
@@ -54,7 +54,7 @@ const median = (values: number[]) => {
 /** One rig's force against the apparent wind angle on deck, and a recorded moment to draw it in at each angle. */
 export interface RigPolar {
   design: PassageDesign;
-  /** median net forward force of the rig with `DECK_WIND` on deck, by bin of `ANGLES` [kN]; NaN where it pulled too rarely */
+  /** median net forward force of the rig with `DECK_WIND` on deck, by bin of `ANGLES` [kN]; NaN where it met that wind too rarely */
   force: number[];
   /** the state of the rig at the sample of each bin with the strongest wind, where it has a force */
   moment: (PassageState | undefined)[];
@@ -85,3 +85,6 @@ export function rigPolars(passages: RoutePassages, designs: PassageDesign[]): Ri
 
 /** The strongest force of any rig of `polars` at any angle [kN], the scale they are drawn on; 1 where none pulled. */
 export const strongestForce = (polars: RigPolar[]) => Math.max(...polars.flatMap((polar) => polar.force.filter(Number.isFinite)), 1);
+
+/** The share of the strongest force `top` drawn for `force`: none where it holds the ship back or is missing. */
+export const drawnShare = (force: number, top: number) => (force > 0 ? force / top : 0);

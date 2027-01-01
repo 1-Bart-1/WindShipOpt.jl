@@ -18,6 +18,7 @@ class CheckNumbers(unittest.TestCase):
     def test_hand_typed_result_is_listed(self):
         self.assertEqual(hand_typed("Intro.\nThe kite saves 23\\,\\% and leads by 1.5."),
                          [(2, "23"), (2, "1.5")])
+        self.assertEqual(numbers("The kite leads by 3 in cost, on a 4pt rule."), ["3"])
 
     def test_number_in_tbd_or_colour_is_still_listed(self):
         tex = "saves \\tbd{5 to 8}\\,\\%, \\textcolor{red}{up to \\num{15000}}"

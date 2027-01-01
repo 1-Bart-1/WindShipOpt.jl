@@ -869,26 +869,44 @@ end
                        path)
 
 The [`pattern_table`](@ref) read from the disk cache file `path`, or computed and stored
-there by the one process holding the lock file beside it while the others wait for it,
-from columns kept in a directory beside it until the table is whole. A lock not refreshed
-for [`PATTERN_LOCK_AGE`](@ref), as one its process left on dying, is taken over, with the
-columns that process kept.
+there ([`store_pattern_table`](@ref)) by the one process holding the lock file beside it
+while the others wait for it. A lock not refreshed for [`PATTERN_LOCK_AGE`](@ref), as one
+its process left on dying, is taken over.
 """
 function load_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
         wind_speeds, courses, side_weights, path)
     mkpath(dirname(path))
     while !isfile(path)
         locked = trymkpidlock("$path.pid"; stale_age=PATTERN_LOCK_AGE) do
-            isfile(path) && return
-            columns = "$path.columns"
-            write_pattern_table(path, compute_pattern_table(model, max_force, assumptions,
-                wind_speeds, courses, side_weights, columns))
-            rm(columns; recursive=true)
+            isfile(path) || store_pattern_table(model, max_force, assumptions,
+                wind_speeds, courses, side_weights, path)
         end
         locked === false && sleep(2.0)
     end
     return read_pattern_table(path,
         (length(wind_speeds), length(courses), length(side_weights)))
+end
+
+"""
+    store_pattern_table(model, max_force, assumptions, wind_speeds, courses, side_weights,
+                        path)
+
+Compute the [`pattern_table`](@ref) and store it at `path`, from columns kept in the
+directory `path.columns` until the table is whole. Other processes may compute the same
+table at once, as one taking over a lock thought stale does: whichever finishes first
+removes the columns, and the others then keep its table.
+"""
+function store_pattern_table(model::KiteModel, max_force, assumptions::Assumptions,
+        wind_speeds, courses, side_weights, path)
+    columns = "$path.columns"
+    try
+        write_pattern_table(path, compute_pattern_table(model, max_force, assumptions,
+            wind_speeds, courses, side_weights, columns))
+        rm(columns; recursive=true)
+    catch
+        isfile(path) || rethrow()
+    end
+    return nothing
 end
 
 "seconds without a refresh after which a pattern table's lock file is stale"

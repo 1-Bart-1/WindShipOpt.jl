@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo, useState } from "react";
-import { bestDesigns, deckGroups, evaluated, fuelPrice, inputOrigin, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
+import { bestDesigns, deckGroups, evaluated, fuelPrices, inputOrigin, outcomes, shownRigs, type ExplorerData, type Input } from "../explorer";
 import { formatted } from "../format";
-import { differs, inputGroups, inputRange, todayInputs, type InputControl } from "../inputs";
+import { changedInputs, inputGroups, inputRange, resetInputs, todayInputs, type InputControl } from "../inputs";
 import { paperText } from "../paper";
 import { RIG_LABELS, rigColour, type PassageDesign } from "../passages/passages";
 import { Slider } from "./Explorer";
@@ -30,7 +30,7 @@ function Goals({ data }: { data: ExplorerData }) {
   const [drive, setDrive, offered] = useDrive(data);
   const [changes, setChanges] = useState<Record<string, number>>({});
   const goals = Object.keys(todayInputs(data)).filter((name) => controlOf(name));
-  const sliders = [...keyInputs, fuelPrice[drive]].filter((name) => data.inputs[name] && controlOf(name));
+  const sliders = [...keyInputs, fuelPrices[drive][0]].filter((name) => data.inputs[name] && controlOf(name));
   return (
     <div className="grid flex-1 gap-8 md:grid-cols-2">
       <figure className="space-y-3">
@@ -54,7 +54,7 @@ function Goals({ data }: { data: ExplorerData }) {
           return (
             <Slider key={name} control={control} range={inputRange(input, control)} value={changes[name] ?? input.value}
               base={input.value} onChange={(value) => setChanges({ ...changes, [name]: value })}
-              onReset={() => setChanges(Object.fromEntries(Object.entries(changes).filter(([key]) => key !== name)))} />
+              onReset={() => setChanges(resetInputs(changes, [name]))} />
           );
         })}
         <button className="button" onClick={() => document.getElementById("explorer")?.scrollIntoView({ behavior: "smooth" })}>Every input, on any ship and route →</button>
@@ -98,10 +98,9 @@ function DeckSavings({ data, changes, drive }: { data: ExplorerData; changes: Re
     return { title, savings: rigs.map((rig) => ({ rig, saving: mean(rig) })) };
   });
   const top = Math.max(...groups.flatMap((group) => group.savings.map(({ saving }) => (Number.isFinite(saving) ? saving : 0))), 1);
-  const changed = Object.entries(changes).some(([name, value]) => differs(value, data.inputs[name].value));
   return (
     <figure className="panel space-y-3">
-      <figcaption className="text-sm">Mean saving of each rig's best size over every route{changed ? ", at the inputs set below" : ", at the goals"}</figcaption>
+      <figcaption className="text-sm">Mean saving of each rig's best size over every route{changedInputs(data, changes).length ? ", at the inputs set below" : ", at the goals"}</figcaption>
       <div className="grid gap-4 lg:grid-cols-2">
         {groups.map((group) => (
           <dl key={group.title} className="space-y-1 text-sm">

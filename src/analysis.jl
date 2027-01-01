@@ -60,10 +60,12 @@ function LegTrace(table::PerformanceTable, leg::Leg, weather, departure)
         next_lat, next_lon, _, speed = leg.path[i + 1]
         course = corridor.edge_course[i, 1, STRAIGHT_ON]
         start = EdgeSample(table, weather, lat, lon, time, course, 0.0)
+        departs_aloft = leg.aloft[i] && leg.held[i] == 0
         hours = sail_edge!(points, start, route_table, weather, corridor, i, 1,
-            STRAIGHT_ON, time, searchsortedfirst(route_table.speeds, speed), leg.aloft[i])
+            STRAIGHT_ON, time, searchsortedfirst(route_table.speeds, speed), departs_aloft)
         isfinite(hours) || error("edge $i of the leg cannot be sailed at $time h")
-        flights = kite_flights(route_table, points, leg.aloft[i], leg.aloft[i + 1], prices)
+        flights = kite_flights(route_table, points, departs_aloft, leg.aloft[i + 1],
+            prices)
         for (k, point) in enumerate(points)
             flight = flights[k]
             if k == length(points) && i < edges && leg.held[i + 1] == 0

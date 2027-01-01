@@ -49,14 +49,14 @@ function draft_marker()
 end
 
 """
-    mark_fidelity(path, fidelity, steps, figures)
+    mark_fidelity(path, fidelity, steps, failed, figures)
 
 Keep the paper's draft marker at `path` true of its `figures`: a draft call drawing any of
-them sets it, a final call drawing them all clears it, and any other call of `steps` leaves
-it alone.
+them sets it, a final call drawing them all clears it, and any other call of `steps`, those
+`failed` ([`run_steps`](@ref)) not drawn, leaves it alone.
 """
-function mark_fidelity(path, fidelity, steps, figures)
-    drawn = intersect(steps, figures)
+function mark_fidelity(path, fidelity, steps, failed, figures)
+    drawn = setdiff(intersect(steps, figures), first.(failed))
     if fidelity == :final
         issetequal(drawn, figures) && write(path, "")
     elseif !isempty(drawn)
@@ -1144,7 +1144,7 @@ function step_reasons(entry, code)
         push!(reasons, "the model changed: src/, data/, setup.jl or the packages")
     others = setdiff(changed, ["model"])
     isempty(others) || push!(reasons, "its code changed: " * join(others, ", "))
-    inputs = changed_inputs(entry)
+    inputs = changed_inputs(entry, assumptions)
     isempty(inputs) || push!(reasons, "inputs changed: " * join(inputs, ", "))
     for (file, read) in sort(collect(entry["reads"]); by=first)
         now_read = try
@@ -1164,14 +1164,14 @@ function step_reasons(entry, code)
 end
 
 """
-    changed_inputs(entry)
+    changed_inputs(entry, inputs)
 
-Names of the inputs the step of run-record `entry` read at another base value than the
-assumptions now give, or that are no longer assumptions.
+Names of the inputs the step of run-record `entry` read at another base value than
+assumptions `inputs` give, or that are not among them.
 """
-changed_inputs(entry) = sort([name for (name, value) in entry["inputs"]
-                              if !haskey(assumptions.entries, Symbol(name)) ||
-                                 assumptions[Symbol(name)] != value])
+changed_inputs(entry, inputs) = sort([name for (name, value) in entry["inputs"]
+                                      if !haskey(inputs.entries, Symbol(name)) ||
+                                         inputs[Symbol(name)] != value])
 
 """
     moved_ranges(entry)

@@ -19,9 +19,6 @@ export interface Grid {
 
 /** grids.json: the grid of every route the run routes on, keyed by route name. */
 export interface GridData {
-  fidelity: string;
-  git_commit: string;
-  weather: string;
   grids: Record<string, Grid>;
 }
 

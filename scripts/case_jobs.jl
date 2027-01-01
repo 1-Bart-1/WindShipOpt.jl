@@ -15,12 +15,14 @@
 Round trips the run waits for from its jobs.
 """
 struct Request
-    "their cases, case-store directories, departures [h] and departures as units"
+    "what the jobs are handed of them ([`handed_trips`](@ref))"
     handed::NamedTuple
     "its departures not yet in a job, as indices of [`departure_case`](@ref)"
     units::Vector{Int}
     "labels of its departures that jobs gave up on ([`departure_labels`](@ref))"
     lacking::Vector{String}
+    "how each launch of the jobs that gave them up ended, by job"
+    ended::Vector{String}
     "takes nothing once every job holding its departures has ended, else the error"
     answer::Channel{Any}
 end
@@ -34,7 +36,7 @@ or left running by a stopped run.
 mutable struct BatchJob
     "path of the batch file"
     batch::String
-    "the batch's cases, directories, departures and units"
+    "what the batch file holds"
     handed::NamedTuple
     "job id, or task of [`LocalJobs`](@ref)"
     handle::Any
@@ -42,6 +44,8 @@ mutable struct BatchJob
     todo::Vector{Int}
     "launches in a row that stored none of them"
     fruitless::Int
+    "how each launch that left departures missing ended ([`how_ended`](@ref))"
+    ended::Vector{String}
     "requests waiting for its departures"
     requests::Vector{Request}
 end
@@ -141,23 +145,37 @@ Whether `count` departures go to `jobs`: there are jobs, and departures to route
 handed_out(jobs, count) = !isnothing(jobs) && count > 0
 
 """
-    write_batch(cases, directories, departures, units)
+    handed_trips(cases, directories, departures, units=1:length(cases) * length(departures))
 
-Write the departures `units` ([`departure_case`](@ref)) of the round trips of `cases` with
-their case-store `directories` over `departures`, and what a job needs of the run in use to
-store them as it would, to a batch file in the run's [`jobs_directory`](@ref) named by its
-round-trip code and a hash of the rest, unless a stopped run on the same commit and
-round-trip code wrote it already; return its path.
+What a job is handed: the departures `units` ([`departure_case`](@ref)) of the round trips
+of `cases` with their case-store `directories` over `departures`, and a hash of each case's
+directory and inputs as `trips`, which tells apart cases that share a directory.
 """
-function write_batch(cases, directories, departures, units)
+function handed_trips(cases, directories, departures,
+        units=1:(length(cases) * length(departures)))
+    inputs = [sort!([name => entry.value for (name, entry) in case.assumptions.entries];
+                  by=first) for case in cases]
+    trips = content_hash.(tuple.(directories, inputs))
+    return (; cases, directories, departures, units, trips)
+end
+
+"""
+    write_batch(handed)
+
+Write the departures `handed` ([`handed_trips`](@ref)), and what a job needs of the run in
+use to store them as it would, to a batch file in the run's [`jobs_directory`](@ref) named
+by its round-trip code and a hash of the rest, unless a stopped run wrote the same batch
+already; return its path.
+"""
+function write_batch(handed)
     run = paper_run
-    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
-        content_hash((directories, departures, units, run.record["git_commit"])), ".bin"))
-    isfile(path) && return path
     record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
         run.record)
-    serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
-        directories, departures, units))
+    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
+        content_hash((handed.trips, handed.departures, handed.units, run.only,
+            sort(collect(record); by=first))), ".bin"))
+    isfile(path) || serialize(path, (; run.directory, run.fidelity, record, run.only,
+        run.trip_model, handed...))
     return path
 end
 
@@ -193,19 +211,20 @@ end
 "index in `batch` of the case and of the departure of its `k`-th departure"
 departure_case(batch, k) = divrem(k - 1, length(batch.departures)) .+ 1
 
-"case-store directory and departure [h] of the `k`-th departure of `batch`"
+"round trip, as [`handed_trips`](@ref) names it, and departure [h] of the `k`-th departure
+of `batch`"
 function departure_key(batch, k)
     case, departure = departure_case(batch, k)
-    return batch.directories[case], batch.departures[departure]
+    return batch.trips[case], batch.departures[departure]
 end
 
 """
-    missing_departures(batch, units=batch.units)
+    missing_departures(batch)
 
 Those departures `units` of `batch` that the run in use still has to route: of a case whose
 round trip it does not find in the case store, with no entry of its own there.
 """
-missing_departures(batch, units=batch.units) = filter(units) do k
+missing_departures(batch) = filter(batch.units) do k
     case, departure = departure_case(batch, k)
     directory = batch.directories[case]
     return ismissing(stored_entry(directory, batch.cases[case])) &&
@@ -264,13 +283,13 @@ end
 Store the round trips of `cases` in `directories` over `departures` that the case store
 lacks, routed and combined by `jobs` ([`batch_trips`](@ref)), waiting only for the jobs
 holding their departures; any other task of the run may wait for its own at the same
-time. Throws an error naming the departures still missing once `retries(jobs)` launches
-in a row of a job holding them stored none.
+time. Throws an error naming the departures still missing and how their jobs ended once
+`retries(jobs)` launches in a row of a job holding them stored none.
 """
 function job_trips(jobs, cases, directories, departures)
-    handed = (; cases, directories, departures,
-              units=1:(length(cases) * length(departures)))
-    request = Request(handed, missing_departures(handed), String[], Channel{Any}(1))
+    handed = handed_trips(cases, directories, departures)
+    request = Request(handed, missing_departures(handed), String[], String[],
+        Channel{Any}(1))
     handout = jobs.handout
     @lock handout.lock begin
         push!(handout.requests, request)
@@ -331,14 +350,19 @@ function ended_jobs!(jobs)
         missed = missing_departures(job.handed)
         job.fruitless = length(missed) < length(job.todo) ? 0 : job.fruitless + 1
         job.todo = missed
-        if !isempty(missed) && job.fruitless <= retries(jobs)
-            progress("  job of ", basename(job.batch), " ended with ", length(missed),
-                " departures missing; launched again")
-            job.handle = launch(jobs, job.batch)
-            continue
-        end
-        for request in job.requests
-            append!(request.lacking, departure_labels.(Ref(job.handed), missed))
+        if !isempty(missed)
+            push!(job.ended, how_ended(jobs, job.handle))
+            progress("  ", last(job.ended), " with ", length(missed),
+                " departures missing of ", basename(job.batch))
+            if job.fruitless <= retries(jobs)
+                job.handle = launch(jobs, job.batch)
+                continue
+            end
+            for request in job.requests
+                append!(request.lacking, departure_labels.(Ref(job.handed), missed))
+                push!(request.ended,
+                    string(basename(job.batch), ": ", join(job.ended, ", ")))
+            end
         end
         filter!(other -> other !== job, handout.jobs)
     end
@@ -348,7 +372,8 @@ end
     answered_requests!(handout)
 
 Answer and drop each request of `handout` whose departures are all in jobs that ended:
-with nothing, or the error naming those of its departures still missing.
+with nothing, or the error naming those of its departures still missing and how their jobs
+ended.
 """
 function answered_requests!(handout)
     for request in handout.requests
@@ -356,7 +381,9 @@ function answered_requests!(handout)
         any(job -> any(other -> other === request, job.requests), handout.jobs) && continue
         put!(request.answer, isempty(request.lacking) ? nothing :
                              ErrorException(string("no entry in the case store for ",
-                                 length(request.lacking), " departures:\n",
+                                 length(request.lacking), " departures. Jobs that ended ",
+                                 "with departures missing:\n", join(request.ended, "\n"),
+                                 "\nDepartures missing:\n",
                                  join(sort(request.lacking), "\n"))))
     end
     filter!(request -> !isready(request.answer), handout.requests)
@@ -421,20 +448,20 @@ times.
 """
 function launched_job(jobs, packed)
     departures = first(first(packed)).handed.departures
-    cases, directories, units = Any[], String[], Int[]
+    cases, directories, trips, units = Any[], String[], String[], Int[]
     for (request, k) in packed
         case, departure = departure_case(request.handed, k)
-        directory = request.handed.directories[case]
-        if !(directory in directories)
-            push!(directories, directory)
+        trip = request.handed.trips[case]
+        if !(trip in trips)
+            push!(trips, trip)
+            push!(directories, request.handed.directories[case])
             push!(cases, request.handed.cases[case])
         end
-        push!(units, (findfirst(==(directory), directories) - 1) * length(departures) +
-                     departure)
+        push!(units, (findfirst(==(trip), trips) - 1) * length(departures) + departure)
     end
-    batch = write_batch(cases, directories, departures, units)
-    return BatchJob(batch, (; cases, directories, departures, units),
-        launch(jobs, batch), units, 0, Request[])
+    handed = handed_trips(cases, directories, departures, units)
+    batch = write_batch(handed)
+    return BatchJob(batch, handed, launch(jobs, batch), units, 0, String[], Request[])
 end
 
 """
@@ -451,8 +478,8 @@ function left_jobs(jobs)
     for (batch, handle) in zip(batches, left_running(jobs, batches))
         isnothing(handle) && continue
         handed = deserialize(batch)
-        push!(left, BatchJob(batch, (; handed.cases, handed.directories, handed.departures,
-                handed.units), handle, missing_departures(handed), 0, Request[]))
+        push!(left, BatchJob(batch, handed, handle, missing_departures(handed), 0, String[],
+            Request[]))
     end
     return left
 end
@@ -533,6 +560,22 @@ function running(::LocalJobs, tasks)
 end
 
 """
+    how_ended(jobs, id)
+
+The Slurm job `id` with the state `sacct` gives it once ended, such as `OUT_OF_MEMORY` or
+`TIMEOUT`.
+"""
+function how_ended(::SlurmJobs, id)
+    state = IOBuffer()
+    known = success(pipeline(`sacct --jobs=$id --allocations --noheader --parsable2
+        --format=State`; stdout=state))
+    return string("job ", id, " ", known ? strip(String(take!(state))) : "(state unknown)")
+end
+
+"a task of this process, which ends with departures missing only where it stops early"
+how_ended(::LocalJobs, task) = "a task ended"
+
+"""
     stalled_run_jobs(fidelity)
 
 Run jobs in a row, the one calling this included, that found the run they resume at
@@ -544,12 +587,24 @@ function stalled_run_jobs(fidelity)
     isempty(runs) && return 0
     directory, record = first(runs)
     progress = kept_results(directory, record)
-    path = joinpath(mkpath(jobs_directory(directory)), "run_jobs.toml")
+    path = stall_file(directory)
+    mkpath(dirname(path))
     before = isfile(path) ? TOML.parsefile(path) : Dict("progress" => -1, "stalled" => 0)
     stalled = progress > before["progress"] ? 0 : before["stalled"] + 1
     open(io -> TOML.print(io, Dict("progress" => progress, "stalled" => stalled)), path, "w")
     return stalled
 end
+
+"file counting the run jobs in a row that found the run in `run_directory` unmoved"
+stall_file(run_directory) = joinpath(jobs_directory(run_directory), "run_jobs.toml")
+
+"""
+    forget_stall(fidelity)
+
+Count the [`stalled_run_jobs`](@ref) of the run resumed at `fidelity` from zero again.
+"""
+forget_stall(fidelity) = foreach(
+    ((directory, _),) -> rm(stall_file(directory); force=true), resumable_runs(fidelity))
 
 """
     kept_results(directory, record)

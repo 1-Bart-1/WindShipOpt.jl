@@ -10,10 +10,10 @@ using Printf
 
 """
 Setting of `fidelities` that samples the departures of each data step's round trips, where
-it is not `departure_step`; nothing for a step sailing the same departures at every fidelity
+it is not `departure_step`; nothing for a step sailing one departure a round trip
 """
 step_departure_settings = Dict("sensitivity" => :sensitivity_departure_step,
-    "forecast_result" => nothing)
+    "forecast_result" => nothing, "recosting_bias" => nothing)
 
 "mean sizes the class study's search routes for a rig on one ship and route"
 search_sizes = 3.3
@@ -119,11 +119,13 @@ weighted_cost(costs, sample) =
 """
     step_departures(name, fidelity)
 
-Departures each round trip of data step `name` sails over at `fidelity`.
+Departures each round trip of data step `name` sails over at `fidelity`; the force limit's
+are a draft run's at either.
 """
 function step_departures(name, fidelity)
     setting = get(step_departure_settings, name, :departure_step)
     isnothing(setting) && return 1
+    name == "force_limit" && (fidelity = :draft)
     return length(paper_departures[1:getproperty(fidelities[fidelity], setting):end])
 end
 
@@ -131,7 +133,7 @@ end
     run_counts(record)
 
 For each data step of the draft run `record` with round trips: its name and its cases,
-the same at every fidelity.
+the same at every fidelity, a round trip two steps use counted in both.
 """
 run_counts(record) = [(name=step["name"], cases=step["cases"])
                       for step in record["steps"] if haskey(step, "cases")]
@@ -152,6 +154,15 @@ The core seconds per departure of each sample in `costs`, by sample name.
 cost_line(costs) = join([@sprintf("%s %.0f", key, value)
                          for (key, value) in sort(collect(costs); by=first)
                          if value isa Number && key != "threads"], ", ")
+
+"""
+    routing_cores(settings)
+
+Cores routing at once under the cluster.toml `settings`: those of every computing job, or of
+the run's own job where it is the only one.
+"""
+routing_cores(settings) = settings["jobs"] == 1 ? settings["run_cores"] :
+                          (settings["jobs"] - 1) * settings["cores"]
 
 """
     print_estimate(; box_cores=20)
@@ -185,8 +196,7 @@ function print_estimate(; box_cores=20)
                 step_hours...)
         end
         @printf("%-20s %34.0f to %5.0f\n", "total", hours...)
-        for (place, cores) in (("cluster, jobs of cluster.toml",
-                                   (settings["jobs"] - 1) * settings["cores"]),
+        for (place, cores) in (("cluster, jobs of cluster.toml", routing_cores(settings)),
             ("cluster, one job", settings["cores"]), ("$box_cores cores here", box_cores))
             @printf("  on %-32s %5.1f to %5.1f days\n", place, (hours ./ cores ./ 24)...)
         end

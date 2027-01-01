@@ -13,13 +13,10 @@ export type InputControl = {
   step: number;
   /** whether the slider keeps to a moderate change, as for a price that shifts the ship's speed */
   moderate?: boolean;
-  /** upper end [model units] for an input whose range in the paper is its value alone */
-  max?: number;
 };
 
 const control = (name: string, label: string, unit: string, step: number, scale = 1,
-  options: { moderate?: boolean; max?: number } = {}): InputControl =>
-  ({ name, label, unit, scale, step, ...options });
+  moderate = false): InputControl => ({ name, label, unit, scale, step, moderate });
 
 const percent = (name: string, label: string, step: number) => control(name, label, "%", step, 100);
 
@@ -32,7 +29,7 @@ export const moderateChange = 0.3;
  */
 export function inputRange(input: Input, control: InputControl): [number, number] {
   let low = Math.min(input.low, input.today, input.value);
-  let high = Math.max(input.high, input.today, input.value, control.max ?? -Infinity);
+  let high = Math.max(input.high, input.today, input.value);
   if (control.moderate) {
     low = Math.max(low, (1 - moderateChange) * input.value);
     high = Math.min(high, (1 + moderateChange) * input.value);
@@ -57,9 +54,9 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
   {
     title: "Fuel and carbon",
     controls: [
-      control("vlsfo_price", "VLSFO price", "USD/GJ", 0.5, 1, { moderate: true }),
-      control("e_ammonia_price", "e-ammonia price", "USD/GJ", 1, 1, { moderate: true }),
-      control("carbon_price", "Carbon price", "USD/t CO₂", 5, 1, { moderate: true }),
+      control("vlsfo_price", "VLSFO price", "USD/GJ", 0.5, 1, true),
+      control("e_ammonia_price", "e-ammonia price", "USD/GJ", 1, 1, true),
+      control("carbon_price", "Carbon price", "USD/t CO₂", 5, 1, true),
     ],
   },
   {
@@ -72,10 +69,8 @@ export const inputGroups: { title: string; controls: InputControl[] }[] = [
     ],
   },
   {
-    title: "Price and money",
+    title: "Money",
     controls: [
-      control("canopy_fabric_cost", "Canopy fabric", "EUR/m²", 1),
-      control("market_price_factor", "Market price over cost", "×", 0.05),
       percent("discount_rate", "Discount rate", 0.5),
     ],
   },

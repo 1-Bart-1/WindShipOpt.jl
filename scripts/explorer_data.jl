@@ -7,18 +7,16 @@
 
 "inputs of data/assumptions.yaml a reader of the explorer changes"
 explorer_inputs = (:vlsfo_price, :e_ammonia_price, :carbon_price, :canopy_life,
-    :canopy_fabric_cost, :canopy_cloth_price_per_weight, :tether_price, :tether_lifetime,
-    :kite_cycle_crew_cost, :kite_launch_loss_probability, :kite_out_of_service,
-    :deck_rig_out_of_service, :wing_loss_rate, :rotor_loss_rate, :market_price_factor,
-    :kite_lifetime, :wing_lifetime, :rotor_lifetime, :discount_rate, :availability)
+    :kite_launch_loss_probability, :kite_out_of_service, :deck_rig_out_of_service,
+    :discount_rate)
 
 """
     explorer_data()
 
 Every design of the [`compared_table`](@ref) of the class study with its cost per tonne-km
 and its saving against the ship without a rig on its own fuel, on e-ammonia and on VLSFO,
-recorded over [`explorer_inputs`](@ref) and the cargo value of each class on its stored
-round trips, and their [`explorer_check`](@ref): explorer.json.
+recorded over [`explorer_inputs`](@ref) on its stored round trips, and their
+[`explorer_check`](@ref): explorer.json.
 """
 function explorer_data()
     classes = ship_classes()
@@ -28,43 +26,35 @@ function explorer_data()
     cases, trips = cases[feasible], trips[feasible]
     names = sort(unique(case.class for case in cases); by=name -> classes[name].deadweight)
     recording = WindShipOpt.Recording()
-    outputs = WindShipOpt.record(recording) do
-        recorded_designs(cases, trips, names)
-    end
+    nodes = WindShipOpt.record(() -> recorded_designs(cases, trips), recording)
     document = (; fidelity=string(paper_run.fidelity),
         git_commit=paper_run.record["git_commit"],
         departures=length(sampled_departures()), weather=weather_name,
-        inputs=explorer_input_entries(classes, names),
+        inputs=NamedTuple(name => assumptions.entries[name] for name in explorer_inputs),
         classes=[explorer_class(classes[name]) for name in names],
         routes=[(; name=string(name), label=route_label(name)) for name in route_names],
-        canopy_price=(node=outputs.canopy_price - 1,
-            value=reference_canopy_price(assumptions)),
         designs=[explorer_design(case, trip, design, names)
-                 for (case, trip, design) in zip(cases, trips, outputs.designs)],
+                 for (case, trip, design) in zip(cases, trips, nodes)],
         nodes=recording.nodes, check=explorer_check(cases, trips))
     open(io -> write_json(io, document), run_file("explorer.json"), "w")
 end
 
 """
-    recorded_designs(cases, trips, class_names)
+    recorded_designs(cases, trips)
 
-Inside a recording: the node of the canopy price [USD/m^2], and for each design the nodes
-of its cost per tonne-km and its savings [%] against the ship without a rig on e-ammonia
-and on VLSFO, `nothing` where that ship cannot sail the route.
+Inside a recording: for each of `cases` on its round trip of `trips` the nodes of its cost
+per tonne-km and its savings [%] against the ship without a rig on e-ammonia and on VLSFO,
+`nothing` where that ship cannot sail the route.
 """
-function recorded_designs(cases, trips, class_names)
+function recorded_designs(cases, trips)
     inputs = WindShipOpt.recorded_inputs(assumptions, explorer_inputs)
-    classes = ship_classes()
-    cargo_values = Dict(name => WindShipOpt.recorded_input(cargo_input(name),
-                            classes[name].cargo_value) for name in class_names)
-    costs = [recorded_cost(case, trip, inputs, cargo_values[case.class])
+    costs = [changed_cost(merge(case, (; assumptions=inputs)), trip)
              for (case, trip) in zip(cases, trips)]
     bare = Dict((case.class, case.route, case.drive) => cost
                 for (case, cost) in zip(cases, costs) if case.rig == "none")
-    designs = [(cost=cost.node, ammonia_saving=saving_node(bare, case, cost, :ammonia),
-                   vlsfo_saving=saving_node(bare, case, cost, :vlsfo))
-               for (case, cost) in zip(cases, costs)]
-    return (; canopy_price=reference_canopy_price(inputs).node, designs)
+    return [(cost=cost.node, ammonia_saving=saving_node(bare, case, cost, :ammonia),
+                vlsfo_saving=saving_node(bare, case, cost, :vlsfo))
+            for (case, cost) in zip(cases, costs)]
 end
 
 """
@@ -78,53 +68,29 @@ function saving_node(bare, case, cost, drive)
     return isnothing(reference) ? nothing : percent_saving(cost, reference).node
 end
 
-"name of the recorded input of the cargo value [USD/t] of class `name`"
-cargo_input(name) = "cargo_value:" * name
-
 """
-    recorded_cost(case, trip, inputs, cargo_value)
+    check_value(entry)
 
-Cost per tonne-km [USD] of `case` on the routes of its `trip` at the recorded `inputs`,
-with the class's cargo value replaced by `cargo_value`.
+The value of the input `entry` the recording is checked at, other than its base: its high
+bound, else its value known today, else a tenth above the base.
 """
-function recorded_cost(case, trip, inputs, cargo_value)
-    ship = Ship(case.design, assumptions; case.route)
-    costs = [WindShipOpt.ShipCosts(costs.capital, costs.fixed_annual, costs.hold,
-                 cargo_value) for costs in WindShipOpt.ship_costs(ship, inputs)]
-    return recosted(ship, costs, trip, case, inputs)
+function check_value(entry)
+    (; value, high, today) = entry
+    return high != value ? high : today != value ? today : 1.1value
 end
 
 """
     explorer_check(cases, trips)
 
-Each of [`explorer_inputs`](@ref) at its high bound, with the cost per tonne-km [USD] the
-model gives each of `cases` there on its round trip of `trips`.
+Each of [`explorer_inputs`](@ref) at its [`check_value`](@ref), with the cost per tonne-km
+[USD] the model gives each of `cases` there on its round trip of `trips`.
 """
 function explorer_check(cases, trips)
-    changes = NamedTuple(name => assumptions.entries[name].high for name in explorer_inputs)
+    changes = NamedTuple(name => check_value(assumptions.entries[name])
+                         for name in explorer_inputs)
     changed = changed_assumptions(changes)
     return (; changes, costs=[changed_cost(merge(case, (; assumptions=changed)), trip)
                               for (case, trip) in zip(cases, trips)])
-end
-
-"""
-    explorer_input_entries(classes, class_names)
-
-The base, low and high values, the unit and the value known today of each of
-[`explorer_inputs`](@ref) by name, and of the cargo value of each of `class_names`, its
-range that of the input `cargo_value` in proportion.
-"""
-function explorer_input_entries(classes, class_names)
-    entries = Dict{String, Any}(string(name) => assumptions.entries[name]
-                                for name in explorer_inputs)
-    cargo = assumptions.entries[:cargo_value]
-    for name in class_names
-        value = classes[name].cargo_value
-        entries[cargo_input(name)] = Assumption(value, value * cargo.low / cargo.value,
-            value * cargo.high / cargo.value, "USD/t", "cargo value of the class", value,
-            cargo.estimate)
-    end
-    return entries
 end
 
 """

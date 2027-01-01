@@ -429,8 +429,7 @@ The geometry of the ship and rig of `case` the site draws.
 function passage_design(case)
     hull = case.ship.hull
     rig = case.ship.rig
-    common = (; case.rig, case.area, length=hull.length, beam=hull.beam, draft=hull.draft,
-        depth=assumptions[:depth_draft_ratio] * hull.draft)
+    common = (; case.rig, case.area, length=hull.length, beam=hull.beam, draft=hull.draft)
     positions(unit) = first.(WindShipOpt.unit_positions(unit, hull, assumptions))
     offsets(unit) = last.(WindShipOpt.unit_positions(unit, hull, assumptions))
     if rig isa WindShipOpt.WingRig

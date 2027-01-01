@@ -812,6 +812,10 @@ ratio.
 rigid_kite_mass(area, assumptions::Assumptions) = assumptions[:rigid_mass] *
     (area / assumptions[:rigid_reference_area])^(assumptions[:rigid_mass_exponent] / 2)
 
+"mass [kg] of a VTOL kite's electrified tether of `max_force` [N] and `length` [m]"
+rigid_tether_mass(max_force, length, assumptions::Assumptions) =
+    assumptions[:rigid_tether_mass_per_force_length] * max_force * length / 1e6
+
 "span [m] of a rigid VTOL kite of `area` [m^2]"
 rigid_span(area, assumptions::Assumptions) = sqrt(area * assumptions[:rigid_aspect_ratio])
 
@@ -827,9 +831,11 @@ function rigid_kite_model(area, assumptions::Assumptions)
     max_force = 1e3assumptions[:rigid_max_force_per_area] * area
     tether_diameter = sqrt(4max_force / (π * assumptions[:tether_stress]))
     span = rigid_span(area, assumptions)
+    tether_length = assumptions[:rigid_tether_length_ratio] * span
     mass = rigid_kite_mass(area, assumptions)
     polar = rigid_polar(assumptions)
-    model = KiteModel(area, mass, assumptions[:rigid_tether_length_ratio] * span,
+    model = KiteModel(area,
+        mass + rigid_tether_mass(max_force, tether_length, assumptions) / 2, tether_length,
         env.air_density, env.gravity, polar, 0.0, lift_angle(polar, 0.05),
         polar.angle_of_attack[argmax(polar.lift)] -
         deg2rad(assumptions[:kite_stall_margin]),

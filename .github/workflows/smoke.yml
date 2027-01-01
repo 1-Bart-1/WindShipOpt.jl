@@ -1,10 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# A smoke run of every data step through a cluster's path (bin/smoke), on the stand-in
-# weather scripts/smoke_weather.jl writes, for each push to main that changes what a run
-# runs. Its check on the commit says whether a final run may be submitted on it; no run is
-# cancelled for a later one, so every such commit gets its own.
+# A smoke run of every data step through a cluster's path and one round trip through its
+# computing jobs (bin/smoke), on the stand-in weather scripts/smoke_weather.jl writes, for
+# each push to main that changes what a run runs. Its check on the commit says whether a
+# final run may be submitted on it; no run is cancelled for a later one, so every such
+# commit gets its own.
 name: Smoke run
 on:
   push:
@@ -12,13 +13,18 @@ on:
     paths:
       - 'src/**'
       - 'scripts/**'
+      - 'data/**'
+      - 'bin/**'
+      - 'Project.toml'
+      - 'Manifest-v*.toml.default'
+      - '.github/workflows/smoke.yml'
   workflow_dispatch:
 
 jobs:
   smoke:
     name: Smoke run
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
@@ -68,7 +74,7 @@ jobs:
 
       - name: Print the end of every run job's log
         if: failure()
-        run: tail -n 300 output/slurm/*.log
+        run: tail -n 300 output/slurm/*.log output/jobs/*/*.log
 
       - name: Keep the kite pattern tables for later runs, red or green
         if: always()

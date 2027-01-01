@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bart van de Lint
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Commit } from "../Commit";
 import { figureColours, figureStyle } from "../paper";
 import type { Grid } from "../grid/grid";
 import type { NodeSearch } from "../grid/search";
 import { Panels } from "../passages/Panels";
-import { GlobeCanvas, SceneFrame, ShipViews } from "../passages/PassageView";
+import { GlobeCanvas, SceneFrame, ShipViews, useTimeline } from "../passages/PassageView";
 import { firstPattern, rigColour, rigNoun, stateAt, type Leg, type PassageDesign, type PassageIndex, type RouteWinds, type Timeline } from "../passages/passages";
 import { RouterWindow } from "../passages/RouterWindow";
 import { WINDOW_HOURS, windowExtent } from "../passages/routerView";
@@ -84,13 +84,7 @@ function TrackLegend({ design, baseline, winds, window }: { design: PassageDesig
 
 /** Days and hours since the ship left, at the cursor of `timeline`. */
 function Clock({ timeline }: { timeline: Timeline }) {
-  const [hours, setHours] = useState(timeline.hours);
-  useEffect(() => {
-    const follow = () => setHours(Math.floor(timeline.hours));
-    follow();
-    const stop = timeline.subscribe(follow);
-    return () => { stop(); };
-  }, [timeline]);
+  const hours = useTimeline(timeline, () => Math.floor(timeline.hours));
   const day = Math.floor(hours / 24);
   return <p className="absolute right-3 top-2 z-10 rounded bg-paper/80 px-1.5 font-mono text-lg">day {day}, {hours - day * 24} h</p>;
 }

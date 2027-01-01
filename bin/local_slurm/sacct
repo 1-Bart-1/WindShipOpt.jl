@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Bart van de Lint
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Slurm's sacct on this machine, for bin/smoke: how the --jobs job ended, failing for one
+# that has not.
+set -euo pipefail
+state=${LOCAL_SLURM:?set LOCAL_SLURM to the directory of the local jobs}
+for argument; do
+    case $argument in --jobs=*) cat "$state/ended/${argument#*=}" ;; esac
+done

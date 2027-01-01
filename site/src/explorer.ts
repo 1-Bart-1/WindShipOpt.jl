@@ -41,12 +41,10 @@ export type ExplorerData = {
   inputs: Record<string, Input>;
   classes: { name: string; type: string; deadweight: number }[];
   routes: { name: string; label: string }[];
-  /** recorded node of the canopy price [USD/m²], with its value the model computed */
-  canopy_price: { node: number; value: number };
   designs: Design[];
   nodes: RecordedNode[];
-  /** each recorded input at its high bound, with the cost per tonne-km [USD] the model gives each design there */
-  check: { changes: Record<string, number>; costs: number[] };
+  /** each recorded input at a value other than the paper's, with the cost per tonne-km [USD] the model gives each design there; missing in runs before it was exported */
+  check?: { changes: Record<string, number>; costs: number[] };
 };
 
 /**
@@ -73,20 +71,20 @@ export type Drive = (typeof drives)[number];
 export const pricedDrives = (data: ExplorerData) =>
   drives.filter((drive) => data.designs.some((design) => design.drive === drive));
 
-/** The input holding the price of what each drive of `drives` burns. */
-export const fuelPrice: Record<Drive, string> = { vlsfo: "vlsfo_price", ammonia: "e_ammonia_price" };
+/** The inputs holding the price of each fuel a drive of `drives` burns, its main fuel first and the pilot fuel after it. */
+export const fuelPrices: Record<Drive, string[]> = { vlsfo: ["vlsfo_price"], ammonia: ["e_ammonia_price", "vlsfo_price"] };
 
 /** The cost per tonne-km of a ship without a rig [USD], and the part of it that buys its fuel [USD]. */
 export type FuelBill = { design: Design; cost: number; fuel: number };
 
 /**
  * The fuel bill of the ship without a rig at the paper's inputs, for each ship and route `data` prices on `drive`:
- * the cost lost when the fuel is free.
+ * the cost lost when every fuel it burns is free.
  */
 export function fuelBills(data: ExplorerData, drive: Drive): FuelBill[] {
   const bare = data.designs.map((design, k) => [design, k] as const).filter(([design]) => design.rig === "none" && design.drive === drive);
   const paid = outcomes(data, evaluated(data, {}));
-  const free = outcomes(data, evaluated(data, { [fuelPrice[drive]]: 0 }));
+  const free = outcomes(data, evaluated(data, Object.fromEntries(fuelPrices[drive].map((name) => [name, 0]))));
   return bare.map(([design, k]) => ({ design, cost: paid[k].cost, fuel: paid[k].cost - free[k].cost }));
 }
 
