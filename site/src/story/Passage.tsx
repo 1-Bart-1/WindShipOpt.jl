@@ -15,7 +15,7 @@ import { Missing, Section, Switch, useInView, useMedia, useReducedMotion } from 
 export function Passage({ index }: { index?: PassageIndex | null }) {
   return (
     <Section id="passage" grows late step="One passage" title="The router steers for the wind"
-      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router guesses what arriving an hour later costs, finds the cheapest track, measures that cost along it and searches again nearby until nothing cheaper turns up. It does so from nine guesses, whose first tracks the globe shows, and keeps the cheapest passage. Each rig has the size cheapest for this ship in the paper.">
+      caption="One routed passage in the weather it met, beside the same ship without a rig, dashed. The router guesses what arriving an hour later costs, finds the cheapest track, measures that cost along it and searches again nearby until nothing cheaper turns up. It does so from nine guesses and keeps the cheapest passage. Each rig has the size cheapest for this ship in the paper.">
       {index ? <Replayed index={index} /> : <Missing>{index === null ? "This run exported no routed passages." : "Loading the passage…"}</Missing>}
     </Section>
   );

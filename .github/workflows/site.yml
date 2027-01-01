@@ -5,13 +5,15 @@ name: Site
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - site/**
       - paper/sections/numbers.tex
       - paper/figure_style.toml
       - data/assumptions.yaml
       - scripts/paper_run.py
       - .github/workflows/site.yml
+  pull_request:
+    paths: *paths
   # A run's archive reaches its release after the release is published, which no event reports.
   schedule:
     - cron: '17 4 * * *'
@@ -19,12 +21,10 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   run:
@@ -41,8 +41,8 @@ jobs:
           url="https://github.com/${{ github.repository }}/releases/download/run-$commit/$fidelity.tar.gz"
           status=$(curl -sSIL -o /dev/null -w '%{http_code}' "$url")
           if [ "$status" = 404 ]; then
-            echo "::notice::Site not deployed: the $fidelity run at $commit has no release yet."
-            echo "The site was not deployed: the $fidelity run at commit $commit," \
+            echo "::notice::Site not built: the $fidelity run at $commit has no release yet."
+            echo "The site was neither built nor deployed: the $fidelity run at commit $commit," \
               "which the paper's results name, has no release yet (\`bin/runs push\`)." \
               >> "$GITHUB_STEP_SUMMARY"
           elif [ "$status" = 200 ]; then
@@ -79,7 +79,11 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

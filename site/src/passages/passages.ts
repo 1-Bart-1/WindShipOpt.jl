@@ -3,7 +3,7 @@
 
 import { brandColour } from "../brand";
 import { figureColours } from "../paper";
-import type { LegSearch, MetWinds } from "./search";
+import type { LegSearch } from "./search";
 
 /** One rig on a passage: the ship's hull and, where carried, the rig's geometry. */
 export interface PassageDesign {
@@ -86,10 +86,8 @@ export interface Leg {
   /** fuel energy of the leg [GJ]; missing in runs before it was recorded */
   fuel_energy?: number;
   columns: LegColumns;
-  /** how the router found it; missing in runs before its searches were recorded */
-  search?: LegSearch;
-  /** the 10 m wind the passage met around it */
-  wind?: MetWinds;
+  /** how the router found it; missing in older runs, some of which hold another format under `search` */
+  searches?: LegSearch;
 }
 
 export interface RoutePassages {
