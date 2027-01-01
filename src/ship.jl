@@ -843,20 +843,27 @@ range_value(trim_range::TrimRange, position) =
     trim_range.low + position * range_step(trim_range)
 
 "tolerance on a trim variable, over the spacing of the values scanned on its range [-]"
-const TRIM_TOLERANCE = 1e-5
+const TRIM_TOLERANCE = 1e-4
 
 """
     best_on_range(objective, trim_range)
 
 Value of the trim variable of `trim_range` that minimises `objective`, and the minimum: the
-best of its scanned values, [`settled`](@ref) from there.
+best of its scanned values, refined by Brent's method between that value's neighbours.
 """
 function best_on_range(objective, trim_range::TrimRange)
-    at((place,)) = on_range(trim_range, place) ?
-                   objective(range_value(trim_range, place)) : Inf
-    output, index = findmin(place -> at((place,)), 0:(trim_range.points - 1))
-    (; position, output) = settled(TrimChoice(at, (index - 1.0,), output), 0.5)
-    return range_value(trim_range, only(position)), output
+    best, best_output = trim_range.low, Inf
+    for position in 0:(trim_range.points - 1)
+        value = range_value(trim_range, position)
+        trial = objective(value)
+        trial < best_output && ((best, best_output) = (value, trial))
+    end
+    step = range_step(trim_range)
+    (isfinite(best_output) && step > 0) || return best, best_output
+    result = Optim.optimize(objective, max(trim_range.low, best - step),
+        min(trim_range.high, best + step), Optim.Brent(); abs_tol=TRIM_TOLERANCE * step)
+    Optim.minimum(result) < best_output || return best, best_output
+    return Optim.minimizer(result), Optim.minimum(result)
 end
 
 """
@@ -890,7 +897,8 @@ end
 
 function best_trims(ship::Ship, rig, speed, wind_10m, true_angle, added_resistances)
     calm = TrimOutput(ship, rig, speed, wind_10m, true_angle, 0.0)
-    return best_trims(calm, trim_choices(rig, calm.rig_wind), added_resistances)
+    return best_trims(calm, trim_choices(rig, ship.env, wind_10m, true_angle, speed),
+        added_resistances)
 end
 
 function best_trims(calm::TrimOutput, choices, added_resistances)
@@ -910,19 +918,19 @@ trim_settings(output::TrimOutput, choices) =
     map(settings -> SettingTrim(output, settings), choices)
 
 """
-    trim_choices(rig, wind)
+    trim_choices(rig, env, wind_10m, true_angle, ship_speed)
 
-The [`RangeSetting`](@ref)s to choose the trim of `rig` from in its [`rig_wind`](@ref)
-`wind`: one for each of its [`trim_ranges`](@ref), or one pair of the kite's and the
-standing rig's for each range of the standing rig of a [`CombinedRig`](@ref).
+The [`RangeSetting`](@ref)s to choose the trim of `rig` from: one for each of its
+[`trim_ranges`](@ref), or one pair of the kite's and the standing rig's for each range of
+the standing rig of a [`CombinedRig`](@ref).
 """
-trim_choices(rig, wind) =
-    map(trim_range -> (RangeSetting(rig, trim_range),), trim_ranges(rig, wind))
+trim_choices(rig, wind...) =
+    map(trim_range -> (RangeSetting(rig, trim_range),), trim_ranges(rig, wind...))
 
-function trim_choices(rig::CombinedRig, (kite_wind, standing_wind))
-    kite = RangeSetting(rig.kite, only(trim_ranges(rig.kite, kite_wind)))
+function trim_choices(rig::CombinedRig, wind...)
+    kite = RangeSetting(rig.kite, only(trim_ranges(rig.kite, wind...)))
     return map(trim_range -> (kite, RangeSetting(rig.standing, trim_range)),
-        trim_ranges(rig.standing, standing_wind))
+        trim_ranges(rig.standing, wind...))
 end
 
 """
@@ -1005,26 +1013,19 @@ function refined(scanned::TrimChoice, near::TrimChoice)
     all(abs.(near.position .- position) .<= 1) || return refined(scanned, nothing)
     output = trim(near.position)
     isfinite(output) && output <= scanned.output || return refined(scanned, nothing)
-    return jointly_refined(settled(TrimChoice(trim, near.position, output), NEAR_STEP))
+    return settled(TrimChoice(trim, near.position, output), NEAR_STEP)
 end
 
 refined(scanned::TrimChoice{<:Any, 1}, ::Nothing) = settled(scanned, 0.5)
-refined(scanned::TrimChoice{<:Any, 2}, ::Nothing) = jointly_refined(scanned)
 
-"""
-[`TrimChoice`](@ref) `choice` on a pair of ranges refined over both at once by the
-Nelder-Mead method; one on a single range as it is.
-"""
-jointly_refined(choice::TrimChoice{<:Any, 1}) = choice
-
-function jointly_refined(choice::TrimChoice{<:Any, 2})
-    (; trim, position, output) = choice
-    isfinite(output) || return choice
+function refined(scanned::TrimChoice{<:Any, 2}, ::Nothing)
+    (; trim, position, output) = scanned
+    isfinite(output) || return scanned
     steps = [start_step(trim, position, i) for i in eachindex(position)]
     result = Optim.optimize(trim, collect(position),
         Optim.NelderMead(; initial_simplex=StepSimplexer(steps)),
         Optim.Options(; iterations=JOINT_TRIM_ITERATIONS, g_tol=JOINT_TRIM_TOLERANCE))
-    Optim.minimum(result) < output || return choice
+    Optim.minimum(result) < output || return scanned
     return TrimChoice(trim, Tuple{Float64, Float64}(Optim.minimizer(result)),
         Optim.minimum(result))
 end
@@ -1035,9 +1036,6 @@ const NEAR_STEP = 0.05
 "difference in engine output that ends a [`settled`](@ref) search, over the output [-]"
 const SETTLING_GAIN = 1e-5
 
-"most rounds over its ranges of a [`settled`](@ref) search"
-const SETTLING_ROUNDS = 200
-
 """
     settled(choice, step)
 
@@ -1046,7 +1044,7 @@ range in turn from a first `step` [spacings], until a round gains less than `SET
 """
 function settled(choice::TrimChoice, step)
     isfinite(choice.output) || return choice
-    for _ in 1:SETTLING_ROUNDS
+    for _ in 1:JOINT_TRIM_ITERATIONS
         before = choice.output
         for i in eachindex(choice.position)
             choice = settled_along(choice, step, i)
