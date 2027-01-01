@@ -20,7 +20,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  */
 export function PassageVideo({ index, figure, words, name, onClose }: {
   index: PassageIndex;
-  figure: Omit<PassageFigureProps, "timeline" | "playing" | "wide" | "recording">;
+  figure: Omit<PassageFigureProps, "timeline" | "wide" | "recording">;
   words: { title: string; caption: string };
   name: string;
   onClose: () => void;
@@ -65,7 +65,7 @@ export function PassageVideo({ index, figure, words, name, onClose }: {
               <h1 className="text-[40px] leading-[0.95]">{words.title}</h1>
               <p className="text-[17px] leading-snug">{words.caption}</p>
             </header>
-            <PassageFigure {...figure} timeline={timeline} playing wide recording />
+            <PassageFigure {...figure} timeline={timeline} wide recording />
             <Provenance index={index} />
           </div>
         </div>

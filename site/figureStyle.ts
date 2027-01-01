@@ -7,14 +7,14 @@ import { resolve } from "node:path";
 /** The paper's figure theme, whose sizes, colours and labels the site draws its figures in. */
 export const figureStylePath = resolve(import.meta.dirname, "..", "paper", "figure_style.toml");
 
-/** The tables of the figure theme the site reads: sizes [pt], colours as `#RRGGBB`, colour maps, legend labels and the scales of the router's map, each by name. */
+/** The tables of the figure theme the site reads: sizes [pt], colours as `#RRGGBB`, colour maps, legend labels and the scale of the router's map, each by name. */
 export interface FigureStyle {
   sizes: Record<string, number>;
   colours: Record<string, string>;
   colour_maps: Record<string, string[]>;
   labels: Record<string, string>;
-  /** wind [m/s] an arrow draws as long as the arrows lie apart, and the ticks of the colour bar of the excess [%] */
-  router: { arrow_wind: number; excess_ticks: number[] };
+  /** wind [m/s] an arrow draws as long as the arrows lie apart */
+  router: { arrow_wind: number };
 }
 
 /** The table `name` of the figure theme `toml`, its entries by name, an array running on over lines. */
