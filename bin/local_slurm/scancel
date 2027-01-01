@@ -9,5 +9,6 @@ for id; do
     job=$state/jobs/$id
     [ -e "$job" ] || continue
     pkill -TERM --session "$(tail -n 1 "$job")" || true
+    echo CANCELLED > "$state/ended/$id"
     rm -f "$job"
 done

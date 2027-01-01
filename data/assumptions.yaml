@@ -951,7 +951,7 @@ rigid_cycle_loss_probability:
   value: 0.0001
   unit: "-"
   source: "Development goal; @echeverri2020part1: M600 lost all four kites"
-  reason: "Goal: one kite lost in 10,000 launches and landings, not a measured rate. M600 lost all four crosswind kites in twenty crosswind flights [@echeverri2020part1, Part I, p.261]: SN2 and SN5 in hover, SN4 in a hard glide landing and SN3 in a mid-air breakup [@echeverri2020part1, Part I, pp.262-263], so three of the four at the end of a flight."
+  reason: "Goal: one kite lost in 10,000 launches and landings, not a measured rate. M600 lost all four crosswind kites in twenty crosswind flights [@echeverri2020part1, Part I, p.261]: SN2 and SN5 in hover, SN4 in a hard glide landing and SN3 in a mid-air breakup [@echeverri2020part1, Part I, pp.262-263], so three of the four at the end of a flight. Today: the prototype's losses give no rate in service, so a run at today's values keeps the goal."
 
 # --- leading-edge inflatable kite ---
 lei_aspect_ratio:
@@ -1150,9 +1150,9 @@ webbing_price:
   source: "@uncomtrade2024: value over mass of narrow woven man-made fabrics traded"
   reason: "Price a series maker pays for polyester tape and webbing: the 8.18 USD/kg at which the USA imported 31,918 t of narrow woven fabrics of man-made fibres in 2024 (HS 580632) [@uncomtrade2024]. Low: China's exports, 5.93 USD/kg; high: Germany's exports, 14.27 USD/kg."
 canopy_cloth_base_price:
-  value: 11.0
-  low: 5.2
-  high: 16.8
+  value: 11.4
+  low: 5.6
+  high: 17.2
   unit: USD/m^2
   source: "Fit to retail kite and sail cloth prices [@extremtextil_prices_2026]"
   reason: "Price of a sewn m^2 of cloth, with 15 % offcuts, at no cloth weight: least-squares line through the retail prices of polyester and nylon kite cloth and Dacron sailcloth of 29-385 g/m^2 ex VAT on 1 November 2026, with 2.9 USD/m^2 scatter [@extremtextil_prices_2026; @sailrite_dacron_prices_2026; @jonesairfoils_icarex], the bounds twice that scatter. A series maker pays canopy_cloth_series_ratio of it."
@@ -1216,7 +1216,7 @@ kite_cycle_crew_cost:
   unit: USD
   estimate: true
   source: "Authors' estimate: three crew for 1.5 h [@ilo2025wagescale]"
-  reason: "Authors' estimate of crew time per launch and landing; SkySails meant one operator to run the system [@maass2013]. Low officer and rating for 0.5 h; base officer and two ratings for 1.5 h; high officer and three ratings for 3 h at EU rates. Rates 29 and 14 USD/h per hour worked, from the crew cost here over about 3,650 worked hours per berth a year (authors' estimate, 10 h a day), split by rank with the ITF scale for 2025 [@ilo2025wagescale]."
+  reason: "Authors' estimate of crew time per launch and landing; SkySails meant one operator to run the system [@maass2013]. An officer and two ratings for 1.5 h. Rates 29 and 14 USD/h per hour worked, from the crew cost here over about 3,650 worked hours per berth a year (authors' estimate, 10 h a day), split by rank with the ITF scale for 2025 [@ilo2025wagescale]."
 kite_cycle_canopy_hours:
   value: 3.3
   unit: flight hours
@@ -1287,7 +1287,7 @@ tether_lifetime:
   high: 45000.0
   unit: flight hours
   source: "Creep laws of @humeau2018 and @bosman2013 over the routed trips"
-  reason: "Flight hours of a 12-strand SK78 tether flown at a fixed length, set by creep and its load peaks [@bosman2013; @humeau2018]. Creep damage summed by Miner's rule over the hours flown at each tension on the routed trips of the 140 m, Kamsarmax and Neo-Panamax ships at 25 °C: 10,000-12,100 h with the power law of @humeau2018 (exponent 4.43, 112 kJ/mol) anchored at 8 years at 20 % of break load and 20 °C [@dsm_sk78_mooring], 22,700-26,100 h with the time-tension-temperature diagram of @bosman2013; the base is their geometric mean, 15,100-17,800 h. Low: the power law at 30 °C with the harshest loads, 4,700-5,500 h; high: the diagram at 20 °C, 39,000-45,000 h. The swing of each figure eight, gusts and the ship's motion in a seaway shorten the creep life by 0-9 % against a steady load at its mean. Bending over the drum and sheaves at launch and landing is charged per launch from the tether bend life. Bending on the tow point disk [@skysails_patent_US11578697] wears only the 0.54 m of rope that rolls on and off it as the kite swings in elevation, in about 180 h on the 71 mm tether of the 3,200 m^2 kite; reeling in that much every 90 to 180 flight hours, at every one to five launches, moves fresh rope there and uses 50 to 100 m of spare rope over this life, 4 to 8 % of the tether, which is left out. Nearest service record: HMPE ship mooring lines, designed for 8,000 mooring hours to 75 % strength at up to 22 % of break load and retired by wear [@wilhelmsen2022]."
+  reason: "Flight hours of a 12-strand SK78 tether flown at a fixed length, set by creep and its load peaks [@bosman2013; @humeau2018]. Creep damage summed by Miner's rule over the hours flown at each tension on the routed trips of the 140 m, Kamsarmax and Neo-Panamax ships at 25 °C: 10,000-12,100 h with the power law of @humeau2018 (exponent 4.43, 112 kJ/mol) anchored at 8 years at 20 % of break load and 20 °C [@dsm_sk78_mooring], 22,700-26,100 h with the time-tension-temperature diagram of @bosman2013; the base is their geometric mean, 15,100-17,800 h. Low: the power law at 30 °C with the harshest loads, 4,700-5,500 h; high: the diagram at 20 °C, 39,000-45,000 h. The swing of each figure eight, gusts and the ship's motion in a seaway shorten the creep life by 0-9 % against a steady load at its mean. Bending over the drum and sheaves at launch and landing is left out, as it costs under 1 % of a launch. Bending on the tow point disk [@skysails_patent_US11578697] wears only the 0.54 m of rope that rolls on and off it as the kite swings in elevation, in about 180 h on the 71 mm tether of the 3,200 m^2 kite; reeling in that much every 90 to 180 flight hours, at every one to five launches, moves fresh rope there and uses 50 to 100 m of spare rope over this life, 4 to 8 % of the tether, which is left out. Nearest service record: HMPE ship mooring lines, designed for 8,000 mooring hours to 75 % strength at up to 22 % of break load and retired by wear [@wilhelmsen2022]."
 kite_controls_cost:
   value: 30000.0
   unit: USD
@@ -1351,7 +1351,7 @@ crew_cost:
   unit: USD/year
   estimate: true
   source: "Authors' estimate: mixed crew of seven on low-cost terms"
-  reason: "Authors' estimate: ~1,370 USD/day for a mixed crew of seven on low-cost terms; an all-EU crew is at the high end."
+  reason: "Authors' estimate: ~1,370 USD/day for a mixed crew of seven on low-cost terms."
 crew_cost_exponent:
   value: 0.15
   unit: "-"
@@ -1363,7 +1363,7 @@ maintenance_fraction:
   unit: 1/year
   estimate: true
   source: "Authors' estimate: hull and drive alone"
-  reason: "Authors' estimate: maintenance of the hull and drive alone at 2-5 % of ship value per year; insurance comes on top, hence the high end."
+  reason: "Authors' estimate: maintenance of the hull and drive alone at 2-5 % of ship value per year, without insurance."
 rig_maintenance_fraction:
   value: 0.02
   unit: 1/year
@@ -1378,11 +1378,25 @@ depth_draft_ratio:
   reason: "Moulded depth over draft: our ratios for the CF3850 [@damen2025cf3850], Ferus 4300 [@wagenborg2024ferus4300] and CIP3800 [@conoship2023cip3800] are 1.28, 1.26 and 1.37."
 loading_port_dues:
   value: 1.18
-  low: 0.38
+  low: 1.18
   high: 1.31
   unit: EUR/GT
   source: "@portofrotterdam2026tariffs [Annex 1]: loaded bulk carrier at Rotterdam"
-  reason: "Port dues of a loading call at Rotterdam for a loaded bulk carrier, tanker or unscheduled general cargo ship: EUR 0.314/GT, plus EUR 0.596 per tonne of cargo capped at 133.3 % of the gross tonnage, plus a sustainability part of EUR 0.067/GT before the ESI discount, 1.18 in all [@portofrotterdam2026tariffs, Annex 1, Tables 1-3 and section 1.4(A)]. The low bound stands in for a call that pays less, taking what container ships pay, 0.38 in the tariff's own examples [@portofrotterdam2026tariffs, Annex 2, Examples 2-3]; the high bound adds the waste fee of a coaster of 2,500 GT, EUR 220 plus 0.05/GT [@portofrotterdam2026tariffs, Annex 1, section 3.1]."
+  reason: "Port dues of a loading call at Rotterdam for a loaded bulk carrier, tanker or unscheduled general cargo ship: EUR 0.314/GT, plus EUR 0.596 per tonne of cargo capped at 133.3 % of the gross tonnage, plus a sustainability part of EUR 0.067/GT before the ESI discount, 1.18 in all [@portofrotterdam2026tariffs, Annex 1, Tables 1-3 and section 1.4(A)]. The high bound adds the waste fee of a coaster of 2,500 GT, EUR 220 plus 0.05/GT [@portofrotterdam2026tariffs, Annex 1, section 3.1]."
+container_port_dues:
+  value: 0.41
+  low: 0.37
+  high: 0.41
+  unit: EUR/GT
+  source: "@portofrotterdam2026tariffs [Annex 1]: container ship in deep-sea service"
+  reason: "Port dues of a loading call at Rotterdam for a container ship in scheduled deep-sea service: EUR 0.151/GT, plus EUR 0.562 per tonne of cargo capped at 35 % of the gross tonnage, plus a sustainability part of EUR 0.067/GT before the ESI discount [@portofrotterdam2026tariffs, Annex 1, Tables 1-3 and section 1.4(A)]. Low: the same in short-sea and feeder service, EUR 0.114/GT and EUR 0.432 per tonne up to 45 %."
+car_carrier_port_dues:
+  value: 0.16
+  low: 0.16
+  high: 0.24
+  unit: EUR/GT
+  source: "@portofrotterdam2026tariffs [Annex 1]: car carrier in scheduled service"
+  reason: "Port dues of a loading call at Rotterdam for a car carrier in scheduled service: EUR 0.063/GT, plus EUR 0.404 per tonne of rolling cargo, 0.057/GT for the 11,830 t on the 84,074 GT of the car carrier, plus a sustainability part of EUR 0.045/GT [@portofrotterdam2026tariffs, Annex 1, Tables 1-3]. High: the same out of scheduled service, at EUR 0.135/GT."
 discharge_port_dues:
   value: 0.1524
   low: 0.1524

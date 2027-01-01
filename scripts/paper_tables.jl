@@ -37,6 +37,16 @@ Text of `x` rounded to a whole number, halves away from zero, never "-0".
 """
 whole_number(x) = string(round(Int, x, RoundNearestTiesAway))
 
+"`value` rounded as an estimate is written, to two significant digits"
+rounded_estimate(value) = round(value; sigdigits=2)
+
+"`value` as an estimate is written: to two significant digits, both shown"
+function estimate_text(value)
+    rounded = rounded_estimate(value)
+    iszero(rounded) && return "0"
+    return @sprintf("%.*f", max(0, 1 - floor(Int, log10(abs(rounded)))), rounded)
+end
+
 "`text` with its leading hyphen set as `minus`, by default the one the axes print"
 typeset_minus(text, minus="−") = replace(text, r"^-" => minus)
 
@@ -195,7 +205,7 @@ function input_tables()
         println(io, input_header, "\n\\endfirsthead")
         println(io, "\\multicolumn{5}{@{}l}{\\cref{tab:inputs} (continued)}\\\\")
         println(io, input_header, "\n\\endhead\n\\bottomrule\n\\endfoot")
-        for (name, entry) in sort!(collect(assumptions.entries); by=first)
+        for (name, entry) in sort!(collect(branch_assumptions(:inputs).entries); by=first)
             write_input_row(io, entry, name)
         end
         println(io, "\\end{longtable}")
@@ -378,7 +388,8 @@ function development_table()
     table = read_table(data_file("sensitivity.csv"))
     ships = unique(table["ship"])
     step = data_step("sensitivity.csv", "sensitivity")
-    moved = Symbol.(union(changed_inputs(step), moved_ranges(step)))
+    moved = Symbol.(union(changed_inputs(step, branch_assumptions(:sensitivity)),
+        moved_ranges(step)))
     ragged = ">{\\raggedright\\arraybackslash}"
     write_whole(joinpath(sections, "development_table.tex")) do io
         println(io, "\\begin{longtable}{@{}", ragged, "p{2.5cm}", ragged, "p{2.6cm}rrrr",
@@ -413,10 +424,6 @@ function development_table()
         println(io, "\\end{longtable}")
     end
 end
-
-"the inputs of the development study that are development goals"
-goal_inputs = (:canopy_life, :kite_launch_loss_probability, :kite_out_of_service,
-    :deck_rig_out_of_service)
 
 """
     write_lever_row(io, table, ships, entry, moved)
@@ -453,7 +460,7 @@ function range_cell(input)
     unit = strip(assumption.unit, '"')
     estimates = latex_number.(rounded_estimate.((assumption.value, assumption.low,
         assumption.high)))
-    goal = input in goal_inputs ? "\\textsuperscript{g}" : ""
+    goal = is_goal(assumption) ? "\\textsuperscript{g}" : ""
     return string(estimates[1], goal, " (", estimates[2], "--", estimates[3], ")",
         unit == "-" ? "" : string(" ", latex_escape(unit)))
 end
@@ -537,18 +544,10 @@ Each price paid or quoted for one Flettner rotor in `data/rotor_prices.csv`: its
 on the ship (`installed`) and a rotor that folds or tilts (`retractable`), the consumer
 price index `hicp` of its year and its `source`.
 """
-function rotor_prices()
-    lines = readlines(joinpath(pkgdir(WindShipOpt), "data", "rotor_prices.csv"))
-    header = WindShipOpt.csv_fields(first(lines))
-    return map(lines[2:end]) do line
-        row = Dict(zip(header, WindShipOpt.csv_fields(line)))
-        number(name) = parse(Float64, row[name])
-        (; kind=row["kind"], year=parse(Int, row["year"]), height=number("height"),
-            diameter=number("diameter"), price=number("price"), currency=row["currency"],
-            installed=row["installed"] == "true", retractable=row["retractable"] == "true",
-            hicp=number("hicp"), source=row["source"])
-    end
-end
+rotor_prices() = [(; row..., year=Int(row.year), installed=row.installed == "true",
+                      retractable=row.retractable == "true")
+                  for row in read_rows(joinpath(pkgdir(WindShipOpt), "data",
+                      "rotor_prices.csv"))]
 
 "`price` [USD] of a [`rotor_prices`](@ref) row in today's money, from euros and by the
 price index"
@@ -642,10 +641,9 @@ of goal_sizes.csv: the [`size_limits`](@ref) of that size against its rival, the
 other rig, and where the rig stops paying and where it comes level with that rival the
 canopy life [h], the canopy price [USD/m^2] and the share out of service [-], that share
 also for all units failing together;
-for the kite its saving [%] at half the canopy life goal and at the top of the canopy
-price's range, and
-the life and price at which it passes the rig ahead; the points of saving [%] its share out
-of service costs at the goal. Raises an error where the sweeps differ in a rig's goal cost.
+for the kite its saving [%] at half the canopy life goal and the life and price at which it
+passes the rig ahead; the points of saving [%] its share out of service costs at the goal.
+Raises an error where the sweeps differ in a rig's goal cost.
 """
 function missed_goal_rows()
     sizes = read_table(data_file("goal_sizes.csv"))
@@ -726,34 +724,6 @@ crash_limit(cost, target, work, crash) =
     cost < target ? WindShipOpt.events_to_cost(cost, target, work, crash) : NaN
 
 """
-    crash_limit_rows()
-
-The [`size_limits`](@ref) on each ship of goal_sizes.csv of each rig at its cheapest size,
-best rig first at the goals, and print for the kite the saving [%] and crashes a year to
-stop paying at every size swept.
-"""
-function crash_limit_rows()
-    table = read_table(data_file("goal_sizes.csv"))
-    result = []
-    for ship in unique(table["ship"])
-        bare = bare_cost(table, ship)
-        rigs = last.(study_rigs(table))
-        cheapest = Dict(rig => cheapest_size(table, ship, rig) for rig in rigs)
-        goal = Dict(rig => table["cost"][cheapest[rig]] for rig in rigs)
-        for (; rig, rival, rival_cost) in WindShipOpt.ranked_rivals(goal)
-            push!(result, size_limits(table, cheapest[rig], bare, rival, rival_cost))
-            rig == "kite" || continue
-            swept = rows(table, "ship" => ship, "rig" => rig)
-            limits = [size_limits(table, row, bare, rival, rival_cost) for row in swept]
-            sizes = [@sprintf("%.0f m²: %.1f %%, %s/year", limit.area, limit.saving,
-                         crash_cell(first(limit.crashes))) for limit in limits]
-            println(ship, ", ", rig_label(rig), " by size: ", join(sizes, "; "))
-        end
-    end
-    return result
-end
-
-"""
     goal_margins(row)
 
 How far each limit of a [`missed_goal_rows`](@ref) row lies from its goal on the side that
@@ -771,18 +741,16 @@ end
 """
     missed_goals_table()
 
-Write the [`missed_goal_rows`](@ref) as panel (a) and the [`crash_limit_rows`](@ref) as
-panel (b) to paper/sections/missed_goals_table.tex, savings and leads shaded by their sign
-and the limits by their [`goal_margins`](@ref), and print what the text takes from them
-besides: the kite's saving at half the life goal and at the top of the canopy price's
-range, the points
-each rig's outages cost, the life and price at which the kite passes the rig ahead and the
-share at which all units failing together put a rig level with its rival.
+Write the goals' limits (a) and the crashes a year (b) of the [`missed_goal_rows`](@ref) to
+paper/sections/missed_goals_table.tex, savings and leads shaded by their sign and the limits
+by their [`goal_margins`](@ref), and print what the text takes from them besides: the kite's
+saving at half the life goal, the points each rig's outages cost, the life and price at
+which the kite passes the rig ahead and the share at which all units failing together put a
+rig level with its rival.
 """
 function missed_goals_table()
-    goal_rows, crash_rows = missed_goal_rows(), crash_limit_rows()
-    saving_scale = column_scale([getproperty.(goal_rows, :saving);
-                                 getproperty.(crash_rows, :saving)])
+    goal_rows = missed_goal_rows()
+    saving_scale = column_scale(getproperty.(goal_rows, :saving))
     lead_scale = column_scale(getproperty.(goal_rows, :lead))
     margins = goal_margins.(goal_rows)
     margin_scales = [column_scale(getindex.(margins, k)) for k in 1:6]
@@ -832,9 +800,9 @@ function missed_goals_table()
         println(io, "Ship & Rig & Size [m\\textsuperscript{2}] & Cost saving [\\%] & ",
             "Rival & One [kUSD] & pays no more & level & [h/year] \\\\")
         println(io, "\\midrule")
-        crash_scales = [column_scale(getindex.(getproperty.(crash_rows, :crashes), k))
+        crash_scales = [column_scale(getindex.(getproperty.(goal_rows, :crashes), k))
                         for k in 1:2]
-        for row in crash_rows
+        for row in goal_rows
             flight = row.rig == "kite" ? @sprintf("%.0f", row.flight_hours) : "--"
             crashes = [shaded_cell(sqrt(row.crashes[k]), sqrt(crash_scales[k]);
                            shown=row.crashes[k], format="%.2g") for k in 1:2]
@@ -962,10 +930,8 @@ end
 Source note of each ship class by name, from the class file.
 """
 function class_source_notes()
-    lines = readlines(joinpath(root, "data", "ship_classes.csv"))
-    header = WindShipOpt.csv_fields(first(lines))
-    rows = [Dict(zip(header, WindShipOpt.csv_fields(line))) for line in lines[2:end]]
-    return Dict(row["name"] => row["source"] for row in rows)
+    table = read_table(joinpath(root, "data", "ship_classes.csv"))
+    return Dict(zip(table["name"], table["source"]))
 end
 
 """
@@ -1252,16 +1218,17 @@ function payback_text(years)
     never = count(isinf, years)
     never == length(years) && return "never"
     text = value_range(filter(isfinite, years), two_digits) * " years"
-    return never == 0 ? text : "$text, and on $never classes never"
+    never == 0 && return text
+    return "$text, and on $never $(never == 1 ? "class" : "classes") never"
 end
 
 """
     median_payback(years)
 
-Median of the payback `years` over the routes, `Inf` when the median rig never pays back,
+Median of the payback `years` over the routes, `Inf` where half of them never pay back,
 `NaN` where one is unpriced.
 """
-median_payback(years) = any(isnan, years) ? NaN : sort(years)[cld(length(years), 2)]
+median_payback(years) = median(years)
 
 """
     yearly_trips(table, row, route)
@@ -1270,13 +1237,9 @@ Transport work [tonne-km] and round trips of the trip in `row` of `table`, on `r
 a year's trading hours.
 """
 function yearly_trips(table, row, route)
-    outbound, inbound = corridors(Symbol(route))
-    tonne_km = table["cargo"][row] * (outbound.track_length +
-                                      assumptions[:backhaul_fraction] *
-                                      inbound.track_length) / 1e3
-    hours = 24table["days"][row] + 48assumptions[:port_time_per_call]
-    trips = 8760assumptions[:availability] / hours
-    return tonne_km * trips, trips
+    trips = 8760assumptions[:availability] / table["hours"][row]
+    per_tonne = WindShipOpt.tonne_km_per_tonne(corridors(Symbol(route))..., assumptions)
+    return table["cargo"][row] * per_tonne * trips, trips
 end
 
 "input of each rig holding its life [years], the kite's for the kite over rotors"
@@ -1303,8 +1266,7 @@ function payback_years(table, class, drive, route, rig)
     rate = assumptions[:discount_rate]
     lifetime = assumptions[lifetime_inputs[rig]]
     charges = WindShipOpt.capital_recovery(rate, lifetime) *
-              (price - WindShipOpt.worn_part_price(ship.rig, assumptions)) +
-              WindShipOpt.rig_maintenance(ship.rig, price, assumptions)
+              (price - WindShipOpt.worn_part_price(ship.rig, assumptions))
     saving = (only(table["cost"][bare]) - table["cost"][best]) *
              first(yearly_trips(table, best, route)) + charges
     saving > rate * price || return Inf
@@ -1333,12 +1295,10 @@ end
 
 "what the fleet market of a rig sums over its cells: scale to the unit shown, name, unit"
 market_columns = (ships=(1, "Ships", ""), units=(1, "Rig units", ""),
-    area=(1e-6, "Area", "[km\\textsuperscript{2}]"), sales=(1e-9, "Sales", "[USD bn]"),
-    saved=(1e-9, "Saving", "[USD bn/yr]"), fuel=(1e-9, "Fuel", "[Mt/yr]"),
-    carbon=(1e-12, "CO\\textsubscript{2}", "[Mt/yr]"))
+    area=(1e-6, "Area", "[km\\textsuperscript{2}]"), sales=(1e-9, "Sales", "[USD bn]"))
 
-"names of the [`market_columns`](@ref)"
-market_measures = keys(market_columns)
+"what a [`cell_market`](@ref) holds"
+market_measures = (keys(market_columns)..., :saved, :fuel, :carbon)
 
 "what a rig saves a ship a year: scale to the unit shown, name, unit, text of a cell"
 type_saving_columns = (saved=(1e-3, "Cost", "[USD 1000]", two_digits),
@@ -1606,18 +1566,21 @@ function write_market_sales(markets, rigs)
     end
 end
 
+"the rigs with a [`fleet_market`](@ref) on some drive of [`cell_markets`](@ref) `markets`"
+marketed_rigs(markets) = [rig for rig in class_rigs
+    if any(market -> fleet_market(market)[rig].high.ships > 0, values(markets))]
+
 """
     write_market_types(markets)
 
-Tabular of the ships and sales of the [`fleet_market`](@ref) of each rig with a market on
-some drive over the [`cell_markets`](@ref) of each ship type in `markets`, by drive:
-market_sales_type_table.tex.
+Tabular of the ships and sales of the [`fleet_market`](@ref) of each of the
+[`marketed_rigs`](@ref) over the [`cell_markets`](@ref) of each ship type in `markets`, by
+drive: market_sales_type_table.tex.
 """
 function write_market_types(markets)
     measures = (:ships, :sales)
     types = unique(class.type for class in values(ship_classes()))
-    rigs = [rig for rig in rig_names
-            if any(market -> fleet_market(market)[rig].high.ships > 0, values(markets))]
+    rigs = marketed_rigs(markets)
     width = length(measures)
     write_whole(joinpath(sections, "market_sales_type_table.tex")) do io
         println(io, "\\begin{tabular}{@{}ll", "r"^(width * length(rigs)),
@@ -1746,9 +1709,7 @@ function force_limit_numbers_file()
         "ForceLimitLow" => @sprintf("%.2f", choice.low),
         "ForceLimitHigh" => @sprintf("%.2f", choice.high), "ForceLimitSpread" => spread]
     draft = !chosen || paper_run.fidelity != :final
-    write_whole(joinpath(sections, "force_limit_numbers.tex")) do io
-        foreach(((name, text),) -> print(io, number_macro(name, text, draft)), numbers)
-    end
+    write_numbers("force_limit_numbers.tex", numbers, draft)
 end
 
 """
@@ -1804,35 +1765,50 @@ function kept_cell(table, rig, plan)
 end
 
 """
-    forecast_ratios(table, rig, plan)
+    forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
 
-Cost of `rig` over that of the ship without a rig on `plan`, per departure of forecast table
-`table`; empty where the two cannot be paired, as a departure without a feasible round trip
-is no row of the table.
+Cost of `rig` over that of the ship without a rig on `plan`, per departure of `departures`
+of forecast table `table`.
 """
-function forecast_ratios(table, rig, plan)
-    cost(name) = table["cost"][rows(table, "rig" => name, "plan" => plan)]
-    length(cost(rig)) == length(cost("none")) || return Float64[]
-    return cost(rig) ./ cost("none")
+function forecast_ratios(table, rig, plan, departures=forecast_departures(table, rig))
+    cost(name) = Dict(table["departure"][row] => table["cost"][row]
+                      for row in rows(table, "rig" => name, "plan" => plan))
+    rigged, bare = cost(rig), cost("none")
+    return Float64[rigged[departure] / bare[departure] for departure in departures]
 end
 
 """
-    forecast_saving(table, rig, plan)
+    forecast_departures(table, rigs...)
 
-Mean over the departures of forecast table `table` of the cost saving [%] of `rig` on
-`plan` by [`forecast_ratios`](@ref), `NaN` where they are empty.
+Departures of forecast table `table` on which the ship without a rig and with each of `rigs`
+has a feasible round trip on every plan, as a departure without one is no row of the table.
 """
-forecast_saving(table, rig, plan) = 100 * (1 - mean(forecast_ratios(table, rig, plan)))
+function forecast_departures(table, rigs...)
+    held(rig, plan) = table["departure"][rows(table, "rig" => rig, "plan" => plan)]
+    return sort(intersect((held(rig, plan)
+                           for rig in ("none", rigs...), plan in unique(table["plan"]))...))
+end
+
+"""
+    forecast_saving(table, rig, plan, departures)
+
+Mean over `departures` of forecast table `table` of the cost saving [%] of `rig` on `plan`
+by [`forecast_ratios`](@ref).
+"""
+forecast_saving(table, rig, plan, departures) =
+    100 * (1 - mean(forecast_ratios(table, rig, plan, departures)))
 
 """
     forecast_lead_cell(table, plan)
 
-Mean over the departures of forecast table `table` of the kite's cost saving on `plan` less
-the rotors' [points], signed, with its [`jackknife_error`](@ref), as a LaTeX cell.
+Mean over the [`forecast_departures`](@ref) of both rigs of forecast table `table` of the
+kite's cost saving on `plan` less the rotors' [points], signed, with its
+[`jackknife_error`](@ref), as a LaTeX cell.
 """
 function forecast_lead_cell(table, plan)
-    leads = 100 .* (forecast_ratios(table, "rotors", plan) .-
-                    forecast_ratios(table, "kite", plan))
+    paired = forecast_departures(table, "rotors", "kite")
+    leads = 100 .* (forecast_ratios(table, "rotors", plan, paired) .-
+                    forecast_ratios(table, "kite", plan, paired))
     spread = jackknife_error(departures -> mean(leads[departures]), length(leads))
     return @sprintf("\\(%+d \\pm %.0f\\)", round(Int, mean(leads)), spread)
 end
@@ -1928,7 +1904,7 @@ function routing_value_numbers(table, departures)
             "RoutingFleet$(name)Low" => minimum(fleet),
             "RoutingFleet$(name)High" => maximum(fleet))
     end
-    return [[name => replace(whole_number(value), "-" => "\\ensuremath{-}")
+    return [[name => typeset_minus(whole_number(value), "\\ensuremath{-}")
              for (name, value) in savings];
         "RoutingSampled" => string(length(unique(departures["departure"])));
         "RoutingDepartures" => string(length(unique(departures["departure"][sailed])))]
@@ -1977,12 +1953,12 @@ function fuel_method_numbers()
 end
 
 """
-What each ship of [`measured_ships`](@ref) is reported to save at sea, by citation key: the
-fuel saving [%] and the fuel saved per day at sea [t].
+What each ship of [`measured_ships`](@ref) and the Beluga SkySails are reported to save at
+sea, by citation key: the fuel saving [%] and the fuel saved per day at sea [t].
 """
 measured_reports = Dict("lr2025trlady" => ("9.1", "1.9"),
     "norsepower2019pelican" => ("8.2", "--"), "gcaptain2024pyxis" => ("14", "3"),
-    "mol2024shofu" => ("5--8", "--"))
+    "mol2024shofu" => ("5--8", "--"), "verkehrsrundschau2008beluga" => ("2.5", "0.5"))
 
 """
     measured_voyage(table, source)
@@ -2047,12 +2023,13 @@ function measured_table()
                     error_text(savings), error_text(tonnes)), " & "), " \\\\")
         end
         beluga = read_table(study_file(:measured_savings, "beluga.csv"))
+        percent, per_day = measured_reports["verkehrsrundschau2008beluga"]
         for area in beluga_crossing.areas
             savings, tonnes, _ = beluga_voyage(beluga, area)
             println(io, join(("Beluga SkySails \\citep{verkehrsrundschau2008beluga}",
                     @sprintf("%.0f m VLSFO ship", beluga_crossing.length),
-                    @sprintf("kite %.0f", area), "2.5", "0.5", error_text(savings),
-                    error_text(tonnes)), " & "), " \\\\")
+                    @sprintf("kite %.0f", area), percent, per_day,
+                    error_text(savings), error_text(tonnes)), " & "), " \\\\")
         end
         println(io, "\\bottomrule\n\\end{tabular}")
     end
@@ -2071,11 +2048,6 @@ function beluga_means()
         (tonnes=mean(tonnes), share=100mean(shares))
     end
 end
-
-"`low` and `high` formatted by `format`, as one value where they print alike"
-printed_range(format, low, high) =
-    join(unique(Printf.format(Printf.Format(format), value) for value in (low, high)),
-        " to ")
 
 """
     measured_numbers_file()
@@ -2102,11 +2074,10 @@ function measured_numbers_file()
     numbers = ["CopenhagenThrustBow" => @sprintf("%.0f", bow),
         "CopenhagenThrustBeam" => @sprintf("%.0f", by_angle[102.0]),
         "CopenhagenThrustAft" => @sprintf("%.0f", by_angle[142.0]),
-        "MeasuredRotorGap" => printed_range("%.0f", extrema(rotor_gaps)...),
+        "MeasuredRotorGap" => value_range(rotor_gaps, whole_number),
         "MeasuredPyxisGap" => @sprintf("%.0f", pyxis_gap),
-        "BelugaTonnes" => printed_range("%.1f", extrema(getfield.(belugas, :tonnes))...),
-        "BelugaFlightShare" =>
-            printed_range("%.0f", extrema(getfield.(belugas, :share))...)]
+        "BelugaTonnes" => value_range(getfield.(belugas, :tonnes), one_decimal),
+        "BelugaFlightShare" => value_range(getfield.(belugas, :share), whole_number)]
     write_numbers("measured_numbers.tex", numbers, study_draft(:measured_savings))
 end
 
@@ -2116,19 +2087,17 @@ macro_word(rig) = join(uppercasefirst.(split(rig, '+')))
 "word of each drive in the names of the number macros"
 drive_words = ["vlsfo" => "Oil", "ammonia" => "Ammonia"]
 
-"word in the names of the number macros of each kind of ship, by the unit of its cargo"
-ship_kind_words = [:teu => "Container", :ceu => "CarCarrier", :tonne => "Bulk"]
-
 """
     numbers_file()
 
 Write the numbers the paper and its extended abstract state as LaTeX macros `\\Num...` to
 paper/sections/numbers.tex by [`number_macro`](@ref), the results marked at draft fidelity:
-the goals, the `highlight_limit` the paper build checks, the run the results come from
-([`step_run_words`](@ref)), the [`trailing_text`](@ref) and [`trailing_summary`](@ref) of
-the class study, and of its [`compared_table`](@ref) the
+the goals, the [`reference_size_numbers`](@ref), the `highlight_limit` the paper build
+checks, the run the results come from ([`step_run_words`](@ref)), the
+[`trailing_text`](@ref) and [`trailing_summary`](@ref) of the class study, and of its
+[`compared_table`](@ref) the
 [`kite_rotor_numbers`](@ref), [`class_range_numbers`](@ref),
-[`recommendation_numbers`](@ref), [`rig_lead_numbers`](@ref),
+[`bulk_kite_numbers`](@ref), [`rig_lead_numbers`](@ref),
 [`split_numbers`](@ref), [`payback_numbers`](@ref), [`premium_numbers`](@ref),
 [`unit_cost_numbers`](@ref), [`fleet_share_numbers`](@ref) and [`market_numbers`](@ref),
 the class study's [`margin_numbers`](@ref) over every rig, the
@@ -2142,7 +2111,7 @@ function numbers_file()
     results = ["Trailing" => trailing_text(every_cell);
                "TrailingSummary" => trailing_summary(every_cell);
                kite_rotor_numbers(classes);
-               class_range_numbers(classes); recommendation_numbers(classes);
+               class_range_numbers(classes); bulk_kite_numbers(classes);
                rig_lead_numbers(classes);
                split_numbers(classes); payback_numbers(classes);
                premium_numbers(classes); unit_cost_numbers(classes);
@@ -2152,7 +2121,7 @@ function numbers_file()
                combination_numbers()]
     draft = paper_run.fidelity != :final
     write_whole(joinpath(sections, "numbers.tex")) do io
-        for (name, text) in goal_numbers()
+        for (name, text) in [goal_numbers(); reference_size_numbers()]
             print(io, number_macro(name, text, false))
         end
         print(io, number_macro("HighlightLimit", string(highlight_limit), false))
@@ -2202,18 +2171,345 @@ function today_numbers(table)
 end
 
 """
+    reference_size_numbers()
+
+Name and text of the area [m^2] of each of the [`reference_rigs`](@ref).
+"""
+reference_size_numbers() = ["ReferenceArea" * macro_word(rig) => whole_number(area)
+                            for (rig, area) in reference_rigs]
+
+"""
     goal_numbers()
 
-Name and text of the goals the abstracts state: canopy life and the canopy price with its
-range; of the
+Name and text of the goals the abstracts state: canopy life, and the canopy price of the
+reference kite and of the kite of [`large_kite_area`](@ref); of the
 [`kite_gap_bias`](@ref); and of the `DRAFT_SPREAD` of a draft result [points].
 """
 function goal_numbers()
     return ["CanopyLifeGoal" => @sprintf("\\num{%.0f}", assumptions[:canopy_life]),
         "CanopyPrice" => estimate_text(reference_canopy_price(assumptions)),
+        "CanopyPriceLargeKite" => estimate_text(WindShipOpt.canopy_price(assumptions,
+            large_kite_area, assumptions[:kite_aspect_ratio])),
         "KiteGapBias" => @sprintf("%.1f", kite_gap_bias),
         ("DraftSpread" * uppercasefirst(string(part)) => one_decimal(spread)
          for (part, spread) in pairs(DRAFT_SPREAD))...]
+end
+
+"projected area [m^2] of the kite of the largest container ships in the canopy examples"
+large_kite_area = 16000.0
+
+"projected area [m^2] of the small single-skin kite in the single-skin example"
+small_single_skin_area = 100.0
+
+"cloth margin of the cloth check's stronger case, about what the SkySails kite's cloth held"
+strong_cloth_margin = 6.0
+
+"tether force limit per projected area [kN/m^2] of the surveyed kites [@faggiani2018]"
+survey_force_per_area = 0.45
+
+"cost [EUR] per flat m^2 of the surveyed kite's bridle [@joshi2024refeconomic, p. 7]"
+survey_bridle_cost = 8.0
+
+"`value` as a number of its own digits, as an input is written"
+input_text(value) = @sprintf("%g", value)
+
+"`value` in `\\num`, to three significant digits"
+three_digits(value) = latex_number(round(value; sigdigits=3))
+
+"`value` to two decimals"
+two_decimals(value) = @sprintf("%.2f", value)
+
+"`inputs` with as many cells as keep the cloth of a kite of mean `chord` [m] light"
+narrow_cells(inputs, chord) = with_value(inputs, :canopy_chord_cells,
+    max(inputs[:canopy_chord_cells],
+        chord * inputs[:canopy_chord_cells] / WindShipOpt.light_cloth_chord(inputs)))
+
+"""
+    worked_kite_numbers(inputs)
+
+Name and text of what the paper works out by hand at `inputs` for the reference kite of the
+[`reference_rigs`](@ref) and the kite of [`large_kite_area`](@ref): the
+[`hardware_numbers`](@ref), [`canopy_numbers`](@ref), [`cloth_check_numbers`](@ref) and
+[`survey_numbers`](@ref).
+"""
+function worked_kite_numbers(inputs)
+    area, aspect_ratio = reference_kite_shape(inputs)
+    return [hardware_numbers(inputs, area, aspect_ratio);
+        canopy_numbers(inputs, area, aspect_ratio);
+        cloth_check_numbers(inputs, area, aspect_ratio); survey_numbers(inputs)]
+end
+
+"""
+    hardware_numbers(inputs, area, aspect_ratio)
+
+Name and text at `inputs` of the terms, price and parts' shares of the hardware of a kite of
+projected `area` [m^2] and `aspect_ratio`, of its deck mass and of its tether.
+"""
+function hardware_numbers(inputs, area, aspect_ratio)
+    force = 1e3inputs[:kite_max_force_per_area] * area
+    parts = WindShipOpt.kite_price_parts(area, force, nothing, inputs)
+    masses = WindShipOpt.kite_deck_masses(area, force, inputs)
+    winch = WindShipOpt.made_cost(inputs, :winch_cost_per_mass) * masses.winch
+    share(part) = whole_number(100part / (sum(parts) - parts.installation))
+    model, _, tether_diameter = WindShipOpt.kite_model(area, aspect_ratio, inputs)
+    tether = WindShipOpt.rope_mass(tether_diameter, model.tether_length, inputs)
+    mast = inputs.entries[:launch_mast_mass_per_size]
+    return ["KiteForcePerArea" => input_text(inputs[:kite_max_force_per_area]),
+        "KiteForce" => whole_number(1e-3force), "KiteForceNewton" => three_digits(force),
+        "MarketFactor" => input_text(inputs[:market_price_factor]),
+        "InstalledFactor" => input_text(1 + inputs[:installation_fraction]),
+        "WinchCost" => input_text(inputs[:winch_cost_per_mass]),
+        "WinchMadeCost" =>
+            two_decimals(WindShipOpt.made_cost(inputs, :winch_cost_per_mass)),
+        "WinchMassPerForce" => input_text(inputs[:winch_mass_per_force]),
+        "SteelCost" => input_text(inputs[:welded_steel_cost_per_mass]),
+        "MastMassPerSize" => input_text(1e3inputs[:launch_mast_mass_per_size]),
+        "MastMassPerSizeLow" => input_text(mast.low),
+        "MastMassPerSizeHigh" => input_text(mast.high),
+        "AvionicsCost" => latex_number(inputs[:kite_avionics_cost]),
+        "DriveCostPerKilowatt" =>
+            input_text(WindShipOpt.drive_cost_per_power(inputs)),
+        "DriveCost" => input_text(1e-3WindShipOpt.drive_cost_per_power(inputs)),
+        "ControlPowerPerForce" => input_text(inputs[:control_unit_power_per_force]),
+        "ControlMassPerForce" => input_text(inputs[:control_unit_mass_per_force]),
+        "ControlsCost" => latex_number(inputs[:kite_controls_cost]),
+        "KiteHardwarePrice" => three_digits(inputs[:market_price_factor] * sum(parts)),
+        "KiteDeckMass" => whole_number(1e-3sum(masses)),
+        "KiteWinchShare" => share(winch), "KiteMastShare" => share(parts.deck - winch),
+        "KiteControlUnitShare" => share(parts.control_unit),
+        "TetherLengthRatio" => input_text(inputs[:tether_length_ratio]),
+        "KiteTetherLength" => whole_number(model.tether_length),
+        "TetherDensity" => input_text(inputs[:tether_rope_density]),
+        "TetherStress" => @sprintf("\\num{%g}", inputs[:tether_stress]),
+        "TetherPrice" => input_text(inputs[:tether_price]),
+        "KiteTetherMass" => one_decimal(1e-3tether),
+        "KiteTetherCost" => three_digits(inputs[:tether_price] * tether)]
+end
+
+"""
+    canopy_numbers(inputs, area, aspect_ratio)
+
+Name and text at `inputs` of the cloth, mass and price of the ram-air canopy of a kite of
+projected `area` [m^2] and `aspect_ratio` and of the kite of [`large_kite_area`](@ref), of
+narrower cells on the latter, and of the single-skin canopy.
+"""
+function canopy_numbers(inputs, area, aspect_ratio)
+    chord(area) = WindShipOpt.mean_chord(area, aspect_ratio)
+    light_chord = WindShipOpt.light_cloth_chord(inputs)
+    mass(area, inputs=inputs) =
+        two_decimals(WindShipOpt.Canopy(inputs, area, aspect_ratio).mass_per_area)
+    price(area, inputs=inputs) = WindShipOpt.canopy_price(inputs, area, aspect_ratio)
+    costs = WindShipOpt.canopy_cost_parts(inputs, area, aspect_ratio)
+    priced(cost) = whole_number(inputs[:market_price_factor] * cost)
+    single(area) = WindShipOpt.Canopy(inputs, area, aspect_ratio, WindShipOpt.SingleSkin())
+    large = large_kite_area
+    narrow = narrow_cells(inputs, chord(large))
+    return ["LightClothChord" => whole_number(light_chord),
+        "LightClothArea" => whole_number(rounded_estimate(aspect_ratio * light_chord^2)),
+        "ClothAreaRatio" => one_decimal(WindShipOpt.cloth_area_ratio(inputs)),
+        "ClothWeight" => input_text(inputs[:canopy_cloth_weight]),
+        "KiteCanopyMass" => mass(area),
+        "KiteLoadPathMass" => two_decimals(WindShipOpt.load_path_mass(inputs, area,
+            aspect_ratio, inputs[:kite_max_force_per_area])),
+        "KiteCanopyPrice" => whole_number(price(area)),
+        "KiteCanopyCloth" => priced(costs.cloth),
+        "KiteCanopySewing" => priced(costs.sewing),
+        "KiteCanopyLoadPath" => priced(costs.lines + costs.tapes),
+        "KiteCanopyLines" => priced(costs.lines),
+        "LargeKiteArea" => whole_number(large),
+        "LargeKiteClothWeight" =>
+            whole_number(WindShipOpt.cloth_weight(inputs, chord(large))),
+        "LargeKiteCanopyMass" => mass(large),
+        "LargeKiteCanopyPrice" => whole_number(price(large)),
+        "LargeKiteNarrowCellsMass" => mass(large, narrow),
+        "LargeKiteNarrowCellsPrice" => whole_number(price(large, narrow) - price(large)),
+        "SingleSkinLineRatio" => input_text(inputs[:single_skin_line_ratio]),
+        "SmallSingleSkinArea" => whole_number(small_single_skin_area),
+        "SmallSingleSkinMass" => two_decimals(single(small_single_skin_area).mass_per_area),
+        "KiteSingleSkinMass" => two_decimals(single(area).mass_per_area),
+        "KiteSingleSkinPrice" => priced(single(area).cost_per_area),
+        "KiteCellWidth" => one_decimal(chord(area) / inputs[:canopy_chord_cells]),
+        "LargeKiteCellWidth" => one_decimal(chord(large) / inputs[:canopy_chord_cells])]
+end
+
+"""
+    cloth_check_numbers(inputs, area, aspect_ratio)
+
+Name and text at `inputs` of the strength margin of the cloth of a kite of projected `area`
+[m^2] and `aspect_ratio`: the radius its skin bulges to, its peak tension and the margins of
+new and aged cloth, and where and how much heavier the cloth grows at
+[`strong_cloth_margin`](@ref).
+"""
+function cloth_check_numbers(inputs, area, aspect_ratio)
+    chord = WindShipOpt.mean_chord(area, aspect_ratio)
+    cell_width = chord / inputs[:canopy_chord_cells]
+    tension = WindShipOpt.skin_tension(inputs, cell_width)
+    weight = inputs[:canopy_cloth_weight]
+    strong = with_value(inputs, :canopy_cloth_margin, strong_cloth_margin)
+    strong_chord = WindShipOpt.light_cloth_chord(strong)
+    price(inputs) = WindShipOpt.canopy_price(inputs, area, aspect_ratio)
+    return ["KiteSkinRadius" => one_decimal(inputs[:canopy_skin_radius_ratio] * cell_width),
+        "KiteSkinTension" => one_decimal(1e-3tension),
+        "KiteNewClothMargin" =>
+            whole_number(inputs[:canopy_cloth_specific_strength] * weight / tension),
+        "KiteAgedClothMargin" =>
+            one_decimal(WindShipOpt.aged_strength(inputs, weight) / tension),
+        "StrongClothMargin" => input_text(strong_cloth_margin),
+        "StrongLightClothChord" => whole_number(strong_chord),
+        "StrongLightClothArea" =>
+            whole_number(rounded_estimate(aspect_ratio * strong_chord^2)),
+        "KiteStrongClothWeight" => whole_number(WindShipOpt.cloth_weight(strong, chord)),
+        "KiteStrongCanopyMass" => two_decimals(
+            WindShipOpt.Canopy(strong, area, aspect_ratio).mass_per_area),
+        "KiteStrongPriceRise" => whole_number(100(price(strong) / price(inputs) - 1))]
+end
+
+"`inputs` with the surveyed kites' [`survey_force_per_area`](@ref)"
+surveyed(inputs) = with_value(inputs, :kite_max_force_per_area, survey_force_per_area)
+
+"cost [USD/m^2] per projected m^2 of the surveyed fabric and of the surveyed bridle"
+survey_costs(inputs) = map(cost -> inputs[:usd_per_eur] *
+    WindShipOpt.SURVEY_FLAT_AREA_RATIO * cost,
+    (fabric=inputs[:canopy_fabric_cost], bridle=survey_bridle_cost))
+
+"""
+    survey_numbers(inputs)
+
+Name and text of the check of the canopy's build-up at `inputs` against the survey: the
+surveyed kite's area and force limit per area, the survey's bridle, its kite's build-up at
+the survey's stage over the survey, and the bridle over its lines as rope.
+"""
+function survey_numbers(inputs)
+    area, aspect_ratio = inputs[:canopy_survey_area], inputs[:kite_aspect_ratio]
+    sewn = with_value(surveyed(inputs), :canopy_sewing_wage_ratio, 1.0)
+    at_survey_stage = with_value(sewn, :production_unit, inputs[:survey_series_units])
+    (; fabric, bridle) = survey_costs(inputs)
+    costs = WindShipOpt.canopy_cost_parts(at_survey_stage, area, aspect_ratio)
+    return ["SurveyKiteArea" => input_text(area),
+        "SurveyForcePerArea" => input_text(survey_force_per_area),
+        "SurveyBridleCost" => whole_number(bridle),
+        "SurveyBuildUpRatio" => two_decimals(sum(costs) / (fabric + bridle)),
+        "SurveyBridleRatio" => one_decimal(bridle / costs.lines)]
+end
+
+"`change` as a whole number with its sign in maths, 0 where it rounds to zero"
+function signed_whole(change)
+    rounded = round(Int, change)
+    return iszero(rounded) ? "0" : @sprintf("\$%+d\$", rounded)
+end
+
+"cell width [m] of the SkySails kite, the narrowest cells of the canopy variants"
+skysails_cell_width = 0.5
+
+"""
+    canopy_variants(inputs, area, aspect_ratio)
+
+Name and inputs of each variant of the cells of the canopy of a kite of projected `area`
+[m^2] and `aspect_ratio` at `inputs`: the base, the ends of the range of its cells to the
+chord, cells narrow enough to keep the cloth's base weight, the SkySails kite's cells and
+no rib cloth.
+"""
+function canopy_variants(inputs, area, aspect_ratio)
+    cells = inputs.entries[:canopy_chord_cells]
+    chord = WindShipOpt.mean_chord(area, aspect_ratio)
+    with_cells(count) = with_value(inputs, :canopy_chord_cells, count)
+    return ["Base, $(input_text(cells.value)) cells to the chord" => inputs,
+        "$(input_text(cells.high)) cells to the chord" => with_cells(cells.high),
+        "$(input_text(cells.low)) cells to the chord" => with_cells(cells.low),
+        "Narrower cells, not heavier cloth" => narrow_cells(inputs, chord),
+        "Cells of \\SI{$(input_text(skysails_cell_width))}{m}, as on the SkySails kite" =>
+            with_cells(chord / skysails_cell_width),
+        "No ribs" => with_value(inputs, :canopy_rib_cloth_ratio, 0.0)]
+end
+
+"""
+    canopy_variants_tabular(inputs)
+
+LaTeX tabular of the price change and the mass of the canopy of the reference kite and of
+the kite of [`large_kite_area`](@ref) in each of the [`canopy_variants`](@ref) at `inputs`,
+the base mass with its range over the inputs it reads at their force limit.
+"""
+function canopy_variants_tabular(inputs)
+    area, aspect_ratio = reference_kite_shape(inputs)
+    areas = (area, large_kite_area)
+    price(inputs, area) = WindShipOpt.canopy_price(inputs, area, aspect_ratio)
+    mass(inputs, area) = WindShipOpt.Canopy(inputs, area, aspect_ratio).mass_per_area
+    variants = [canopy_variants(inputs, area, aspect_ratio) for area in areas]
+    return sprint() do io
+        println(io, "\\begin{tabular}{@{}lrrrr@{}}\n\\toprule")
+        println(io, " & ", join(("\\multicolumn{2}{c}{\\SI{$(whole_number(area))}{m^2}}"
+                                 for area in areas), " & "), " \\\\")
+        println(io, "\\cmidrule(lr){2-3}\\cmidrule(l){4-5}")
+        println(io, "Variant", " & Price change [USD/m\$^2\$] & Mass [kg/m\$^2\$]"^2,
+            " \\\\\n\\midrule")
+        for (row, (name, _)) in enumerate(first(variants))
+            cells = map(zip(areas, variants)) do (area, kinds)
+                variant = last(kinds[row])
+                text = two_decimals(mass(variant, area))
+                if row == 1
+                    low, high = input_extrema(inputs -> mass(inputs, area), variant;
+                        fixed=(:kite_max_force_per_area,))
+                    text *= " ($(two_decimals(low))--$(two_decimals(high)))"
+                end
+                change = price(variant, area) - price(inputs, area)
+                string(signed_whole(change), " & ", text)
+            end
+            println(io, name, " & ", join(cells, " & "), " \\\\")
+        end
+        println(io, "\\bottomrule\n\\end{tabular}")
+    end
+end
+
+"""
+    canopy_price_tabular(inputs)
+
+LaTeX tabular of the survey's canopy cost beside the [`canopy_cost_parts`](@ref), cost and
+price at `inputs` of the surveyed kite at its own force limit per area and of the reference
+kite and the kite of [`large_kite_area`](@ref).
+"""
+function canopy_price_tabular(inputs)
+    area, aspect_ratio = reference_kite_shape(inputs)
+    sizes = [(inputs[:canopy_survey_area], surveyed(inputs)), (area, inputs),
+        (large_kite_area, inputs)]
+    columns = map(sizes) do (area, sized)
+        costs = WindShipOpt.canopy_cost_parts(sized, area, aspect_ratio)
+        [costs.cloth, costs.sewing, costs.lines, costs.tapes, sum(costs),
+            inputs[:market_price_factor] * sum(costs)]
+    end
+    (; fabric, bridle) = survey_costs(inputs)
+    survey = [fabric, nothing, bridle, nothing, fabric + bridle, nothing]
+    rows = ["Cloth, \\SI{\\NumClothAreaRatio}{m^2} at its weight",
+        "Sewing and reinforcements", "Bridle lines, Dyneema", "Tapes, polyester", "Cost",
+        "Price at a market factor of \\NumMarketFactor"]
+    cell(cost) = isnothing(cost) ? "" : whole_number(cost)
+    return sprint() do io
+        println(io, "\\begin{tabular}{@{}lrrrr@{}}\n\\toprule")
+        println(io, " & Survey & ", join(("\\SI{$(whole_number(area))}{m^2}"
+                                          for (area, _) in sizes), " & "), " \\\\")
+        println(io, "\\midrule")
+        for (row, name) in enumerate(rows)
+            println(io, name, " & ", join(cell.([survey[row]; getindex.(columns, row)]),
+                " & "), " \\\\")
+        end
+        println(io, "\\bottomrule\n\\end{tabular}")
+    end
+end
+
+"""
+    worked_examples()
+
+Write the paper's worked examples at the input file's values to paper/sections: the
+[`worked_kite_numbers`](@ref) to worked_numbers.tex, the [`canopy_price_tabular`](@ref) to
+canopy_price_table.tex and the [`canopy_variants_tabular`](@ref) to
+canopy_variants_table.tex.
+"""
+function worked_examples()
+    inputs = Assumptions()
+    write_numbers("worked_numbers.tex", worked_kite_numbers(inputs), false)
+    for (name, tabular) in ("canopy_price_table.tex" => canopy_price_tabular,
+        "canopy_variants_table.tex" => canopy_variants_tabular)
+        write_whole(io -> print(io, tabular(inputs)), joinpath(sections, name))
+    end
 end
 
 "mean cost saving [%] over fleet `cells` of each rig routed on all of them, by rig"
@@ -2225,8 +2521,8 @@ fleet_savings(cells) = Dict(rig => mean(cell.savings[rig] for cell in cells)
     kite_rotor_numbers(classes)
 
 Name and text, per drive, of the median over the [`fleet_cells`](@ref) of the bulk
-carriers and tankers in the class table `classes` of the kite's cost saving as a share [%]
-of the rotors' and of the rotors' lead over the kite [points].
+carriers and tankers in the class table `classes` of the rotors' lead over the kite
+[points].
 """
 function kite_rotor_numbers(classes)
     types = [type for (word, _, kinds) in ship_types if word in ("BulkCarrier", "Tanker")
@@ -2235,11 +2531,8 @@ function kite_rotor_numbers(classes)
     numbers = Pair{String, String}[]
     for (drive, word) in drive_words
         cells = filter(cell -> ships[cell.class].type in types, fleet_cells(classes, drive))
-        kite = [cell.savings["kite"] for cell in cells]
-        rotors = [cell.savings["rotors"] for cell in cells]
-        share, lead = median(kite ./ rotors), median(rotors .- kite)
-        push!(numbers, "KiteShareBulkTanker$word" => whole_number(100share),
-            "RotorLeadBulkTanker$word" => whole_number(lead))
+        lead = median(cell.savings["rotors"] - cell.savings["kite"] for cell in cells)
+        push!(numbers, "RotorLeadBulkTanker$word" => whole_number(lead))
     end
     return numbers
 end
@@ -2291,10 +2584,10 @@ end
     fleet_share_numbers(table)
 
 Name and text, per drive of the class table `table`, of the share [%] of the yearly cost of
-carrying the fleet's cargo of each band of a rig it holds on that drive, the total of that
-cost [billion USD] and, on VLSFO, the tank-to-wake CO2 that carrying it without a rig emits
-[million t a year]; and the shares of the IMO transport work and of shipping's CO2 in the
-IMO inventory the classes' size bins carry.
+carrying the fleet's cargo that each of its [`single_rigs`](@ref) leads on, the total of
+that cost [billion USD] and, on VLSFO, the tank-to-wake CO2 that carrying it without a rig
+emits [million t a year]; and the shares of the IMO transport work and of shipping's CO2 in
+the IMO inventory the classes' size bins carry.
 """
 function fleet_share_numbers(table)
     numbers = Pair{String, String}[]
@@ -2305,12 +2598,9 @@ function fleet_share_numbers(table)
         emitted = sum(cell.work * table["carbon"][cell.bare] for cell in cells)
         push!(numbers, "FleetBill$word" => whole_number(bill / 1e9))
         drive == "vlsfo" && push!(numbers, "FleetEmitted$word" => two_digits(1e-12emitted))
-        for band in fleet_bands
-            band in class_rigs && isempty(rows(table, "drive" => drive, "rig" => band)) &&
-                continue
-            band in ("level", "none") && continue
-            push!(numbers, "FleetShare$(word)$(macro_word(band))" =>
-                whole_number(100split[band].bill / bill))
+        for (_, rig) in single_rigs(table)
+            push!(numbers, "FleetShare$(word)$(macro_word(rig))" =>
+                whole_number(100split[rig].bill / bill))
         end
     end
     _, work_share = fleet_work()
@@ -2325,15 +2615,16 @@ end
     market_numbers(table)
 
 Name and text, per drive of the class table `table`, of the [`market_range`](@ref) of the
-sales of each rig's [`fleet_market`](@ref); and of what the best rig fitted wherever one
-clearly saves saves the fleet a year: the cost [billion USD], its share [%] of the yearly
-cost of carrying the fleet's cargo and, on VLSFO, the CO2 [million t].
+sales of the [`fleet_market`](@ref) of each of the [`single_rigs`](@ref); and of what the
+best rig fitted wherever one clearly saves saves the fleet a year: the cost [billion USD],
+its share [%] of the yearly cost of carrying the fleet's cargo and, on VLSFO, the CO2
+[million t].
 """
 function market_numbers(table)
     numbers = Pair{String, String}[]
     for (drive, word) in drive_words
         market = fleet_market(cell_markets(table, drive))
-        for (_, rig) in study_rigs(table)
+        for (_, rig) in single_rigs(table)
             push!(numbers, "Market$word$(macro_word(rig))Sales" =>
                 market_range(market[rig], :sales))
         end
@@ -2349,12 +2640,13 @@ end
 """
     margin_numbers(table)
 
-Name and text, per drive of the class table `table` and per rig of its
-[`fleet_margins`](@ref) there: the rig's margin over the next best with its error
-[billion USD a year] and in tank-to-wake CO2 on VLSFO, in fuel elsewhere [million t a
-year]; what its makers sell a year there, its [`rig_markets`](@ref) entry, with the error
-of the recurring part [billion USD a year], and the share [%] that recurs; and the share
-[%] of the rigs' saving against no rig that their margins make up.
+Name and text, per drive of the class table `table` and per one of its
+[`single_rigs`](@ref) leading somewhere in its [`fleet_margins`](@ref) there: the rig's
+margin over the next best with its error [billion USD a year] and in tank-to-wake CO2 on
+VLSFO, in fuel elsewhere [million t a year]; what its makers sell a year there, its
+[`rig_markets`](@ref) entry, with the error of the recurring part [billion USD a year],
+and the share [%] that recurs; and the share [%] of the saving against no rig of every rig
+leading somewhere, the pair included, that their margins make up.
 """
 function margin_numbers(table)
     numbers = Pair{String, String}[]
@@ -2363,7 +2655,9 @@ function margin_numbers(table)
         markets = rig_markets(table, margins)
         measure, measure_word, scale = drive == "vlsfo" ?
                                        (:carbon, "Carbon", 1e-12) : (:fuel, "Fuel", 1e-9)
-        for (rig, (; own, margin, margin_error)) in margins
+        for (_, rig) in single_rigs(table)
+            haskey(margins, rig) || continue
+            (; own, margin, margin_error) = margins[rig]
             name = word * macro_word(rig)
             kept = sum(getfield(cell_margin(table, cell, rig, next), measure)
                        for (cell, next) in own)
@@ -2398,8 +2692,8 @@ end
     forecast_numbers()
 
 Name and text of the forecast result re-planned live: per rig the share of its cost saving
-kept [%] with its error by [`kept_cell`](@ref); and the
-[`forecast_lead_cell`](@ref) live and with perfect foresight.
+kept [%] with its error by [`kept_cell`](@ref); the departures on which every rig found a
+passage; and the [`forecast_lead_cell`](@ref) live and with perfect foresight.
 """
 function forecast_numbers()
     kept = read_table(data_file("forecast_result_kept.csv"))
@@ -2407,6 +2701,8 @@ function forecast_numbers()
     rigs = last.(study_rigs(result))
     return [["ForecastKept" * macro_word(rig) => kept_cell(kept, rig, "live")
              for rig in rigs];
+            "ForecastDepartures" =>
+                string(length(forecast_departures(result, rigs...)));
             "ForecastLeadLive" => forecast_lead_cell(result, "live");
             "ForecastLeadPerfect" => forecast_lead_cell(result, "false")]
 end
@@ -2431,7 +2727,7 @@ function combination_numbers()
         "CombinationLeading" => isempty(leading) ? "none" : listed(words.(leading)),
         "CombinationBestGain" => whole_points(best.gain),
         "CombinationOtherGains" =>
-            "$(whole_number(minimum(others))) to $(whole_number(maximum(others)))"]
+            isempty(others) ? "--" : value_range(others, whole_number)]
 end
 
 "rigs whose side force, leeway and loss on a weak hull the text quotes"
@@ -2484,34 +2780,18 @@ function side_force_numbers()
 end
 
 """
-    recommendation_numbers(table)
+    bulk_kite_numbers(table)
 
-Name and text, per kind of ship of `ship_kind_words` and rig of `recommendation_quotes`,
-of the [`mean_savings`](@ref) over its classes in the class table `table` of the cost [%]
-on each of its drives, and of the tank-to-wake CO2 [%] on VLSFO where it quotes the cost on
-VLSFO.
+Name and text of the [`mean_savings`](@ref) of the kite on VLSFO in cost and in tank-to-wake
+CO2 [%] over the classes of the class table `table` whose cargo is in tonnes.
 """
-function recommendation_numbers(table)
+function bulk_kite_numbers(table)
     classes = ship_classes()
-    units = Dict(kind => unit for (unit, kind) in ship_kind_words)
-    numbers = Pair{String, String}[]
-    for (kind, rig, drives) in recommendation_quotes
-        names = [name for name in class_order(table)
-                 if classes[name].cargo_unit == units[kind]]
-        name = kind * macro_word(rig)
-        for (drive, word) in filter(in(drives) ∘ first, drive_words)
-            cost, = mean_savings(table, ("cost",), names, drive, rig)
-            push!(numbers, "Saving$word$name" => whole_number(cost))
-        end
-        "vlsfo" in drives || continue
-        carbon, = mean_savings(table, ("carbon",), names, "vlsfo", rig)
-        push!(numbers, "Carbon$name" => whole_number(carbon))
-    end
-    return numbers
+    names = filter(name -> classes[name].cargo_unit == :tonne, class_order(table))
+    cost, carbon = mean_savings(table, ("cost", "carbon"), names, "vlsfo", "kite")
+    return ["SavingOilBulkKite" => whole_number(cost),
+        "CarbonBulkKite" => whole_number(carbon)]
 end
-
-"kinds of ship of `ship_kind_words`, rigs and drives whose cost saving the text quotes"
-recommendation_quotes = (("Bulk", "kite", ("vlsfo",)),)
 
 "kinds of ship the paper recommends a rig for: word in number macros, label, ship types"
 ship_types = (("Container", "Container ships", ("container",)),
@@ -2564,7 +2844,8 @@ function kite_goal_points(table, class, route, drive)
     rig = priced_kite(table["area"][row], ship_classes()[class])
     work, trips = yearly_trips(table, row, route)
     points_per_usd = 100 / (work * only(table["cost"][bare]))
-    hours = table["flight_share"][row] * 24table["days"][row] * trips
+    hours = trips * (table["flight_share"][row] * 24table["days"][row] +
+                     table["launches"][row] * assumptions[:kite_cycle_canopy_hours])
     return (canopy=first(WindShipOpt.consumable_costs(rig, assumptions)) * hours *
                    points_per_usd,
         crash=WindShipOpt.crash_cost(rig, assumptions) * points_per_usd)
@@ -2654,10 +2935,23 @@ rig_subjects = Dict("kite" => ("the kite", "leads"), "wings" => ("the wing sails
     "vtol" => ("the VTOL kite", "leads"), "lei" => ("the LEI kite", "leads"),
     pair_rig => ("the kite and rotors", "lead"))
 
-"why each rig the Results explain trails the others where it leads nowhere"
-trailing_reasons = Dict("wings" => "a square metre of wing sail pulls about a fifth as \
+"""
+    trailing_reasons()
+
+Why each rig the Results explain trails the others where it leads nowhere, by rig, at the
+inputs in use.
+"""
+trailing_reasons() = Dict("wings" => "a square metre of wing sail pulls about a fifth as \
         hard as one of rotor, so on the deck they can take they save less fuel\
         \\inpaper{ (\\cref{sec:res_forces})}",
+    "suction" => "a suction sail's highest lift coefficient, \
+        \\given{$(assumptions[:suction_max_lift_coefficient])}, is about half a rotor's, \
+        so a square metre of it pulls half to two thirds as hard as one of rotor, and its \
+        fan takes back part of what that saves\\inpaper{ (\\cref{sec:deck_rigs})}",
+    "vtol" => "its wing weighs many times a soft kite of its area and grows heavier with \
+        its span to the power \\given{$(assumptions[:rigid_mass_exponent])}, so its best \
+        size is far smaller than the ram-air kite's and pulls far less\
+        \\inpaper{ (\\cref{sec:rigid_kite})}",
     "lei" => "its tubes' mass grows with \$A^{3/2}\$, so it is heavier and pulls less per \
         square metre than the ram-air kite at every size, the more so the larger it grows\
         \\inpaper{ (\\cref{sec:lei_kite})}")
@@ -2686,14 +2980,15 @@ trailing rig without one.
 function trailing_text(cells)
     trailing = trailing_rigs(cells)
     isempty(trailing) && return "Every rig leads, or is level with the leader, somewhere."
+    reasons = trailing_reasons()
     sentences = map(trailing) do (; rig, saving, gap)
         subject, verb = rig_subjects[rig]
-        haskey(trailing_reasons, rig) ||
+        haskey(reasons, rig) ||
             error("no reason in `trailing_reasons` why $subject trail the others")
         saves, comes = endswith(verb, "s") ? ("saves", "comes") : ("save", "come")
         return "$(uppercasefirst(subject)) $saves at most $(whole_number(saving))\\,\\% \
                 of the cost and $comes no closer to the best rig than \
-                $(whole_points(gap)): $(trailing_reasons[rig])."
+                $(whole_points(gap)): $(reasons[rig])."
     end
     return join(sentences, " ")
 end
@@ -2778,7 +3073,7 @@ end
     verdict_key(row)
 
 What a rig lead `row` says, margin aside: its verdict, with the best rig and its rival
-where one leads, and the two in the order of `rig_names` where they are level.
+where one leads, and the two in the order of `class_rigs` where they are level.
 """
 function verdict_key(row)
     row.verdict == "none" && return (row.verdict,)
@@ -2786,7 +3081,7 @@ function verdict_key(row)
     return (row.verdict, rig_pair(row)...)
 end
 
-"the best rig of a [`rig_lead`](@ref) `lead` and its rival, in the order of `rig_names`"
+"the best rig of a [`rig_lead`](@ref) `lead` and its rival, in the order of `class_rigs`"
 rig_pair(lead) = sort([lead.rig, lead.rival]; by=rig -> findfirst(==(rig), class_rigs))
 
 """
@@ -2836,7 +3131,7 @@ rig_short_names = Dict("kite" => "kite", "wings" => "wing sails", "rotors" => "r
     advice(lead; short=false)
 
 Rig to use by a [`rig_lead`](@ref) `lead`: the rig that leads, either of two level, in
-the order of `rig_names`, or no rig; `short` names a rig without its article and two level
+the order of `class_rigs`, or no rig; `short` names a rig without its article and two level
 without "either".
 """
 function advice(lead; short=false)
@@ -2955,7 +3250,7 @@ function highlight_text(rows, drive)
     counts = ["$(advice(first(held); short=true)) on $(length(held))" for held in groups]
     counts[1] *= length(first(groups)) == 1 ? " ship type" : " ship types"
     best = Set(rig for row in own if row.verdict != "none" for rig in advised_rigs(row))
-    options = [rig_short_names[rig] for rig in rig_names if rig in best]
+    options = [rig_short_names[rig] for rig in class_rigs if rig in best]
     any(row -> row.verdict == "none", own) && push!(options, "none")
     sentences = [advice_text(own), "On $fuel: $(fuel_advice_text(own; short=true)).",
         "On $fuel: $(join(counts, ", ")).",
@@ -3009,7 +3304,7 @@ function premium_numbers(table)
             "rig" => "none")
         (isempty(fossil) || isempty(bare)) && continue
         rigged = filter(!isnothing, [cheapest_row(table, class, route, "ammonia", rig)
-                                     for rig in rig_names])
+                                     for rig in class_rigs])
         reference = only(table["cost"][fossil])
         push!(without, -percent_saving(only(table["cost"][bare]), reference))
         push!(with, -percent_saving(minimum(table["cost"][rigged]), reference))
@@ -3099,14 +3394,12 @@ function tank_gaps(hull)
 end
 
 """
-    tank_gap_text(hull)
+    gap_range(gaps)
 
-Range of the [`tank_gaps`](@ref) of the towing-tank model `hull` [%], signed, in LaTeX, to
-whole per cent and to a tenth below one.
+Range of `gaps` [%], signed, in LaTeX, to whole per cent and to a tenth below one.
 """
-tank_gap_text(hull) =
-    join(unique(@sprintf("\\(%+.*f\\)", abs(gap) < 1 ? 1 : 0, gap)
-                for gap in extrema(tank_gaps(hull))), " to ")
+gap_range(gaps) = join(unique(@sprintf("\\(%+.*f\\)", abs(gap) < 1 ? 1 : 0, gap)
+                              for gap in extrema(gaps)), " to ")
 
 "design load [kN] of each SkySails kite of data/kite_masses.csv"
 skysails_forces = ("SkySails 160 kN" => 160.0, "SkySails 320 kN" => 320.0)
@@ -3151,12 +3444,76 @@ function skysails_mass_numbers()
 end
 
 """
+    wing_mass_gaps()
+
+Our mass, by the size law of wing sails, over the built one less one [%] of each wing sail
+of data/deck_unit_masses.csv.
+"""
+function wing_mass_gaps()
+    built = read_rows(joinpath(pkgdir(WindShipOpt), "data", "deck_unit_masses.csv"))
+    mass_per_area(height) = assumptions[:wing_mass_per_area] *
+                            max(height / assumptions[:wing_reference_height], 1.0)^
+                            (assumptions[:wing_mass_exponent] - 2)
+    return [100(mass_per_area(wing.height) * wing.height * wing.width / wing.mass - 1)
+            for wing in built if wing.unit == "wing"]
+end
+
+"""
+flat `area` [m^2], retail `price` without VAT [USD] of a series sport kite
+[@varuste2026soul21] and the gross `margin` of US specialty retail [@damodaran2026margins]
+"""
+sport_kite = (area=21.0, price=2390.0, margin=0.42)
+
+"""
+least and most projected area [m^2] and price [USD] of a parafoil bought with its guidance
+unit [@army2014ma7804; @army2016ma7804]
+"""
+guided_parafoil = (areas=(265.0, 337.0), prices=(85e3, 95e3))
+
+"price [USD] of our ram-air canopy of projected `area` [m^2]"
+canopy_total(area) =
+    area * WindShipOpt.canopy_price(assumptions, area, assumptions[:kite_aspect_ratio])
+
+"our canopy's price over that of the [`sport_kite`](@ref) at its maker less one [%]"
+function sport_kite_gap()
+    ours = canopy_total(sport_kite.area / assumptions[:canopy_flat_area_ratio])
+    return 100(ours / (sport_kite.price * (1 - sport_kite.margin)) - 1)
+end
+
+"""
+    parafoil_gaps()
+
+Price of our canopy with its control unit over that of the [`guided_parafoil`](@ref) less
+one [%], at each of its areas and prices.
+"""
+function parafoil_gaps()
+    function price(area)
+        force = 1e3assumptions[:kite_max_force_per_area] * area
+        return canopy_total(area) + assumptions[:market_price_factor] *
+                                    WindShipOpt.control_unit_cost(force, assumptions)
+    end
+    return [100(price(area) / paid - 1)
+            for area in guided_parafoil.areas for paid in guided_parafoil.prices]
+end
+
+"""
+    built_rig_numbers()
+
+Name and text of the ranges of the [`wing_mass_gaps`](@ref), the [`sport_kite_gap`](@ref)
+and the [`parafoil_gaps`](@ref).
+"""
+built_rig_numbers() = ["WingMassGap" => gap_range(wing_mass_gaps()),
+    "SportKitePriceGap" => gap_range(sport_kite_gap()),
+    "ParafoilPriceGap" => gap_range(parafoil_gaps())]
+
+"""
     validation_numbers_file()
 
 Write to paper/sections/validation_numbers.tex the ranges over the [`buoys`](@ref) of
 ERA5's shortfall in mean wind [m/s], mean square wind and strong wind [%], its largest bias
 in mean wave height [m] and its shortfall in high waves [%], the range of
-[`tank_gaps`](@ref) of each towing-tank model and the [`skysails_mass_numbers`](@ref).
+[`tank_gaps`](@ref) of each towing-tank model, the [`skysails_mass_numbers`](@ref) and the
+[`built_rig_numbers`](@ref).
 """
 function validation_numbers_file()
     statistics = map(buoys) do (station, lat, lon, anemometer)
@@ -3166,18 +3523,19 @@ function validation_numbers_file()
     end
     wave_bias = maximum(abs(row.wave.bias) for row in statistics)
     numbers = [
-        "EraWindBias" => printed_range("%.1f", buoy_shortfall(statistics, :wind, :bias)...),
+        "EraWindBias" => value_range(buoy_shortfall(statistics, :wind, :bias), one_decimal),
         "EraWindSquare" =>
-            printed_range("%.0f", buoy_shortfall(statistics, :wind, :square_bias)...),
+            value_range(buoy_shortfall(statistics, :wind, :square_bias), whole_number),
         "EraStrongWind" =>
-            printed_range("%.0f", buoy_shortfall(statistics, :wind, :strong_bias)...),
+            value_range(buoy_shortfall(statistics, :wind, :strong_bias), whole_number),
         "EraWaveBias" => @sprintf("%.2f", wave_bias),
         "EraHighWaves" =>
-            printed_range("%.0f", buoy_shortfall(statistics, :wave, :strong_bias)...),
-        "TankGapKcs" => tank_gap_text("KCS"),
-        "TankGapTanker" => tank_gap_text("Panamax tanker"),
-        "TankGapJbc" => tank_gap_text("Japan Bulk Carrier")]
-    write_numbers("validation_numbers.tex", [numbers; skysails_mass_numbers()], false)
+            value_range(buoy_shortfall(statistics, :wave, :strong_bias), whole_number),
+        "TankGapKcs" => gap_range(tank_gaps("KCS")),
+        "TankGapTanker" => gap_range(tank_gaps("Panamax tanker")),
+        "TankGapJbc" => gap_range(tank_gaps("Japan Bulk Carrier"))]
+    write_numbers("validation_numbers.tex",
+        [numbers; skysails_mass_numbers(); built_rig_numbers()], false)
 end
 
 """
@@ -3225,6 +3583,9 @@ function evidence_rows()
     end
 end
 
+"whether the assumption `entry` is a development goal"
+is_goal(entry) = startswith(entry.source, "Development goal")
+
 """
     evidence_kind(input)
 
@@ -3234,7 +3595,7 @@ without a check.
 """
 function evidence_kind(input)
     entry = assumptions.entries[input]
-    startswith(entry.source, "Development goal") && return "goal"
+    is_goal(entry) && return "goal"
     entry.estimate && return "estimate"
     error("$input stands in data/checks.csv without a check, but is no goal or estimate")
 end
@@ -3242,11 +3603,13 @@ end
 """
     used_unit_sizes(classes, rig)
 
-Area per unit [m^2] of `rig` in each design of the classes.csv `classes` the results use;
-empty where the run has none.
+Area per unit [m^2] of `rig` in the design the results use of each class, route and drive of
+the classes.csv `classes`, the cheapest; empty where the run has none.
 """
 function used_unit_sizes(classes, rig)
-    picked = rows(classes, "rig" => rig)
+    cases = unique(zip(classes["class"], classes["route"], classes["drive"]))
+    picked = Int[row for row in (cheapest_row(classes, case..., rig) for case in cases)
+                 if !isnothing(row)]
     return classes["area"][picked] ./ max.(classes["units"][picked], 1)
 end
 
@@ -3322,7 +3685,7 @@ end
 """
     design_premium_numbers(designs)
 
-Name and text of the [`whole_range`](@ref) over the ship lengths of designs.csv `designs`,
+Name and text of the [`value_range`](@ref) over the ship lengths of designs.csv `designs`,
 on the route to Guadeloupe, of how much more [%] the e-ammonia ship costs than the same
 ship on VLSFO without a rig, and of how much more it costs with the better of kite and
 rotors, at the lengths where both were run.
@@ -3331,20 +3694,9 @@ function design_premium_numbers(designs)
     lengths = sort(unique(designs["length"]))
     premium(column) = [fuel_premium(designs, "ammonia", length, column)
                        for length in lengths]
-    return ["DesignPremium" => whole_range(premium(nothing)),
-        "DesignPremiumBestRig" => whole_range(min.(premium("kite_area"),
-            premium("rotor_area")))]
-end
-
-"""
-    whole_range(values)
-
-Lowest to highest of the finite `values` in whole numbers, `"<low> to <high>"`, or the one
-number where both round alike.
-"""
-function whole_range(values)
-    low, high = whole_number.(extrema(filter(isfinite, values)))
-    return low == high ? low : "$low to $high"
+    range(premiums) = value_range(filter(isfinite, premiums), whole_number)
+    return ["DesignPremium" => range(premium(nothing)), "DesignPremiumBestRig" =>
+        range(min.(premium("kite_area"), premium("rotor_area")))]
 end
 
 "mean rows of `table` for `ship` with kite and `sea` setting, cost saving per tonne-km [%]"
@@ -3362,27 +3714,42 @@ sea_effect_rows(table, ship, route, rig, sea) =
                  table["rig"][i] == rig && table["sea"][i] == sea, eachindex(table["ship"]))
 
 """
-    recosting_numbers_file()
+    recosting_numbers(table)
 
-Write to paper/sections/recosting_numbers.tex, from the recosting bias step, the largest
-mean points of cost saving routing anew gained a rig over recosting at the measured end of
-a recosted input, the largest spread of that gain over the departures as a standard
-deviation, the departures, and the kite's error scaled to the shortest canopy life of the
-missed-goal sweep on the 140 m ship.
+Name and text from the recosting_bias.csv `table`: the largest mean points of cost saving
+routing anew gained a rig over recosting at the measured end of a recosted input, the
+largest spread of that gain over the departures as a standard deviation, and the
+departures; the highest canopy price [USD/m^2] and the kite's mean cost saving [%] there,
+routed anew and recosted; and the shortest canopy life [h] of the missed-goal sweep with the
+kite's error there, that of the canopy price that costs as much per flight hour.
 """
-function recosting_numbers_file()
-    table = read_table(data_file("recosting_bias.csv"))
+function recosting_numbers(table)
     gaps = [recosting_gap(table, change, rig)
             for change in setdiff(unique(table["change"]), ["base"])
             for rig in setdiff(unique(table["rig"]), ["none"])]
     filter!(!isempty, gaps)
-    shortest = first(canopy_lives) / assumptions[:canopy_life] - 1
-    numbers = ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
+    shortest = first(canopy_lives)
+    hourly_rise = assumptions[:canopy_life] / shortest - 1
+    price_saving(kind) = typeset_minus(whole_number(mean(
+        recosting_savings(table, "canopy_price", "kite", kind))), "\$-\$")
+    return ["RecostingLargest" => one_decimal(maximum(mean, gaps)),
         "RecostingSpread" =>
             one_decimal(maximum(gap -> length(gap) > 1 ? std(gap) : 0.0, gaps)),
         "RecostingDepartures" => string(length(unique(table["departure"]))),
+        "RecostingPrice" => two_digits(maximum(canopy_prices())),
+        "RecostingPriceRerouted" => price_saving("rerouted"),
+        "RecostingPriceRecosted" => price_saving("recosted"),
+        "RecostingShortestLife" => @sprintf("%.0f", shortest),
         "RecostingCanopyLife" =>
-            one_decimal(recosting_error(table, "canopy_life", shortest, "kite")),
-        "RecostingShortestLife" => @sprintf("%.0f", first(canopy_lives))]
-    write_numbers("recosting_numbers.tex", numbers, paper_run.fidelity != :final)
+            one_decimal(recosting_error(table, "canopy_price", hourly_rise, "kite"))]
 end
+
+"""
+    recosting_numbers_file()
+
+Write the [`recosting_numbers`](@ref) of the recosting bias step as `\\Num...` macros to
+paper/sections/recosting_numbers.tex.
+"""
+recosting_numbers_file() = write_numbers("recosting_numbers.tex",
+    recosting_numbers(read_table(data_file("recosting_bias.csv"))),
+    paper_run.fidelity != :final)

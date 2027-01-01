@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 import type { Leg, PassageDesign } from "../passages/passages";
-import { angleBin, rigPolars } from "./rigs";
+import { angleBin, drawnShare, rigPolars } from "./rigs";
 
-const hull = { length: 140, beam: 22, draft: 8, depth: 12 };
+const hull = { length: 140, beam: 22, draft: 8 };
 const designs: PassageDesign[] = [
   { rig: "none", area: 0, ...hull },
   { rig: "kite", area: 1000, ...hull },
@@ -30,6 +30,13 @@ describe("a rig's force against the wind angle on deck", () => {
     expect(kite.design.rig).toBe("kite");
     expect(kite.force[angleBin(90)]).toBeCloseTo(200);
     expect(kite.moment[angleBin(90)]?.apparentWind).toBeCloseTo(18);
+  });
+
+  it("counts the samples at which the rig holds the ship back, and is drawn as none where they outweigh the rest", () => {
+    const passages = { route: "r", legs: [leg(1, [-30, -10, 40], [10, 10, 10], [0, 0, 0], [1, 1, 1])] };
+    const force = rigPolars(passages, designs)![0].force[0];
+    expect(force).toBeCloseTo(-10);
+    expect([drawnShare(force, 40), drawnShare(NaN, 40), drawnShare(10, 40)]).toEqual([0, 0, 0.25]);
   });
 
   it("leaves out a stowed kite, other winds, a bin of too few samples and the ship without a rig", () => {

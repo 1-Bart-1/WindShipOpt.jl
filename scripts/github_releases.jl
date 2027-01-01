@@ -3,7 +3,7 @@
 
 # The releases on GitHub that keep the paper runs (run_releases.jl): written through the
 # GitHub CLI with the token in release_token_path, which may only write this repository,
-# read from their public address. Included by runs.jl and paper.jl.
+# read without it. Included by runs.jl and paper.jl.
 using Downloads
 
 """
@@ -35,14 +35,22 @@ function with_token(command)
 end
 
 """
-    gh_api(releases, path, arguments...; jq=".")
+    for_reading(command)
 
-Lines of what `jq` selects from the answer of `gh api` with `arguments` on `path` under
-the repository of `releases`; nothing where the answer is 404.
+`command` run with the GitHub CLI signed in by the token in [`release_token_path`](@ref)
+where this machine has it, else as the CLI itself is signed in.
 """
-function gh_api(releases::GitHubReleases, path, arguments...; jq=".")
+for_reading(command) = isfile(release_token_path) ? with_token(command) : command
+
+"""
+    gh_api(releases, path, arguments...; jq=".", sign_in=with_token)
+
+Lines of what `jq` selects from the answer of `gh api`, signed in by `sign_in`, with
+`arguments` on `path` under the repository of `releases`; nothing where the answer is 404.
+"""
+function gh_api(releases::GitHubReleases, path, arguments...; jq=".", sign_in=with_token)
     output, errors = IOBuffer(), IOBuffer()
-    command = with_token(`gh api repos/$(releases.repository)/$path $arguments --jq $jq`)
+    command = sign_in(`gh api repos/$(releases.repository)/$path $arguments --jq $jq`)
     if !success(pipeline(command; stdout=output, stderr=errors))
         message = String(take!(errors))
         contains(message, "HTTP 404") && return nothing
@@ -55,7 +63,7 @@ function run_assets(releases::GitHubReleases)
     jq = """.[] | select(.tag_name | startswith("run-")) | .tag_name as \$tag |
         .assets[] | [\$tag, .name, .label] | @tsv"""
     return [RunAsset(split(line, '\t')...)
-            for line in gh_api(releases, "releases", "--paginate"; jq)]
+            for line in gh_api(releases, "releases", "--paginate"; jq, sign_in=for_reading)]
 end
 
 function replace_asset(releases::GitHubReleases, tag, commit, name, label, path)

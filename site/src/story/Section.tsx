@@ -6,7 +6,7 @@ import { drives, pricedDrives, type Drive, type ExplorerData } from "../explorer
 import { storyPages } from "./paging";
 
 /** One screen of the story: a step label, a headline, a line or two of caption, what carries it, and a cue to the next. */
-export function Section({ id, step, title, caption, scrolls, grows, last, children }: {
+export function Section({ id, step, title, caption, scrolls, grows, last, late, children }: {
   id: string;
   step: string;
   title: ReactNode;
@@ -17,17 +17,23 @@ export function Section({ id, step, title, caption, scrolls, grows, last, childr
   grows?: boolean;
   /** whether it ends the story: it runs as long as it needs, read by scrolling the page, with no cue to a next page */
   last?: boolean;
+  /** whether what carries it is built, and its data loaded, only once the page comes into view */
+  late?: boolean;
   children: ReactNode;
 }) {
+  const page = useRef<HTMLElement>(null);
+  const inView = useInView(page, "-1px 0px");
+  const [built, setBuilt] = useState(!late);
+  useEffect(() => { if (inView) setBuilt(true); }, [inView]);
   return (
-    <section id={id} aria-labelledby={`${id}-title`}
+    <section ref={page} id={id} aria-labelledby={`${id}-title`}
       className={`story-section flex ${last ? "min-h-svh" : grows ? "min-h-svh md:h-svh" : "h-svh"} flex-col gap-3 px-4 pb-2 pt-6 md:gap-4 md:px-12 md:pt-10`}>
       <header className="max-w-5xl space-y-2 md:pr-24">
         <span className="label">{step}</span>
         <h2 id={`${id}-title`} className="text-[1.7rem] leading-[0.95] md:text-[2.6rem]">{title}</h2>
         {caption && <p className="max-w-3xl text-sm text-ink md:text-lg">{caption}</p>}
       </header>
-      <div className={`flex min-h-0 flex-1 flex-col md:pr-24 ${scrolls ? "overflow-y-auto overscroll-contain" : ""}`}>{children}</div>
+      <div className={`flex min-h-0 flex-1 flex-col md:pr-24 ${scrolls ? "overflow-y-auto overscroll-contain" : ""}`}>{built && children}</div>
       {!last && <Next />}
     </section>
   );
@@ -53,14 +59,14 @@ function followingPage(element: HTMLElement): HTMLElement | undefined {
   return pages[pages.indexOf(element.closest<HTMLElement>(".story-section")!) + 1];
 }
 
-/** Whether at least `share` of the element `ref` holds is on screen, kept current. */
-export function useInView(ref: RefObject<HTMLElement | null>, share = 0.5): boolean {
+/** Whether the element `ref` holds meets the middle of the screen, or the screen grown by `margin` [CSS], kept current. */
+export function useInView(ref: RefObject<HTMLElement | null>, margin = "-50% 0px"): boolean {
   const [inView, setInView] = useState(false);
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: share });
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: margin });
     observer.observe(ref.current!);
     return () => observer.disconnect();
-  }, [ref, share]);
+  }, [ref, margin]);
   return inView;
 }
 
@@ -99,7 +105,7 @@ export function Switch<Value>({ label, choices, chosen, onChange, offered }: {
   label: string; choices: readonly (readonly [Value, string])[]; chosen: Value; onChange: (value: Value) => void; offered?: readonly Value[];
 }) {
   return (
-    <div className="inline-flex self-start rounded-full border-2 border-ink p-0.5" role="radiogroup" aria-label={label}>
+    <div className="inline-flex flex-wrap self-start rounded-[20px] border-2 border-ink p-0.5" role="radiogroup" aria-label={label}>
       {choices.map(([value, text]) => {
         const missing = offered && !offered.includes(value);
         return (

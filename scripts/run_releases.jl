@@ -157,7 +157,22 @@ function keep_run(releases, name, checkout=root)
     catch exception
         exception isa InterruptException && rethrow()
         println("run ", name, " is not on GitHub yet; push it with `bin/runs push ", name,
-            "`: ", sprint(showerror, exception))
+            checkout == root ? "" : " $checkout", "`: ", sprint(showerror, exception))
+    end
+end
+
+"""
+    while_pushing(work, push)
+
+`work()`, calling `push()` every hour until it ends, and once more then, by an error too.
+"""
+function while_pushing(work, push)
+    hourly = Timer(_ -> push(), 3600; interval=3600)
+    try
+        return work()
+    finally
+        close(hourly)
+        push()
     end
 end
 
@@ -269,8 +284,8 @@ end
     backfill_runs(directory=runs_directory, studies=TOML.parsefile(study_runs_path))
 
 The runs in `directory` worth keeping, and those skipped, each with why: every run named
-in `studies`, and of the paper runs at one commit and fidelity the one with most steps
-done; a method study's run that `studies` does not name is skipped.
+in `studies`, and of the paper runs at one commit and fidelity of [`kept_fidelities`](@ref)
+the one with most steps done; a method study's run that `studies` does not name is skipped.
 """
 function backfill_runs(directory=runs_directory, studies=TOML.parsefile(study_runs_path))
     kept = String[]
@@ -286,6 +301,8 @@ function backfill_runs(directory=runs_directory, studies=TOML.parsefile(study_ru
             push!(kept, name)
         elseif study_run(name, record, studies)
             push!(skipped, name => "a method study's run the paper does not read")
+        elseif !(Symbol(record["fidelity"]) in kept_fidelities)
+            push!(skipped, name => "no $(record["fidelity"]) run is kept")
         else
             runs = get!(candidates, (record["git_commit"], record["fidelity"]), [])
             push!(runs, (length(record["steps"]), name))

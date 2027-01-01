@@ -25,13 +25,13 @@ forces,kite;lei,Strongest wind for a launch,,,,,,kite_launch_max_wind
 forces,lei,LEI kite force,none at the sizes flown on ships,4,,,,lei_max_force_per_area
 forces,vtol,VTOL kite lowest wind,Makani's Wing~7 power curve \citep{vanderlind2013},1,"$+1.2$\,m/s",4,4,rigid_drag
 mass,rotors,Rotor mass per area,"5 Norsepower rotors \citep{norsepower2025}, which set it",1,"$-12$ to $+3$\,\%",80,175,
-mass,wings,Wing sail mass per area,"3 wing sails built \citep{oceanwings2026web,riviera2024windwing,oceanbird2026wing560}",1,"$-30$ to $+102$\,\%",363,750,
+mass,wings,Wing sail mass per area,"3 wing sails built \citep{oceanwings2026web,riviera2024windwing,oceanbird2026wing560}",1,"\NumWingMassGap\,\%",363,750,
 mass,suction,Suction sail mass per area,"3 suction sails built \citep{conoship2022econowind,econowind2026vf3,econowind2026vf5}",1,"0 to $+116$\,\%",16,175,
 mass,kite,Ram-air canopy mass with lines,"SkySails kites of 160 and \SI{320}{kN} without their pods \citep{paulig2013}, not fitted",1,"\NumSkySailsCanopyGap\,\%",176,313,
 mass,lei,LEI kite mass,"the TU Delft V2 kite \citep{schwoll2012}, whose tubes set it",1,"$-25$\,\%",17,17,
 mass,vtol,VTOL kite mass over size,"wings built and designed \citep{sommerfeld2022scaling,vanhagen2023,noth2008}",1,"exponent 2.4 to 2.6, inside their 2.2 to 3.1",3,33,rigid_mass
 price,rotors,Rotor price,4 prices paid or quoted (\cref{tab:rotor_prices}),1,"$-21$ to $-3$\,\%",54,175,rotor_cost_per_area
-price,kite;lei,Canopy price,a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804},1,"$+127$\,\% on the sport kite; $+17$ to $+43$\,\% on the parafoils with their guidance",21,340,launch_mast_mass_per_size
+price,kite;lei,Canopy price,a sport kite \citep{varuste2026soul21} and army parafoils bought \citep{army2014ma7804},1,"\NumSportKitePriceGap\,\% on the sport kite; \NumParafoilPriceGap\,\% on the parafoils with their guidance",21,340,launch_mast_mass_per_size
 price,wings,Wing sail price,"makers' asset cost of hard sails at their masses \citep{emsa2023}",1,"$-32$ to $-27$\,\%",280,1000,
 price,suction,Suction sail price,"makers' asset cost of suction sails at their masses \citep{emsa2023}",1,"$-56$ to $-11$\,\%",51,156,
 price,wings,Wing sail cost per mass,,,,,,wing_cost_per_mass

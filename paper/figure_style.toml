@@ -20,7 +20,7 @@ icon_size = 26.0 # side of the square an icon is drawn in
 bridle = 0.35 # bridle lines of the drawn kite
 cell = 0.3 # white line between two cells of the drawn kite
 dimension = 0.4 # dimension lines and leaders to a label
-arrow_length = 4.0 # arrowhead length, the same on every arrow
+arrow_length = 4.0 # arrowhead length, half on a map of the wind
 arrow_width = 3.2 # arrowhead width
 break_gap = 1.6 # gap between the two strokes that break an arrow shortened to fit
 halo = 1.6 # white outline behind a label
@@ -81,6 +81,10 @@ unestimated = "node kept, no estimate"
 pruned = "node pruned"
 unreached = "node not reached"
 excess = "best passage through node, % above the one found"
+
+[router] # the map of the nodes the router searched
+arrow_wind = 15.0 # wind [m/s] an arrow draws as long as the arrows lie apart
+excess_ticks = [0, 1, 3, 6, 10, 15, 20, 30, 50] # ticks of the colour bar of the excess [%]
 
 [contrast] # least differences the figure_style step and every Julia figure keep
 text = 4.5 # WCAG contrast of any text against what lies behind it

@@ -36,7 +36,7 @@ isnothing(RealReleases.gh_api(releases, "releases/tags/$tag"; jq=".id")) ||
         end
         assets = filter(asset -> asset.tag == tag, RealReleases.run_assets(releases))
         @test [(asset.name, asset.label) for asset in assets] ==
-              [("draft.tar.gz", "run 2000-01-01T0000, 2 steps")]
+              [("draft.tar.gz", "run 2000-01-01T0000, 2 steps, 0 entries")]
         RealReleases.pull_runs(releases, "2000-01-01T0000", received)
         @test read(joinpath(received, "output", "runs", "2000-01-01T0000", "run.toml")) ==
               read(joinpath(directory, "run.toml"))

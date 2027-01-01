@@ -27,7 +27,7 @@ describe("the kite drawn on its tether", () => {
 });
 
 describe("the kite's own motion, which its apparent wind is less", () => {
-  const design: PassageDesign = { rig: "kite", area: 3200, length: 140, beam: 22, draft: 9, depth: 12, tether_length: 400, attach_position: 60, attach_height: 20 };
+  const design: PassageDesign = { rig: "kite", area: 3200, length: 140, beam: 22, draft: 9, tether_length: 400, attach_position: 60, attach_height: 20 };
   const samples = Array.from({ length: 16 }, (_, k) => (360 * k) / 16);
   const circle: KitePattern = { azimuth: samples, elevation: samples.map(() => 30), nose: samples.map(() => 90), pitch: samples.map(() => 0), period: 40 };
 
@@ -81,7 +81,7 @@ describe("the hull of the 3D view", () => {
     }
     return box.getSize(new THREE.Vector3());
   };
-  const ship: PassageDesign = { rig: "none", area: 0, length: 140, beam: 21.74, draft: 9.06, depth: 11.96 };
+  const ship: PassageDesign = { rig: "none", area: 0, length: 140, beam: 21.74, draft: 9.06 };
 
   it("is the paper's hull form with its deck and deckhouse, about as long and broad as the ship", () => {
     const geometries = hullGeometries(ship);

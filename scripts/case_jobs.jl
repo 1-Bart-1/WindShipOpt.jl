@@ -89,15 +89,18 @@ shard_count(jobs, count) = clamp(cld(count, cores(jobs)), 1, job_count(jobs) - 1
 Write the `cases` with their case-store `directories` over `departures`, and what a job
 needs of the run in use to store their departures as it would, to a batch file in the run's
 [`jobs_directory`](@ref) named by its round-trip code and a hash of the rest, unless a
-stopped run on the same commit and round-trip code wrote it already; return its path.
+stopped run wrote the same batch already; return its path.
 """
 function write_batch(cases, directories, departures)
     run = paper_run
-    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
-        content_hash((directories, run.record["git_commit"])), ".bin"))
-    isfile(path) && return path
     record = filter(((key, _),) -> key in ("git_commit", "git_dirty", "processor"),
         run.record)
+    inputs = [sort!([name => entry.value for (name, entry) in case.assumptions.entries];
+                  by=first) for case in cases]
+    path = joinpath(mkpath(jobs_directory(run.directory)), string(run.trip_model, "-",
+        content_hash((directories, inputs, run.only, sort(collect(record); by=first))),
+        ".bin"))
+    isfile(path) && return path
     serialize(path, (; run.directory, run.fidelity, record, run.only, run.trip_model, cases,
         directories, departures))
     return path
@@ -217,7 +220,7 @@ lacks, routed and combined by `jobs` ([`shard_trips`](@ref)): one shard of the d
 per job, a run of them in turn each, a job that a stopped run left on a shard waited for
 rather than launched again. A job that ends with departures of its shard missing is
 launched again until `retries(jobs)` launches in a row stored none; then this throws an
-error naming the departures still missing.
+error naming the departures still missing and how each job of their shards ended.
 """
 function job_trips(jobs, cases, directories, departures)
     batch = write_batch(cases, directories, departures)
@@ -227,6 +230,7 @@ function job_trips(jobs, cases, directories, departures)
     handles = Any[isempty(todo[shard]) ? nothing : take_over(jobs, batch, shard, shards)
                   for shard in 1:shards]
     fruitless = zeros(Int, shards)
+    ended = [String[] for _ in 1:shards]
     progress("  ", sum(length, todo), " of ", departure_count(handed),
         " departures handed to ", count(!isnothing, handles), " jobs")
     lacking = Int[]
@@ -240,15 +244,18 @@ function job_trips(jobs, cases, directories, departures)
             fruitless[shard] =
                 length(missed) < length(todo[shard]) ? 0 : fruitless[shard] + 1
             todo[shard] = missed
+            isempty(missed) || push!(ended[shard], how_ended(jobs, handle))
             progress("  job of shard ", shard, " ended, ", length(missed), " of its ",
-                "departures missing")
+                "departures missing", isempty(missed) ? "" : ": $(last(ended[shard]))")
             handles[shard] = isempty(missed) || fruitless[shard] > retries(jobs) ? nothing :
                              launch(jobs, batch, shard, shards)
             isnothing(handles[shard]) && append!(lacking, missed)
         end
     end
     isempty(lacking) || error("no entry in the case store for ", length(lacking),
-        " departures of batch ", batch, ":\n",
+        " departures of batch ", batch, ". Jobs that ended with departures missing:\n",
+        join(("shard $shard: " * join(ended[shard], ", ") for shard in 1:shards
+              if !isempty(todo[shard])), "\n"), "\nDepartures missing:\n",
         join(departure_labels.(Ref(handed), sort(lacking)), "\n"))
 end
 
@@ -339,6 +346,22 @@ function running(::LocalJobs, tasks)
 end
 
 """
+    how_ended(jobs, id)
+
+The Slurm job `id` with the state `sacct` gives it once ended, such as `OUT_OF_MEMORY` or
+`TIMEOUT`.
+"""
+function how_ended(::SlurmJobs, id)
+    state = IOBuffer()
+    known = success(pipeline(`sacct --jobs=$id --allocations --noheader --parsable2
+        --format=State`; stdout=state))
+    return string("job ", id, " ", known ? strip(String(take!(state))) : "(state unknown)")
+end
+
+"a task of this process, which ends with departures missing only where it stops early"
+how_ended(::LocalJobs, task) = "a task ended"
+
+"""
     stalled_run_jobs(fidelity)
 
 Run jobs in a row, the one calling this included, that found the run they resume at
@@ -350,12 +373,24 @@ function stalled_run_jobs(fidelity)
     isempty(runs) && return 0
     directory, record = first(runs)
     progress = kept_results(directory, record)
-    path = joinpath(mkpath(jobs_directory(directory)), "run_jobs.toml")
+    path = stall_file(directory)
+    mkpath(dirname(path))
     before = isfile(path) ? TOML.parsefile(path) : Dict("progress" => -1, "stalled" => 0)
     stalled = progress > before["progress"] ? 0 : before["stalled"] + 1
     open(io -> TOML.print(io, Dict("progress" => progress, "stalled" => stalled)), path, "w")
     return stalled
 end
+
+"file counting the run jobs in a row that found the run in `run_directory` unmoved"
+stall_file(run_directory) = joinpath(jobs_directory(run_directory), "run_jobs.toml")
+
+"""
+    forget_stall(fidelity)
+
+Count the [`stalled_run_jobs`](@ref) of the run resumed at `fidelity` from zero again.
+"""
+forget_stall(fidelity) = foreach(
+    ((directory, _),) -> rm(stall_file(directory); force=true), resumable_runs(fidelity))
 
 """
     kept_results(directory, record)

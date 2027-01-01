@@ -3,4 +3,4 @@
 
 /** `value` with at most `digits` decimals and thousands separated, or a dash where it is not a number. */
 export const formatted = (value: number, digits = 1) =>
-  Number.isFinite(value) ? value.toLocaleString("en", { maximumFractionDigits: digits }) : "–";
+  Number.isFinite(value) ? value.toLocaleString("en", { maximumFractionDigits: digits, signDisplay: "negative" }) : "–";

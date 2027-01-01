@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Bart van de Lint
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Slurm's sbatch on this machine, for bin/smoke: runs the --wrap command at once, or once
-# the --dependency=afterany job has ended, ends it at its --time, and prints its job id.
+# the --dependency=afterany job has ended, ends it at its --time, keeps how it ended for
+# sacct, and prints its job id.
 set -euo pipefail
 state=${LOCAL_SLURM:?set LOCAL_SLURM to the directory of the local jobs}
 after=""
@@ -15,7 +16,7 @@ for argument; do
         --wrap=*) command=${argument#*=} ;;
     esac
 done
-mkdir -p "$state/jobs"
+mkdir -p "$state/jobs" "$state/ended"
 exec 9> "$state/lock"
 flock 9
 id=$(($(cat "$state/last" 2> /dev/null || echo 0) + 1))
@@ -25,6 +26,8 @@ export id after command state wall=$((10#$hours * 3600 + 10#$minutes * 60 + 10#$
 setsid bash -c '
     while [ -n "$after" ] && [ -e "$state/jobs/$after" ]; do sleep 1; done
     SLURM_JOB_ID=$id timeout --kill-after=30 "$wall" bash -c "$command"
+    case $? in 0) ended=COMPLETED ;; 124 | 137) ended=TIMEOUT ;; *) ended=FAILED ;; esac
+    echo "$ended" > "$state/ended/$id"
     rm -f "$state/jobs/$id"' > "${output//%j/$id}" 2>&1 < /dev/null 9>&- &
 printf '%s\n%s\n' "$name" "$!" > "$state/jobs/$id"
 echo "$id"
